@@ -334,3 +334,9 @@ Phase 2 routes max: task complete 23 ms, cron 20 ms, quiz complete 19 ms, plan t
   stopped model (the model must not be touched); the fallback path was.
 - Badges fed by later phases (workouts, focus, scans, voice, friends) cannot be earned
   yet; their counts read 0 until those tables exist.
+
+- 2026-09-22T03:13:10.369Z test run against confidence-test.etmarnadi.workers.dev: Phase 2: 239 checks passed, 0 failed, 0 skipped
+- Manager check 22 September 2026: suite re-run by the manager (Phase 2:
+  239/0/0, 7-day plan source=model printed), live health both models
+  online, repo clean of keys, home paths, HTML/CSS, banned vendors.
+  Phase 2 GREEN. Starting Phase 3.
