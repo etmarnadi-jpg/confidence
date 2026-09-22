@@ -215,3 +215,8 @@ Phase 1 route uses it (§4.2 exempts profile/delete). Phase 2 routes mount it.
 - 2026-09-22T02:07:10.769Z test run against confidence-test.etmarnadi.workers.dev: Phase 1: 115 checks passed, 0 failed, 0 skipped
 
 - 2026-09-22T02:12:09.831Z test run against confidence-test.etmarnadi.workers.dev: Phase 1: 115 checks passed, 0 failed, 0 skipped
+
+- 2026-09-22T02:18:09.750Z test run against confidence-test.etmarnadi.workers.dev: Phase 1: 115 checks passed, 0 failed, 0 skipped
+- Manager check 22 September 2026: suite re-run by the manager (115/0/0),
+  live /api/health both models online, live /status shows the Phase 1 line,
+  repo clean of keys, home paths, HTML/CSS. Phase 1 GREEN. Waiting for "next".
