@@ -110,3 +110,20 @@ plain text), `src/lib/llm.ts` (model URL + 3 s liveness ping, 30 s cache),
 - `LLM_BASE_URL` in `wrangler.toml` is empty on purpose; the live value is
   the D1 `settings.llm_base_url` row, because a quick tunnel's address
   changes.
+
+### 22 September 2026 — R2 needs a card
+Opened the R2 page in Ethan's Chrome (signed in). "Add R2 subscription" leads
+to "Activate R2", which asks for a card / Apple Pay / Google Pay / PayPal, a
+billing address and permission to charge for use over the free limits.
+Stopped there, nothing entered. Waiting on Ethan: give a card, or keep saved
+photos in the D1 database instead (free, no card).
+
+### DECISION 22 September 2026 (Ethan): no card, no R2
+Ethan said "no card". R2 is never switched on. Every photo the spec sends to
+R2 (avatars, progress photos, saved scan photos) is stored in D1 instead: a
+`photos` table (id, user_id, kind, mime, bytes BLOB, created_at), each photo
+re-encoded client-side to ≤1024 px JPEG and refused over 1.5 MB (D1 rows cap
+at 2 MB). Read back through an authenticated route; "signed URLs" become a
+short-lived signed token on that route. Deleting the user or the scan deletes
+the rows. `/api/health` reports `r2` as `"not_used"` → photos live in D1.
+The rule "never store a photo unless save: true" is unchanged.
