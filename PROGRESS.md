@@ -555,3 +555,134 @@ now removes 2 photos: avatar + progress photo).
   Ruling on the progress-photo deviation: uploading a progress photo IS the
   user's explicit save, so no extra save flag is needed; the save: true rule
   stays for scans. Phase 4 GREEN. Starting Phase 5.
+
+- 2026-09-22T06:02:16.722Z test run against confidence-test.etmarnadi.workers.dev: Phase 5: 640 checks passed, 0 failed, 0 skipped
+
+---
+
+## Phase 5: friends, invites, challenges, push, admin — DONE 22 September 2026
+
+Check: live `/status` → the Phase 5 line (every Phase 1–4 check still in the run), and one
+test email sent from the live Worker's notifications path (below).
+
+### The test email (the §8 Phase 5 check)
+- Sent ONCE from the LIVE Worker: `POST /api/admin/notifications/test-email { "to": "etmarnadi@gmail.com" }`
+  with the ADMIN_TOKEN (read from the secrets folder, not printed). It goes through the same
+  `deliver()` as every notification (no push subscription → email via Resend).
+- Resend accepted it on the first attempt: HTTP 200, message id `01a0c7ab-8b47-7061-bf50-15df7be4ccc1`,
+  recipient `etmarnadi@gmail.com`. No second attempt was made.
+- Logged in the live D1 `notifications`: id `01M33TQ2W85K8AAMPFZYPTRZ2Q`, kind `test`, channel
+  `email`, sent_at `2026-09-22T05:51:43.496Z`, error null, provider_id = the message id above.
+- NOT verified: that it reached the inbox (the Gmail connector's session had expired). Ethan
+  should look for "Confidence test notification" from onboarding@resend.dev (check spam too).
+
+### Migration `0009_social_push.sql` (applied to both D1s)
+`friendships` (one row per side, A→B and B→A), `challenges` (+ metric, target, settled_at),
+`push_subscriptions`, `notifications` (+ body, provider_id, to_address; UNIQUE (user, kind,
+scheduled_for) so a scheduled send happens once). The fake push inbox `test_push_inbox` is in
+`test/seed-test.sql` and exists ONLY in the test D1.
+
+### Secrets
+VAPID key pair generated (P-256, web-push format), saved to `secrets/vapid-public-key` and
+`secrets/vapid-private-key` (chmod 600), set as `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` on both
+Workers (the suite checks `wrangler secret list` each run).
+
+### Routes done (all zod, rate-limited, logged; user routes: session + `age_required`)
+| Route | Verified by (API suite) |
+|---|---|
+| gate on all 18 §4.12/§4.14 user routes | 401 without session; 403 `age_required` for fresh user G (deleted) |
+| `GET /api/invite` | 8-char code, link `APP_ORIGIN/?invite=CODE`, 10 uses, same code twice, uses counts sign-ups |
+| sign-up with a friend's code | new user E signed up with A's code under invite-only → E and A friends at once |
+| `POST /api/invite/redeem { code }` | friend's code → friends; again → already_friends; own code 400; unknown 404; admin code → ok, no friend; blocked → 403 |
+| `POST /api/friends/request { username \| code }` | 201 pending (username any case); push to E "…wants to be your friend."; again 409; self 400; unknown 404; both/neither 400; asking back accepts |
+| `POST /api/friends/:id/accept`, `/decline` | requester cannot accept (404); decline removes both rows; accept → both rows accepted, "first friend" badge |
+| `POST /api/friends/:id/block`, `DELETE /api/friends/:id` | blocked user cannot ask again by username or code, redeem, or challenge (403); blocker cannot ask either; B no longer sees E; DELETE lifts a block / withdraws / unfriends |
+| `GET /api/friends` | friends `{ id, username, rank_name, xp_week }`, pending_in, pending_out, blocked |
+| `GET /api/leaderboard/friends?week_start=` | me + friends, positions, sorted by week XP; past week → 0 for a new user; not a Monday → 400 |
+| `GET /api/leaderboard/global` | top 100; every row exactly `{ username, rank_name, xp }`; no "@", no user id, no ULID anywhere in the body; A's XP = A's /api/xp total |
+| `POST /api/challenges`, `/:id/accept`, `/:id/decline`, `GET /api/challenges` | 201 pending + push to opponent; duplicate 409; unknown quest 404; self 400; non-friend 403; only the opponent answers (403/404); accept twice 409; progress moves from the same events as quests (A's task → 1–0 on tasks_10); `{ active, pending, history }` from both sides |
+| challenge settling (hourly cron) | three challenges moved 2 weeks back in the TEST D1: 1–0 → done, winner A, +100 XP exactly; 0–0 → done, tie, 0 XP, no event; never accepted → declined; second run pays nothing more; accepting after the week → 409 |
+| `GET /api/push/vapid-public-key` | = the saved public key, 65-byte point |
+| `POST /api/push/subscribe`, `DELETE /api/push/subscribe` | 7 bad bodies → 400 (http, non-push host, look-alike host, bad p256dh/auth, extra field, no keys); upsert by endpoint; other user cannot delete (404); delete → 200, again 404 |
+| `POST /api/push/test` | see Web Push below; 4th in 10 min → 429 |
+| `POST /api/ops/cron/hourly { weekly? }` (added, ADMIN_TOKEN) | 403 without token / with user session; no time override (unknown field 400) |
+| `GET /api/admin/overview` | 401 no auth, 401 wrong token, 403 normal user; token → users, signups_7d, active_today, scans_today, chat_today, model_calls_24h {ok, failed, p50_ms}, models online, invite_only |
+| `PATCH /api/admin/settings { invite_only }` | off → health says false at once, stranger gets a link without a code; on → 403 invite_required; bad bodies 400; original value restored (checked) |
+| `POST /api/admin/invites`, `GET /api/admin/invites` | code + link; duplicate 409; past expiry 400; max_uses 0 → 400; unlimited with expiry; list shows admin codes and users' codes with owner; the new code opens sign-up |
+| `GET /api/admin/limits`, `PUT /api/admin/limits` | limits.json when no override; `{ voice: 7, recipe: 2 }` → /api/usage shows them at once; null → back; -1 / unknown metric 400; original restored (checked) |
+| `GET /api/admin/users?q=`, `POST /api/admin/users/:id/admin` | this run's 3 users with xp = /api/xp; `%` matched literally; B made admin → B's own session opens admin routes, me shows is_admin; B removes own admin → 403 again; bad body 400; unknown 404 |
+| `POST /api/admin/notifications/test-email { to }` (added) | 401/403 for non-admins (suite); used once on the live Worker (above) |
+
+All 9 admin routes: 401 without auth and 403 for a normal user, checked one by one.
+Export covers friendships (own side), challenges (both directions), push_subscriptions,
+notifications; deleting a user removes both sides of friendships and challenges (checked: 0 rows
+for E, and A's list no longer shows E), then 0 rows in every Phase 5 table for A and B.
+
+### Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID, Web Crypto only, `src/lib/push.ts`)
+- Unit test: encryption reproduces the RFC 8291 Appendix A test vector byte for byte.
+- Independent check: `test/push-client.ts` is the browser side written with node:crypto only
+  (ECDH, HKDF by HMAC, AES-128-GCM, ES256 verify) — not the Worker's code.
+- End to end without a phone: the suite makes its own P-256 keys + auth secret, subscribes an
+  endpoint on the TEST Worker's fake push service `/api/test/push-sink/:id` (exists only where
+  TEST_MAGIC_BYPASS is set; the suite checks the live Worker answers 404). The sink checks the
+  VAPID JWT (signature, k = our key, aud, exp, sub) and keeps the encrypted body; the suite reads
+  it back, verifies the JWT again with node:crypto and decrypts with its own private key.
+  Seen: test push, friend request, challenge, morning ("Your plan is ready: N tasks"),
+  plan_ready and streak_risk texts all arrived intact.
+- 410 from the push service → subscription deleted; 500 → failed_count + 1; at 3 failures the
+  Worker stops trying push and emails instead (checked: nothing new reached the sink).
+- Allowed push hosts: FCM, Mozilla, Apple, Windows push; anything else refused at subscribe time.
+
+### Hourly cron (`src/hourly.ts`, trigger `0 * * * *`)
+One run: clean-up (expired sessions, magic links > 1 day, usage counters > 35 days = the
+counter rollover, old rate-limit windows, expired in-flight and moderation-cache rows,
+notifications > 90 days) → challenge settling → §6.2 streak day at local midnight → the weekly
+work (`runWeekly`, 1 user per run; skipped at Monday 12:00 UTC when the weekly trigger runs) →
+scheduled notifications (morning / evening in the hour of notify_morning / notify_evening,
+streak_risk at 20:00 local, plan_ready once per week per model/fallback plan; muted users get
+nothing; claimed in D1 first so a repeat run sends nothing twice). Tested on demand through
+`/api/ops/cron/hourly`, with times shifted in the TEST D1 only:
+- expired session + 40-day-old usage counter deleted; A's live session still works;
+- E (no plan) got this week's plan from the Spark in the hourly run (source model), then
+  morning + plan_ready by push in the same run; a second run sent nothing twice;
+- muted A got no scheduled notification;
+- B (no subscription) → evening review logged as email, `no_subscription; no_resend_key`;
+- local midnight (E moved to an Etc/GMT zone where it was 00:xx): an unpaid done day yesterday
+  → 20 streak XP once, streak moved; second run → still once;
+- 20:00 local, nothing done today, 3-day streak alive → streak_risk push.
+Live trigger: the deploy printed `schedule: 0 * * * *` for the live Worker (the free plan
+accepted it, no card asked). Seen firing: `wrangler tail` on the live Worker caught the
+`0 * * * *` event at 2026-09-22T06:00:01Z, outcome ok, 7 ms CPU, logs `cron: weekly` (0 users)
+and `cron: hourly` (0 notifications; the live D1 has no users).
+
+### Deviations from the spec, and why
+- The hourly trigger is on the LIVE Worker only. On the test Worker it would act on the suite's
+  users in the middle of a run; the suite runs the same function through the ops route.
+- The test Worker has the compatibility flag `global_fetch_strictly_public`: without it a
+  Worker's fetch to its own workers.dev address (the fake push service) got 404. Live is unchanged.
+- Streak day XP stays as in Phase 2 (paid with the day's first task); the midnight step pays
+  only a done day that was somehow not paid (same unique key, never twice).
+- Challenge progress counts events after the challenge is accepted; a week is "over" at
+  Monday 14:00 UTC (Sunday midnight in UTC−12 plus two hours); pending challenges then become
+  declined. Blocking someone ends open challenges between the two.
+- User invite codes: 10 sign-ups each (spec gives no number). Signing up or redeeming a
+  friend's code makes the two friends at once.
+- `notifications.user_id` may be NULL only for the admin test email (it goes to `to_address`);
+  kinds include `test`. Admin test email route and `/api/ops/cron/hourly` are additions.
+- Free plan budget per run: at most 20 sends, 25 challenges settled, 1 weekly plan. Users past
+  the cap in one hour miss that hour's message. Challenge winners' badges are checked on their
+  next event, not in the cron.
+- Push text is sent as JSON `{ title, body, kind, url }`; the front end's service worker shows it.
+- `invite_only` and `limits` settings are now read fresh from D1 (no 30 s cache) so an admin
+  change holds on every isolate at once.
+
+### Not verified
+- That the test email reached the Gmail inbox (Resend accepted it; the inbox could not be read).
+- A push to a real browser's push service (FCM / Mozilla / Apple); only the fake push service,
+  which follows the same RFCs and was checked by an independent implementation.
+- Resend delivery to any address other than the account owner's (onboarding sender limit).
+
+### Test runs (Phase 5)
+- Unit tests: 49 pass, 0 fail (7 new in `test/unit/phase5.test.ts`).
+- Run without writing (development): Phase 5: 640 checks passed, 0 failed, 0 skipped (652 s).
+- Recorded run (`npm test -- --url <test Worker>`, line written just above this section and to the live `/status`): Phase 5: 640 checks passed, 0 failed, 0 skipped (615 s).

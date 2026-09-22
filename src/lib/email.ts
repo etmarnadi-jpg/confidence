@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 
-export type EmailResult = { ok: true; id?: string } | { ok: false; skipped: boolean; error: string };
+export type EmailResult = { ok: true; id?: string } | { ok: false; skipped: boolean; error: string; detail?: string };
 
 /**
  * Send one email through Resend. On a Worker without RESEND_API_KEY (the test
@@ -20,8 +20,14 @@ export async function sendEmail(env: Env, to: string, subject: string, text: str
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
+      // Resend's own message goes back to the caller (the admin test route shows
+      // it); it is never logged, since it can name an address.
+      const detail = await res
+        .json()
+        .then((j) => String((j as { message?: unknown }).message ?? "").slice(0, 300))
+        .catch(() => "");
       console.log(JSON.stringify({ email: "failed", status: res.status, subject }));
-      return { ok: false, skipped: false, error: `resend_${res.status}` };
+      return { ok: false, skipped: false, error: `resend_${res.status}`, detail };
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };
     console.log(JSON.stringify({ email: "sent", subject }));

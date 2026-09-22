@@ -16,9 +16,9 @@ LLM_BASE_URL = ""
 APP_ORIGIN = "https://confidence.etmarnadi.workers.dev"
 FROM_EMAIL = "Confidence <onboarding@resend.dev>"
 
-# Weekly plans, Monday 12:00 UTC (§1). The hourly one arrives in Phase 5.
+# Weekly plans, Monday 12:00 UTC; hourly notifications, clean-up, challenges (§1).
 [triggers]
-crons = ["0 12 * * 1"]
+crons = ["0 12 * * 1", "0 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
@@ -35,6 +35,9 @@ migrations_dir = "migrations"
 [env.test]
 name = "confidence-test"
 workers_dev = true
+# global_fetch_strictly_public: lets the test Worker's push path reach its own
+# fake push service (/api/test/push-sink) on its own workers.dev address.
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 [env.test.observability]
 enabled = true
@@ -44,6 +47,8 @@ LLM_BASE_URL = ""
 APP_ORIGIN = "https://confidence-test.etmarnadi.workers.dev"
 FROM_EMAIL = "Confidence <onboarding@resend.dev>"
 
+# The hourly trigger is NOT on the test Worker: it would act on the suite's users in
+# the middle of a run. The suite runs the same function through /api/ops/cron/hourly.
 [env.test.triggers]
 crons = ["0 12 * * 1"]
 

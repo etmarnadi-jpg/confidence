@@ -15,6 +15,9 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Test Worker only. Never set on the live Worker. */
   TEST_MAGIC_BYPASS?: string;
+  /** Web Push (§4.14), base64url: 65-byte P-256 point / 32-byte private scalar. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
 }
 
 export interface SessionUser {
@@ -37,4 +40,4 @@ export type AppEnv = {
   };
 };
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";

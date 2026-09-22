@@ -7,18 +7,32 @@ import { secondsToLocalMidnight } from "./dates";
 
 export type Metric = "scan" | "chat" | "voice" | "plan_regen" | "recipe";
 
-/** limits.json, overridden by the D1 `settings.limits` JSON (admin, Phase 5). */
-export async function limitFor(env: Env, metric: Metric): Promise<number> {
-  const base = (limitsJson as Record<string, number>)[metric] ?? 0;
-  const raw = await getSetting(env, "limits");
-  if (!raw) return base;
+export const METRICS: Metric[] = ["scan", "chat", "voice", "plan_regen", "recipe"];
+
+/** Every limit: limits.json, overridden per metric by the D1 `settings.limits` JSON (admin, §4.15). Read fresh. */
+export async function allLimits(env: Env): Promise<{ limits: Record<Metric, number>; overrides: Partial<Record<Metric, number>> }> {
+  const base = limitsJson as Record<string, number>;
+  const raw = await getSetting(env, "limits", true);
+  let o: Record<string, unknown> = {};
   try {
-    const o = JSON.parse(raw) as Record<string, unknown>;
-    const v = o[metric];
-    return typeof v === "number" && v >= 0 ? v : base;
+    o = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
   } catch {
-    return base;
+    o = {};
   }
+  const limits = {} as Record<Metric, number>;
+  const overrides: Partial<Record<Metric, number>> = {};
+  for (const m of METRICS) {
+    const v = o[m];
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0) {
+      limits[m] = v;
+      overrides[m] = v;
+    } else limits[m] = base[m] ?? 0;
+  }
+  return { limits, overrides };
+}
+
+export async function limitFor(env: Env, metric: Metric): Promise<number> {
+  return (await allLimits(env)).limits[metric];
 }
 
 /**

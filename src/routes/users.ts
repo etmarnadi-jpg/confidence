@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { hmacHex } from "../lib/crypto";
-import { blobToBytes, bytesToBase64, existingTables, USER_TABLES } from "../lib/db";
+import { blobToBytes, bytesToBase64, existingTables, USER_TABLES, userWhere } from "../lib/db";
 import { sendEmail } from "../lib/email";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
@@ -203,7 +203,7 @@ users.get("/api/export", async (c) => {
           let firstRow = true;
           for (;;) {
             const rows = await env.DB.prepare(
-              `SELECT * FROM ${t.table} WHERE ${t.column} = ? ORDER BY rowid LIMIT ? OFFSET ?`,
+              `SELECT * FROM ${t.table} WHERE ${userWhere(t, false)} ORDER BY rowid LIMIT ?2 OFFSET ?3`,
             )
               .bind(key, page, offset)
               .all<Record<string, unknown>>();
@@ -252,7 +252,7 @@ users.delete("/api/account", async (c) => {
   const tables = USER_TABLES.filter((t) => present.has(t.table)); // children first, users last
 
   const deletes = tables.map((t) =>
-    env.DB.prepare(`DELETE FROM ${t.table} WHERE ${t.column} = ?`).bind(t.by === "email" ? user.email : user.id),
+    env.DB.prepare(`DELETE FROM ${t.table} WHERE ${userWhere(t, true)}`).bind(t.by === "email" ? user.email : user.id),
   );
   // One transaction: every row goes, or none does.
   const results = await env.DB.batch(deletes);

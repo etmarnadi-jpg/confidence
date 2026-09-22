@@ -1,7 +1,7 @@
 // API suite for BACKEND-SPEC.md §7. Runs against a deployed TEST Worker:
 //   npm test -- --url https://confidence-test.etmarnadi.workers.dev
 // It needs the test Worker's TEST_MAGIC_BYPASS (read from the secrets folder,
-// never printed). It creates two users (and short-lived C and D for the age gates), walks every Phase 1–4 route, deletes
+// never printed). It creates two users (and short-lived C and D for the age gates), walks every Phase 1–5 route, deletes
 // both accounts, checks nothing was left behind, then prints
 //   "Phase N: <passed> checks passed, <failed> failed, <skipped> skipped"
 // and writes that line to PROGRESS.md and to /status on the LIVE Worker.
@@ -16,10 +16,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as score from "../src/lib/score.ts";
 import * as voiceMetrics from "../src/lib/voice-metrics.ts";
+import { checkVapid, decryptPush, newBrowserKeys, type FakeBrowser } from "./push-client.ts";
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 4;
+const PHASE = 5;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -499,6 +500,9 @@ async function suite() {
   // ================================================================== PHASE 4
   await phase4(tokenA, cookieB, userA);
 
+  // ================================================================== PHASE 5
+  await phase5(tokenA, cookieB, userA, userB);
+
   section("delete account");
   {
     let r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "delete" } });
@@ -546,6 +550,7 @@ async function suite() {
 
   section("nothing left behind");
   try {
+    phase5Leftovers();
     const rows = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM users WHERE email LIKE 'p1-${RUN}-%') AS users, (SELECT COUNT(*) FROM magic_links WHERE email LIKE 'p1-${RUN}-%') AS links, (SELECT COUNT(*) FROM photos WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS photos, (SELECT COUNT(*) FROM sessions WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS sessions, (SELECT COUNT(*) FROM profiles WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS profiles`, true);
     const c = rows[0] ?? {};
     check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
@@ -553,6 +558,8 @@ async function suite() {
     const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions", "workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
     const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
     check("test D1: 0 rows left in every Phase 2, 3 and 4 table", p2.every((t) => left[t] === 0), left);
+    const p5 = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM friendships WHERE user_id IN (${ids}) OR friend_id IN (${ids})) AS friendships, (SELECT COUNT(*) FROM challenges WHERE creator_id IN (${ids}) OR opponent_id IN (${ids})) AS challenges, (SELECT COUNT(*) FROM push_subscriptions WHERE user_id IN (${ids})) AS push_subscriptions, (SELECT COUNT(*) FROM notifications WHERE user_id IN (${ids})) AS notifications, (SELECT COUNT(*) FROM invite_codes WHERE owner_user_id IN (${ids})) AS invite_codes, (SELECT COUNT(*) FROM test_push_inbox WHERE sink_id LIKE '%-${RUN}-%') AS push_inbox, (SELECT COUNT(*) FROM invite_codes WHERE code = 'P5-${RUN.toUpperCase()}') AS admin_codes`, true)[0] ?? {};
+    check("test D1: 0 rows left in every Phase 5 table (both sides of friendships and challenges), fake push inbox emptied", Object.values(p5).every((n) => n === 0) && Object.keys(p5).length === 7, p5);
     const del = d1Query(TEST_DB, "SELECT COUNT(*) AS n FROM deletions WHERE completed_at > datetime('now','-1 hour')", true);
     check("test D1: deletions log has the two deletes (hashes only)", (del[0]?.n ?? 0) >= 2, del);
   } catch (err) {
@@ -568,6 +575,7 @@ async function suite() {
       check("live Worker has no TEST_MAGIC_BYPASS secret", out.includes("SESSION_SECRET") && !out.includes("TEST_MAGIC_BYPASS"));
       const outT = wrangler(["secret", "list", "--env", "test"]);
       check("test Worker has no RESEND_API_KEY (cannot send mail)", outT.includes("TEST_MAGIC_BYPASS") && !outT.includes("RESEND_API_KEY"));
+      check("both Workers have VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (Web Push)", [out, outT].every((o) => o.includes("VAPID_PUBLIC_KEY") && o.includes("VAPID_PRIVATE_KEY")));
     } catch (err) {
       check("wrangler secret list ran", false, String(err).slice(0, 200));
     }
@@ -1926,9 +1934,692 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
   }
 }
 
+// ------------------------------------------------------------------ Phase 5 (§4.12, §4.14, §4.15, hourly cron)
+
+const EMAIL_E = `p1-${RUN}-e@test.invalid`;
+const EMAIL_F = `p1-${RUN}-f@test.invalid`;
+const EMAIL_G = `p1-${RUN}-g@test.invalid`;
+const USERNAME_B = `b_${RUN}`.slice(0, 20);
+const USERNAME_E = `e_${RUN}`.slice(0, 20);
+const VAPID_PUBLIC = secret("vapid-public-key");
+const sinkIds: string[] = [];
+const createdCodes: string[] = [];
+/** Original TEST D1 settings rows the admin checks change; put back at the end (also after a crash). */
+const savedSettings: Record<string, { saved: boolean; value: string | null }> = {};
+
+function sqlStr(s: string): string {
+  return `'${s.replace(/'/g, "''")}'`;
+}
+function saveSetting(key: string) {
+  if (savedSettings[key]?.saved) return;
+  const rows = d1Query(TEST_DB, `SELECT value FROM settings WHERE key = ${sqlStr(key)}`, true);
+  savedSettings[key] = { saved: true, value: rows[0]?.value ?? null };
+}
+function restoreSettings() {
+  for (const [key, v] of Object.entries(savedSettings)) {
+    if (!v.saved) continue;
+    const sql = v.value === null
+      ? `DELETE FROM settings WHERE key = ${sqlStr(key)}`
+      : `INSERT INTO settings (key, value, updated_at) VALUES (${sqlStr(key)}, ${sqlStr(v.value)}, '${new Date().toISOString()}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+    d1Query(TEST_DB, sql, true);
+    v.saved = false;
+  }
+}
+
+const newSink = (label: string) => {
+  const id = `${label}-${RUN}-${Math.random().toString(36).slice(2, 8)}`;
+  sinkIds.push(id);
+  return id;
+};
+const sinkUrl = (id: string) => `${BASE}/api/test/push-sink/${id}`;
+async function readSink(id: string): Promise<any[]> {
+  const r = await call("GET", `/api/test/push-sink/${id}`, { headers: { "x-test-bypass": BYPASS } });
+  return r.json?.items ?? [];
+}
+/** Push is sent in the background (waitUntil): poll until `n` messages arrived. */
+async function waitSink(id: string, n: number, ms = 15_000): Promise<any[]> {
+  const until = Date.now() + ms;
+  let items = await readSink(id);
+  while (items.length < n && Date.now() < until) {
+    await sleep(1000);
+    items = await readSink(id);
+  }
+  return items;
+}
+function openPush(item: any, keys: FakeBrowser): { text: string; payload: any; vapidOk: boolean; vapidErr?: string } {
+  let payload: any = null;
+  let text = "";
+  try {
+    text = decryptPush(Buffer.from(item.body_b64, "base64"), keys);
+    payload = JSON.parse(text);
+  } catch (err) {
+    text = `decrypt failed: ${String(err)}`;
+  }
+  try {
+    checkVapid(item.headers?.authorization ?? "", VAPID_PUBLIC, new URL(BASE).origin);
+    return { text, payload, vapidOk: true };
+  } catch (err) {
+    return { text, payload, vapidOk: false, vapidErr: String(err) };
+  }
+}
+/** An IANA "Etc/GMT±N" zone where the local hour is `hour` right now. */
+function zoneWithHour(hour: number): string {
+  let off = (((hour - new Date().getUTCHours()) % 24) + 24) % 24;
+  if (off > 12) off -= 24;
+  return off === 0 ? "Etc/GMT" : off > 0 ? `Etc/GMT-${off}` : `Etc/GMT+${-off}`;
+}
+const localNow = (tz: string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return { date: `${g("year")}-${g("month")}-${g("day")}`, hour: Number(g("hour")) % 24 };
+};
+const hh = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}:00`;
+/** The hourly rules look at the clock: never start a step in the last 3 minutes of an hour. */
+async function awayFromHourEdge() {
+  const m = new Date().getUTCMinutes();
+  if (m >= 57) {
+    const ms = ((60 - m) * 60 - new Date().getUTCSeconds() + 20) * 1000;
+    console.log(`  ..    waiting ${Math.ceil(ms / 1000)} s so the hourly checks do not straddle an hour`);
+    await sleep(ms);
+  }
+}
+const ADMIN_H = { authorization: `Bearer ${ADMIN}` };
+const hourly = (weekly = false) => call("POST", "/api/ops/cron/hourly", { headers: ADMIN_H, body: { weekly } });
+
+async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
+  const A = { token: tokenA };
+  const B = { cookie: cookieB };
+  const clean = (s: unknown) => String(s ?? "-").replace(/[^A-Z0-9]/g, "");
+  const idA = clean(userA?.id);
+  const idB = clean(userB?.id);
+  const q1 = (sql: string) => d1Query(TEST_DB, sql, true)[0] ?? {};
+  try {
+    d1Query(TEST_DB, "CREATE TABLE IF NOT EXISTS test_push_inbox (id TEXT PRIMARY KEY, sink_id TEXT NOT NULL, status INTEGER NOT NULL, vapid TEXT NOT NULL, headers TEXT NOT NULL, body BLOB, created_at TEXT NOT NULL)", true);
+  } catch (err) {
+    check("test D1: fake push inbox table ready", false, String(err).slice(0, 200));
+  }
+
+  section("phase 5: every §4.12 and §4.14 route needs a session and 18+ (age_required)");
+  {
+    const X = "01AAAAAAAAAAAAAAAAAAAAAAAA";
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/api/invite"], ["POST", "/api/invite/redeem", { code: "TEST-OPEN" }],
+      ["GET", "/api/friends"], ["POST", "/api/friends/request", { username: "x" }], ["POST", `/api/friends/${X}/accept`], ["POST", `/api/friends/${X}/decline`],
+      ["DELETE", `/api/friends/${X}`], ["POST", `/api/friends/${X}/block`],
+      ["GET", "/api/leaderboard/friends"], ["GET", "/api/leaderboard/global"],
+      ["POST", "/api/challenges", { opponent_id: X, quest_key: "tasks_10" }], ["POST", `/api/challenges/${X}/accept`], ["POST", `/api/challenges/${X}/decline`], ["GET", "/api/challenges"],
+      ["GET", "/api/push/vapid-public-key"], ["POST", "/api/push/subscribe", {}], ["DELETE", "/api/push/subscribe", {}], ["POST", "/api/push/test"],
+    ];
+    const g = await signIn(EMAIL_G, "TEST-OPEN");
+    if (g) live.push({ email: EMAIL_G, token: g.token });
+    let noSession = 0;
+    let gated = 0;
+    const bad: string[] = [];
+    for (const [m, p, b] of routes) {
+      const r1 = await call(m, p, { body: b });
+      if (isErr(r1, 401, "unauthorized")) noSession++;
+      else bad.push(`${m} ${p} no session → ${r1.status}`);
+      const r2 = await call(m, p, { token: g?.token, body: b });
+      if (isErr(r2, 403, "age_required")) gated++;
+      else bad.push(`${m} ${p} under-18 → ${r2.status}`);
+    }
+    check(`all ${routes.length} phase 5 user routes → 401 without a session`, noSession === routes.length, bad);
+    check(`all ${routes.length} phase 5 user routes → 403 age_required before confirm-age (user G)`, gated === routes.length, bad);
+    if (g) {
+      const del = await call("DELETE", "/api/account", { token: g.token, body: { confirm: "DELETE" } });
+      check("user G deleted", del.status === 200, del.json);
+      if (del.status === 200) live[live.length - 1]!.token = undefined;
+    }
+  }
+
+  section("phase 5: invite codes (§4.12): my code, sign-up with it = friends, redeem");
+  let codeA = "";
+  let tokenE = "";
+  let userE: any = null;
+  {
+    let r = await call("GET", "/api/invite", A);
+    codeA = r.json?.code ?? "";
+    check("GET /api/invite → my code + link, 10 uses", r.status === 200 && /^[A-Z0-9]{8}$/.test(codeA) && r.json?.link === `${BASE}/?invite=${codeA}` && r.json?.max_uses === 10 && r.json?.uses === 0, r.json);
+    r = await call("GET", "/api/invite", A);
+    check("GET /api/invite again → the same code", r.json?.code === codeA, r.json);
+    const e = await signIn(EMAIL_E, codeA.toLowerCase());
+    tokenE = e?.token ?? "";
+    userE = e?.res.json?.user ?? null;
+    if (e) live.push({ email: EMAIL_E, token: tokenE });
+    check("a new user E signs up with A's code (invite-only is on)", !!tokenE && !!userE?.id, e?.res.json);
+    r = await call("POST", "/api/auth/confirm-age", { token: tokenE, body: { confirmed: true } });
+    r = await call("PATCH", "/api/profile", { token: tokenE, body: { username: USERNAME_E } });
+    check("E confirms age and picks a username", r.status === 200, r.json);
+    r = await call("GET", "/api/invite", A);
+    check("A's code now shows 1 use", r.json?.uses === 1, r.json);
+    r = await call("GET", "/api/friends", { token: tokenE });
+    check("signing up with A's code made E and A friends (E's side)", r.status === 200 && r.json?.friends?.length === 1 && r.json.friends[0].id === userA?.id && r.json.friends[0].username === USERNAME_A, r.json);
+    r = await call("GET", "/api/friends", A);
+    check("… and A's side", r.json?.friends?.some((f: any) => f.id === userE?.id), r.json);
+    r = await call("PATCH", "/api/profile", { ...B, body: { username: USERNAME_B } });
+    check("B picks a username", r.status === 200, r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: codeA } });
+    check("B redeems A's code → friends at once", r.status === 200 && r.json?.redeemed === true && r.json?.already_friends === false && r.json?.friend?.id === userA?.id, r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: codeA } });
+    check("redeem again → already friends", r.status === 200 && r.json?.already_friends === true, r.json);
+    const codeB = (await call("GET", "/api/invite", B)).json?.code ?? "";
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: codeB } });
+    check("redeem my own code → 400", isErr(r, 400, "bad_request"), r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: "NO-SUCH-CODE" } });
+    check("redeem an unknown code → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: "TEST-OPEN" } });
+    check("redeem an admin-made code → ok, no friend", r.status === 200 && r.json?.redeemed === true && r.json?.friend === null, r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: "" } });
+    check("redeem with an empty code → 400", isErr(r, 400, "validation_failed"), r.json);
+  }
+  const E = { token: tokenE };
+  const idE = clean(userE?.id);
+
+  section("phase 5: push subscriptions (§4.14), VAPID key, validation");
+  const keysE = newBrowserKeys();
+  const sinkE = newSink("e");
+  {
+    let r = await call("GET", "/api/push/vapid-public-key", E);
+    check("GET /api/push/vapid-public-key → the Worker's VAPID public key (65-byte point)", r.status === 200 && r.json?.public_key === VAPID_PUBLIC && Buffer.from(VAPID_PUBLIC, "base64url").length === 65);
+    const good = { endpoint: sinkUrl(sinkE), keys: { p256dh: keysE.p256dh, auth: keysE.auth } };
+    const bads: [string, unknown][] = [
+      ["http endpoint", { ...good, endpoint: sinkUrl(sinkE).replace("https:", "http:") }],
+      ["not a push service", { ...good, endpoint: "https://example.com/push/abc" }],
+      ["look-alike host", { ...good, endpoint: "https://fcm.googleapis.com.example.com/x" }],
+      ["short p256dh", { ...good, keys: { ...good.keys, p256dh: keysE.p256dh.slice(0, 40) } }],
+      ["auth not 16 bytes", { ...good, keys: { ...good.keys, auth: Buffer.alloc(10).toString("base64url") } }],
+      ["unknown field", { ...good, extra: 1 }],
+      ["no keys", { endpoint: good.endpoint }],
+    ];
+    for (const [label, b] of bads) {
+      r = await call("POST", "/api/push/subscribe", { ...E, body: b });
+      check(`subscribe with ${label} → 400`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    r = await call("POST", "/api/push/subscribe", { ...E, body: { ...good, expirationTime: null } });
+    check("E subscribes (endpoint = the test Worker's fake push service) → 201", r.status === 201 && r.json?.subscribed === true, r.json);
+    r = await call("POST", "/api/push/subscribe", { ...E, body: good });
+    check("same endpoint again → upsert, still one row", r.status === 201 && q1(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = '${idE}'`).n === 1, r.json);
+    r = await call("DELETE", "/api/push/subscribe", { ...B, body: { endpoint: good.endpoint } });
+    check("B cannot unsubscribe E's endpoint → 404", isErr(r, 404, "not_found"), r.json);
+  }
+
+  section("phase 5: Web Push end to end (RFC 8291 + VAPID): the text arrives intact");
+  {
+    let r = await call("POST", "/api/push/test", E);
+    check("POST /api/push/test → sent by push", r.status === 200 && r.json?.sent === true && r.json?.channel === "push" && r.json?.push?.[0]?.status === 201, r.json);
+    const items = await waitSink(sinkE, 1);
+    const it = items[0];
+    const o = it ? openPush(it, keysE) : null;
+    check("the fake push service got one message and its own VAPID check passed", items.length === 1 && it.status === 201 && it.vapid === "ok", items.map((x) => ({ s: x.status, v: x.vapid })));
+    check("independent VAPID check (node:crypto ES256, aud = push service origin, k = our key)", !!o?.vapidOk, o?.vapidErr);
+    check("headers: Content-Encoding aes128gcm, TTL, Urgency", it?.headers?.["content-encoding"] === "aes128gcm" && Number(it?.headers?.ttl) > 0 && it?.headers?.urgency === "normal", it?.headers);
+    check("decrypted with the test's own keys (node:crypto): the text is intact", o?.payload?.body === "Test notification: it works." && o?.payload?.title === "Confidence" && o?.payload?.kind === "test", o?.text);
+    const n = q1(`SELECT channel, sent_at, error FROM notifications WHERE user_id = '${idE}' AND kind = 'test'`);
+    check("logged in notifications: channel push, sent_at set, no error", n.channel === "push" && !!n.sent_at && n.error === null, n);
+
+    // A dead subscription (push service says 410) is removed; the good one still gets it.
+    const gone = newSink("gone");
+    await call("POST", "/api/push/subscribe", { ...E, body: { endpoint: sinkUrl(gone), keys: { p256dh: keysE.p256dh, auth: keysE.auth } } });
+    r = await call("POST", "/api/push/test", E);
+    check("with one live and one dead (410) subscription → still sent by push", r.json?.sent === true && r.json?.channel === "push" && r.json?.push?.some((p: any) => p.status === 410), r.json);
+    const left = q1(`SELECT COUNT(*) AS n, SUM(endpoint LIKE '%/gone-%') AS gone FROM push_subscriptions WHERE user_id = '${idE}'`);
+    check("the 410 subscription was deleted, the live one kept", left.n === 1 && left.gone === 0, left);
+    r = await call("POST", "/api/push/test", E);
+    r = await call("POST", "/api/push/test", E);
+    check("a 4th test in 10 minutes → 429 limit_reached", isErr(r, 429, "limit_reached") && r.json?.error?.retry_after_seconds > 0, r.json);
+
+    // Push that keeps failing: each failure counts; at 3 the Worker stops trying and emails.
+    const keysB = newBrowserKeys();
+    const fail = newSink("fail");
+    await call("POST", "/api/push/subscribe", { ...B, body: { endpoint: sinkUrl(fail), keys: { p256dh: keysB.p256dh, auth: keysB.auth } } });
+    r = await call("POST", "/api/push/test", B);
+    check("push service answers 500 → email fallback (test Worker has no mail key: logged, not sent)", r.json?.sent === false && r.json?.channel === "email" && String(r.json?.error).includes("push_failed") && String(r.json?.error).includes("no_resend_key"), r.json);
+    check("failed_count = 1", q1(`SELECT failed_count FROM push_subscriptions WHERE user_id = '${idB}'`).failed_count === 1);
+    d1Query(TEST_DB, `UPDATE push_subscriptions SET failed_count = 3 WHERE user_id = '${idB}'`, true);
+    const before = (await readSink(fail)).length;
+    r = await call("POST", "/api/push/test", B);
+    check("after 3 failures → no push tried, straight to email", r.json?.channel === "email" && String(r.json?.error).startsWith("push_disabled_after_failures") && (r.json?.push ?? []).length === 0, r.json);
+    check("… and the fake push service got nothing new", (await readSink(fail)).length === before);
+    r = await call("DELETE", "/api/push/subscribe", { ...B, body: { endpoint: sinkUrl(fail) } });
+    check("DELETE /api/push/subscribe → 200, gone", r.status === 200 && q1(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = '${idB}'`).n === 0, r.json);
+    r = await call("DELETE", "/api/push/subscribe", { ...B, body: { endpoint: sinkUrl(fail) } });
+    check("again → 404", isErr(r, 404, "not_found"), r.json);
+    const lp = await fetch(`${LIVE_URL}/api/test/push-sink/${sinkE}`, { method: "POST", body: "x" });
+    const lg = await fetch(`${LIVE_URL}/api/test/push-sink/${sinkE}`);
+    check("the fake push service does not exist on the live Worker (404)", lp.status === 404 && lg.status === 404, [lp.status, lg.status]);
+    const noBypass = await call("GET", `/api/test/push-sink/${sinkE}`);
+    check("reading the fake inbox needs the test bypass header → 403", isErr(noBypass, 403, "forbidden"), noBypass.json);
+  }
+
+  section("phase 5: friend requests, accept, decline, block (§4.12)");
+  let pushSeen = (await readSink(sinkE)).length;
+  {
+    let r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E.toUpperCase() } });
+    check("B asks E by username (any case) → 201 pending", r.status === 201 && r.json?.status === "pending" && r.json?.friend?.id === userE?.id, r.json);
+    const items = await waitSink(sinkE, pushSeen + 1);
+    const o = items.length > pushSeen ? openPush(items[items.length - 1], keysE) : null;
+    check("E gets a 'friend' push: '<B> wants to be your friend.'", o?.payload?.kind === "friend" && o?.payload?.body === `${USERNAME_B} wants to be your friend.` && o.vapidOk, o?.text);
+    pushSeen = items.length;
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E } });
+    check("asking again → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_B } });
+    check("asking yourself → 400", isErr(r, 400, "bad_request"), r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: "nobody_here_x" } });
+    check("unknown username → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E, code: codeA } });
+    check("both username and code → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: {} });
+    check("neither → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", "/api/friends", B);
+    check("B: pending_out has E; friends has A", r.json?.pending_out?.some((x: any) => x.id === userE?.id && x.username === USERNAME_E) && r.json?.friends?.some((x: any) => x.id === userA?.id), r.json);
+    r = await call("GET", "/api/friends", E);
+    check("E: pending_in has B", r.json?.pending_in?.some((x: any) => x.id === userB?.id), r.json);
+    r = await call("POST", `/api/friends/${userE?.id}/accept`, B);
+    check("the one who asked cannot accept → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/friends/${userB?.id}/decline`, E);
+    check("E declines → both rows gone", r.status === 200 && r.json?.status === "declined" && q1(`SELECT COUNT(*) AS n FROM friendships WHERE (user_id = '${idB}' AND friend_id = '${idE}') OR (user_id = '${idE}' AND friend_id = '${idB}')`).n === 0, r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E } });
+    check("B asks again → pending", r.status === 201, r.json);
+    pushSeen = (await waitSink(sinkE, pushSeen + 1)).length;
+    r = await call("POST", `/api/friends/${userB?.id}/accept`, E);
+    check("E accepts → accepted (both sides)", r.status === 200 && r.json?.status === "accepted" && q1(`SELECT COUNT(*) AS n FROM friendships WHERE status = 'accepted' AND ((user_id = '${idB}' AND friend_id = '${idE}') OR (user_id = '${idE}' AND friend_id = '${idB}'))`).n === 2, r.json);
+    r = await call("GET", "/api/badges", E);
+    check("E earned the 'first friend' badge", !!(r.json?.items ?? []).find((b: any) => b.key === "first_friend")?.earned_at, (r.json?.items ?? []).find((b: any) => b.key === "first_friend"));
+    const codeB = (await call("GET", "/api/invite", B)).json?.code ?? "";
+    r = await call("POST", "/api/friends/request", { ...E, body: { code: codeB } });
+    check("asking by invite code when already friends → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("GET", "/api/friends", E);
+    const fr = r.json?.friends ?? [];
+    check("E's friends: A and B, each { id, username, rank_name, xp_week }", fr.length === 2 && fr.every((f: any) => typeof f.id === "string" && typeof f.username === "string" && typeof f.rank_name === "string" && typeof f.xp_week === "number"), fr);
+
+    // Block
+    r = await call("POST", `/api/friends/${userB?.id}/block`, E);
+    check("E blocks B → blocked", r.status === 200 && r.json?.status === "blocked", r.json);
+    r = await call("GET", "/api/friends", B);
+    check("B no longer sees E at all", !JSON.stringify(r.json ?? {}).includes(userE?.id ?? "no-id"), r.json);
+    r = await call("GET", "/api/friends", E);
+    check("E's list shows B under blocked only", r.json?.blocked?.some((x: any) => x.id === userB?.id) && !r.json?.friends?.some((x: any) => x.id === userB?.id), r.json);
+    const codeE = (await call("GET", "/api/invite", E)).json?.code ?? "";
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E } });
+    check("blocked: B cannot ask E again by username → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { code: codeE } });
+    check("blocked: B cannot ask by E's code → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/invite/redeem", { ...B, body: { code: codeE } });
+    check("blocked: B cannot redeem E's code → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/friends/request", { ...E, body: { username: USERNAME_B } });
+    check("E (the blocker) cannot ask B while blocking → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/challenges", { ...B, body: { opponent_id: userE?.id, quest_key: "tasks_10" } });
+    check("blocked: B cannot challenge E → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("DELETE", `/api/friends/${userB?.id}`, E);
+    check("E lifts the block (DELETE) → removed", r.status === 200 && r.json?.was === "blocked", r.json);
+    r = await call("POST", "/api/friends/request", { ...B, body: { username: USERNAME_E } });
+    check("after unblock B may ask again → 201", r.status === 201, r.json);
+    pushSeen = (await waitSink(sinkE, pushSeen + 1)).length;
+    r = await call("DELETE", `/api/friends/${userE?.id}`, B);
+    check("B withdraws the request (DELETE) → removed", r.status === 200 && r.json?.was === "pending", r.json);
+    r = await call("POST", `/api/friends/NOT-AN-ID!/block`, E);
+    check("block with a bad id → 404", isErr(r, 404, "not_found"), r.json);
+  }
+
+  section("phase 5: leaderboards (§4.12): friends by week XP, global shows only username, rank, xp");
+  {
+    let r = await call("GET", "/api/leaderboard/global", E);
+    const items = r.json?.items ?? [];
+    check("GET /api/leaderboard/global → items, sorted by xp", r.status === 200 && items.length >= 1 && items.every((x: any, i: number) => i === 0 || items[i - 1].xp >= x.xp), items.slice(0, 5));
+    check("every row is exactly { username, rank_name, xp }", items.every((x: any) => JSON.stringify(Object.keys(x).sort()) === '["rank_name","username","xp"]'), items.slice(0, 3));
+    check("no email and no user id anywhere in the global board", !r.text.includes("@") && ![userA?.id, userB?.id, userE?.id].some((id) => id && r.text.includes(id)) && !/[0-9A-HJKMNP-TV-Z]{26}/.test(r.text));
+    const xpA = (await call("GET", "/api/xp", A)).json?.total;
+    const rowA = items.find((x: any) => x.username === USERNAME_A);
+    check("A is on it with A's all-time XP and rank", rowA?.xp === xpA && typeof rowA?.rank_name === "string", { rowA, xpA });
+    r = await call("GET", "/api/leaderboard/friends", A);
+    const f = r.json?.items ?? [];
+    check("GET /api/leaderboard/friends → me + friends (A, B, E), positions 1..n, sorted by xp_week", r.status === 200 && f.length === 3 && f.some((x: any) => x.me && x.id === userA?.id) && f.some((x: any) => x.id === userB?.id) && f.some((x: any) => x.id === userE?.id) && f.every((x: any, i: number) => x.position === i + 1 && (i === 0 || f[i - 1].xp_week >= x.xp_week)), f);
+    const past = addDaysT(r.json?.week_start ?? "2026-09-21", -70);
+    r = await call("GET", `/api/leaderboard/friends?week_start=${past}`, A);
+    check("a week ten weeks ago → E (new) has 0", r.status === 200 && r.json?.week_start === past && r.json?.items?.find((x: any) => x.id === userE?.id)?.xp_week === 0, r.json);
+    r = await call("GET", "/api/leaderboard/friends?week_start=2026-09-23", A);
+    check("week_start not a Monday → 400", isErr(r, 400, "validation_failed"), r.json);
+  }
+
+  section("phase 5: challenges (§4.12): create, accept/decline, progress, settle (winner 100 XP, ties none)");
+  const ch: Record<string, string> = {};
+  {
+    let r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id, quest_key: "tasks_10" } });
+    ch.win = r.json?.challenge?.id ?? "";
+    check("A challenges E on tasks_10 → 201 pending, sent", r.status === 201 && r.json?.challenge?.status === "pending" && r.json.challenge.direction === "sent" && r.json.challenge.opponent?.id === userE?.id && r.json.challenge.target === 10, r.json);
+    const items = await waitSink(sinkE, pushSeen + 1);
+    const o = items.length > pushSeen ? openPush(items[items.length - 1], keysE) : null;
+    check("E gets a 'challenge' push", o?.payload?.kind === "challenge" && String(o?.payload?.body).startsWith(`${USERNAME_A} challenged you:`), o?.text);
+    pushSeen = items.length;
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id, quest_key: "tasks_10" } });
+    check("same challenge again this week → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id, quest_key: "no_such_quest" } });
+    check("unknown quest → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userA?.id, quest_key: "tasks_10" } });
+    check("challenge yourself → 400", isErr(r, 400, "bad_request"), r.json);
+    r = await call("POST", "/api/challenges", { ...B, body: { opponent_id: userE?.id, quest_key: "tasks_10" } });
+    check("challenge someone who is not a friend → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id } });
+    check("no quest_key → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", `/api/challenges/${ch.win}/accept`, A);
+    check("the creator cannot accept → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", `/api/challenges/${ch.win}/accept`, B);
+    check("someone else cannot see it → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/challenges/${ch.win}/accept`, E);
+    check("E accepts → active", r.status === 200 && r.json?.challenge?.status === "active" && r.json.challenge.direction === "received", r.json);
+    r = await call("POST", `/api/challenges/${ch.win}/accept`, E);
+    check("accept twice → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id, quest_key: "conversations_3" } });
+    ch.declined = r.json?.challenge?.id ?? "";
+    r = await call("POST", `/api/challenges/${ch.declined}/decline`, E);
+    check("E declines a second one → declined", r.status === 200 && r.json?.challenge?.status === "declined", r.json);
+    r = await call("POST", "/api/challenges", { ...E, body: { opponent_id: userA?.id, quest_key: "workouts_2" } });
+    ch.tie = r.json?.challenge?.id ?? "";
+    r = await call("POST", `/api/challenges/${ch.tie}/accept`, A);
+    check("E challenges A on workouts_2, A accepts → active", r.status === 200 && r.json?.challenge?.status === "active", r.json);
+    r = await call("POST", "/api/challenges", { ...A, body: { opponent_id: userE?.id, quest_key: "scans_1" } });
+    ch.pending = r.json?.challenge?.id ?? "";
+    check("a fourth one E never answers (stays pending)", r.status === 201, r.json);
+
+    // Progress moves from the same events as quests: A does a task today.
+    const today = (await call("GET", "/api/plan/today", A)).json?.date;
+    r = await call("POST", "/api/tasks", { ...A, body: { title: "Challenge task", minutes: 5, slot: "afternoon", xp: 10, date: today, recurrence: "none" } });
+    const tid = r.json?.task?.id;
+    r = await call("POST", `/api/tasks/${tid}/complete`, { ...A, body: {} });
+    check("A completes a task (metric 'tasks')", r.status === 200 && r.json?.xp_awarded >= 10, r.json);
+    r = await call("GET", "/api/challenges", A);
+    const act = (r.json?.active ?? []).find((x: any) => x.id === ch.win);
+    check("GET /api/challenges (A): active tasks_10 shows me 1, opponent 0", act?.me?.progress === 1 && act?.opponent?.progress === 0 && act?.opponent?.username === USERNAME_E, r.json);
+    check("… pending has the unanswered one, history the declined one", (r.json?.pending ?? []).some((x: any) => x.id === ch.pending) && (r.json?.history ?? []).some((x: any) => x.id === ch.declined && x.status === "declined"), r.json);
+    r = await call("GET", "/api/challenges", E);
+    const actE = (r.json?.active ?? []).find((x: any) => x.id === ch.win);
+    check("E sees the same race from the other side (me 0, opponent 1)", actE?.me?.progress === 0 && actE?.opponent?.progress === 1, actE);
+    const tieRow = (r.json?.active ?? []).find((x: any) => x.id === ch.tie);
+    check("the workouts race has not moved (nobody did a workout)", tieRow?.me?.progress === 0 && tieRow?.opponent?.progress === 0, tieRow);
+
+    // Settle: move the three open challenges two weeks back (TEST D1 only), run the hourly cron.
+    const old = addDaysT(today, -14 - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+    d1Query(TEST_DB, `UPDATE challenges SET week_start = '${old}' WHERE id IN ('${clean(ch.win)}', '${clean(ch.tie)}', '${clean(ch.pending)}')`, true);
+    const xpBefore = (await call("GET", "/api/xp", A)).json?.total;
+    r = await call("POST", "/api/ops/cron/hourly", { body: {} });
+    check("ops hourly without the admin token → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/ops/cron/hourly", { ...A, body: {} });
+    check("ops hourly with a user session → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/ops/cron/hourly", { headers: ADMIN_H, body: { now: "2030-01-01" } });
+    check("ops hourly takes no time override (unknown field → 400)", isErr(r, 400, "validation_failed"), r.json);
+    r = await hourly(false);
+    check("POST /api/ops/cron/hourly → 200 with every step reported", r.status === 200 && ["cleanup", "challenges", "streak", "weekly", "notifications"].every((k) => r.json?.[k] && !("error" in r.json[k])), r.json);
+    const settled = d1Query(TEST_DB, `SELECT id, status, winner_id, xp_awarded, settled_at FROM challenges WHERE id IN ('${clean(ch.win)}', '${clean(ch.tie)}', '${clean(ch.pending)}')`, true);
+    const byId = Object.fromEntries(settled.map((x: any) => [x.id, x]));
+    check("the finished race: done, winner A, 100 XP", byId[ch.win]?.status === "done" && byId[ch.win]?.winner_id === userA?.id && byId[ch.win]?.xp_awarded === 100 && !!byId[ch.win]?.settled_at, byId[ch.win]);
+    check("the 0–0 race: done, a tie, no winner, 0 XP", byId[ch.tie]?.status === "done" && byId[ch.tie]?.winner_id === null && byId[ch.tie]?.xp_awarded === 0, byId[ch.tie]);
+    check("the never-accepted one: declined when its week ended", byId[ch.pending]?.status === "declined", byId[ch.pending]);
+    const xpAfter = (await call("GET", "/api/xp", A)).json?.total;
+    check("A's XP went up by exactly 100", xpAfter === xpBefore + 100, { xpBefore, xpAfter });
+    await hourly(false);
+    const ev = q1(`SELECT COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE kind = 'challenge' AND ref_id IN ('${clean(ch.win)}', '${clean(ch.tie)}')`);
+    check("hourly again → the win is still paid once (1 event, 100 XP), the tie never", ev.n === 1 && ev.xp === 100, ev);
+    r = await call("GET", "/api/challenges", A);
+    const hw = (r.json?.history ?? []).find((x: any) => x.id === ch.win);
+    const ht = (r.json?.history ?? []).find((x: any) => x.id === ch.tie);
+    check("A's history: the win (winner 'me', 100) and the tie", hw?.winner === "me" && hw?.xp_awarded === 100 && ht?.winner === "tie" && ht?.xp_awarded === 0, { hw, ht });
+    r = await call("GET", "/api/challenges", E);
+    check("E's history: the loss (winner 'opponent', 0 XP)", (r.json?.history ?? []).find((x: any) => x.id === ch.win)?.winner === "opponent", r.json?.history);
+    r = await call("POST", `/api/challenges/${ch.pending}/accept`, E);
+    check("accepting a challenge whose week ended → 409", isErr(r, 409, "conflict"), r.json);
+  }
+
+  section("phase 5: hourly cron — clean-up (expired sessions, counter rollover)");
+  {
+    const oldDay = addDaysT(new Date().toISOString().slice(0, 10), -40);
+    d1Query(TEST_DB, `INSERT INTO sessions (id, user_id, token_hash, expires_at, ip, user_agent, created_at, updated_at) VALUES ('P5OLD${idA.slice(0, 20)}', '${idA}', 'p5-expired-${RUN}', '2026-01-01T00:00:00.000Z', NULL, NULL, '2025-12-01T00:00:00.000Z', '2025-12-01T00:00:00.000Z')`, true);
+    d1Query(TEST_DB, `INSERT INTO usage_counters (id, user_id, date, metric, count, created_at, updated_at) VALUES ('P5USE${idA.slice(0, 20)}', '${idA}', '${oldDay}', 'scan', 3, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, true);
+    const r = await hourly(false);
+    const left = q1(`SELECT (SELECT COUNT(*) FROM sessions WHERE token_hash = 'p5-expired-${RUN}') AS s, (SELECT COUNT(*) FROM usage_counters WHERE user_id = '${idA}' AND date = '${oldDay}') AS u`);
+    check("hourly deleted the expired session and the 40-day-old usage counter", r.status === 200 && left.s === 0 && left.u === 0 && r.json?.cleanup?.sessions_expired >= 1 && r.json?.cleanup?.usage_counters_old >= 1, { left, cleanup: r.json?.cleanup });
+    const me = await call("GET", "/api/auth/me", A);
+    check("A's live session still works", me.status === 200, me.status);
+  }
+
+  section("phase 5: hourly cron — weekly work for users the Monday run missed, morning + plan_ready by push");
+  {
+    await awayFromHourEdge();
+    const la = localNow("America/Los_Angeles");
+    // E is the user seen last, so the weekly step (1 user an hour) picks E first.
+    d1Query(TEST_DB, `UPDATE users SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 minute') WHERE id = '${idE}'`, true);
+    let r = await call("PATCH", "/api/profile", { ...E, body: { timezone: "America/Los_Angeles", notify_morning: `${hh(la.hour).slice(0, 2)}:30`, notify_evening: hh(la.hour + 3) } });
+    check("E: morning notification set to this hour", r.status === 200, r.json);
+    const planBefore = q1(`SELECT COUNT(*) AS n FROM plans WHERE user_id = '${idE}'`).n;
+    console.log("  ..    hourly run with the weekly step (asks the Spark for E's plan) …");
+    const t0 = Date.now();
+    r = await hourly(true);
+    const w = r.json?.weekly;
+    console.log(`  ..    hourly took ${((Date.now() - t0) / 1000).toFixed(1)} s: weekly=${JSON.stringify(w?.users ?? w)}`);
+    const plan = q1(`SELECT source, week_start FROM plans WHERE user_id = '${idE}' ORDER BY week_start DESC LIMIT 1`);
+    check("the hourly run did the weekly work: E (no plan before) now has this week's plan from the Spark (or fallback)", r.status === 200 && planBefore === 0 && ["model", "fallback"].includes(plan.source) && Array.isArray(w?.users) && w.users.some((u: any) => u.user_id === userE?.id), { planBefore, plan, w });
+    const todayE = (await call("GET", "/api/plan/today", E)).json;
+    const nToday = ["morning", "afternoon", "evening"].reduce((s, k) => s + (todayE?.slots?.[k]?.length ?? 0), 0);
+    const items = await waitSink(sinkE, pushSeen + 2, 5000);
+    const got = items.slice(pushSeen).map((x) => openPush(x, keysE));
+    pushSeen = items.length;
+    const morning = got.find((g) => g.payload?.kind === "morning");
+    const ready = got.find((g) => g.payload?.kind === "plan_ready");
+    check(`E's morning push arrived intact: "Your plan is ready: ${nToday} tasks"`, morning?.payload?.body === `Your plan is ready: ${nToday} tasks` && morning.vapidOk, got.map((g) => g.text));
+    check("E's plan_ready push arrived: 'Your plan for this week is ready.'", ready?.payload?.body === "Your plan for this week is ready." && ready.vapidOk, got.map((g) => g.text));
+    const rows = d1Query(TEST_DB, `SELECT kind, channel, sent_at, error, body FROM notifications WHERE user_id = '${idE}' AND kind IN ('morning', 'plan_ready')`, true);
+    check("both logged in notifications: channel push, sent", rows.length === 2 && rows.every((x: any) => x.channel === "push" && x.sent_at && x.error === null), rows);
+    const muted = q1(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = '${idA}' AND kind IN ('morning', 'evening', 'streak_risk', 'plan_ready')`);
+    check("A is muted (set in Phase 1): no scheduled notification for A", muted.n === 0, muted);
+    r = await hourly(false);
+    const again = q1(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = '${idE}' AND kind IN ('morning', 'plan_ready')`);
+    const items2 = await readSink(sinkE);
+    check("hourly again in the same hour → nothing sent twice", again.n === 2 && items2.length === pushSeen, { again, sink: items2.length, pushSeen });
+  }
+
+  section("phase 5: hourly cron — email fallback when there is no push subscription");
+  {
+    await awayFromHourEdge();
+    const la = localNow("America/Los_Angeles");
+    let r = await call("PATCH", "/api/profile", { ...B, body: { timezone: "America/Los_Angeles", muted: false, notify_evening: `${hh(la.hour).slice(0, 2)}:15`, notify_morning: hh(la.hour + 5) } });
+    r = await hourly(false);
+    const row = q1(`SELECT kind, channel, sent_at, error, body FROM notifications WHERE user_id = '${idB}' AND kind IN ('evening', 'streak_risk') ORDER BY created_at DESC LIMIT 1`);
+    check("B (no subscription) → evening review by email: logged channel email, not sent on the test Worker (no mail key)", r.status === 200 && row.channel === "email" && row.sent_at === null && String(row.error) === "no_subscription; no_resend_key" && (row.kind === "streak_risk" || /^Evening review: /.test(row.body)), row);
+  }
+
+  section("phase 5: hourly cron — §6.2 streak day at local midnight, streak_risk at 20:00");
+  {
+    await awayFromHourEdge();
+    // Midnight: E's local hour is 0; a done task yesterday that was never paid is paid now, once.
+    const tz0 = zoneWithHour(0);
+    let r = await call("PATCH", "/api/profile", { ...E, body: { timezone: tz0, notify_morning: "06:00", notify_evening: "21:00" } });
+    const yesterday = addDaysT(localNow(tz0).date, -1);
+    const pt = q1(`SELECT id FROM plan_tasks WHERE user_id = '${idE}' LIMIT 1`).id;
+    d1Query(TEST_DB, `INSERT INTO task_completions (id, plan_task_id, user_id, date, status, completed_at, created_at, updated_at) VALUES ('P5TC${idE.slice(0, 22)}', '${clean(pt)}', '${idE}', '${yesterday}', 'done', '${yesterday}T12:00:00Z', '${yesterday}T12:00:00Z', '${yesterday}T12:00:00Z')`, true);
+    r = await hourly(false);
+    const ev = () => q1(`SELECT COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE user_id = '${idE}' AND kind = 'streak' AND ref_id = '${yesterday}'`);
+    const e1 = ev();
+    const st = q1(`SELECT current, last_active_date FROM streaks WHERE user_id = '${idE}'`);
+    check(`local midnight (${tz0}): yesterday's streak day paid by the cron, 20 XP, streak moved`, r.status === 200 && e1.n === 1 && e1.xp === 20 && st.last_active_date === yesterday && st.current >= 1 && (r.json?.streak?.paid ?? []).some((p: any) => p.user_id === userE?.id), { e1, st, streak: r.json?.streak });
+    await hourly(false);
+    check("hourly again → still paid once", ev().n === 1, ev());
+
+    // 20:00 local, nothing done today, streak alive through yesterday → streak_risk.
+    await awayFromHourEdge();
+    const tz20 = zoneWithHour(20);
+    r = await call("PATCH", "/api/profile", { ...E, body: { timezone: tz20, notify_morning: "06:00", notify_evening: "21:00" } });
+    const d20 = localNow(tz20).date;
+    d1Query(TEST_DB, `UPDATE streaks SET current = 3, last_active_date = '${addDaysT(d20, -1)}' WHERE user_id = '${idE}'`, true);
+    d1Query(TEST_DB, `DELETE FROM task_completions WHERE user_id = '${idE}' AND date = '${d20}'`, true);
+    r = await hourly(false);
+    const items = await waitSink(sinkE, pushSeen + 1, 5000);
+    const got = items.slice(pushSeen).map((x) => openPush(x, keysE));
+    pushSeen = items.length;
+    const risk = got.find((g) => g.payload?.kind === "streak_risk");
+    check(`20:00 local (${tz20}), nothing done today → streak_risk push: "Your 3-day streak ends tonight…"`, risk?.payload?.body === "Your 3-day streak ends tonight. One task keeps it alive." && risk.vapidOk, got.map((g) => g.text));
+  }
+
+  section("phase 5: admin (§4.15): token or admin session; 401/403 for everyone else");
+  {
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/api/admin/overview"], ["PATCH", "/api/admin/settings", {}], ["POST", "/api/admin/invites", { max_uses: 1 }], ["GET", "/api/admin/invites"],
+      ["GET", "/api/admin/limits"], ["PUT", "/api/admin/limits", {}], ["GET", "/api/admin/users"], ["POST", `/api/admin/users/${userA?.id}/admin`, {}],
+      ["POST", "/api/admin/notifications/test-email", { to: EMAIL_A }],
+    ];
+    const bad: string[] = [];
+    let n401 = 0;
+    let n403 = 0;
+    for (const [m, p, b] of routes) {
+      const r1 = await call(m, p, { body: b });
+      if (isErr(r1, 401, "unauthorized")) n401++;
+      else bad.push(`${m} ${p} none → ${r1.status}`);
+      const r2 = await call(m, p, { ...A, body: b });
+      if (isErr(r2, 403, "forbidden")) n403++;
+      else bad.push(`${m} ${p} user → ${r2.status}`);
+    }
+    check(`all ${routes.length} admin routes → 401 without a session or token`, n401 === routes.length, bad);
+    check(`all ${routes.length} admin routes → 403 for a normal user`, n403 === routes.length, bad);
+    let r = await call("GET", "/api/admin/overview", { headers: { authorization: "Bearer not-the-admin-token" } });
+    check("a wrong bearer token → 401", isErr(r, 401, "unauthorized"), r.json);
+    r = await call("GET", "/api/admin/overview", { headers: ADMIN_H });
+    const o = r.json ?? {};
+    check("GET /api/admin/overview (ADMIN_TOKEN) → users, signups_7d, active_today, scans_today, chat_today, model_calls_24h, models, invite_only", r.status === 200 && o.users >= 3 && o.signups_7d >= 3 && o.active_today >= 1 && typeof o.scans_today === "number" && typeof o.chat_today === "number" && o.model_calls_24h?.ok >= 1 && typeof o.model_calls_24h?.failed === "number" && typeof o.model_calls_24h?.p50_ms === "number" && o.text_model === "online" && o.vision_model === "online" && o.invite_only === true, o);
+    r = await call("POST", `/api/admin/users/${userB?.id}/admin`, { headers: ADMIN_H, body: { admin: "yes" } });
+    check("make admin with a bad body → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/admin/users/01NOSUCHUSER0000000000000A/admin", { headers: ADMIN_H, body: {} });
+    check("make an unknown user admin → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/admin/users/${userB?.id}/admin`, { headers: ADMIN_H });
+    check("POST /api/admin/users/:id/admin (no body) → B is admin", r.status === 200 && r.json?.is_admin === true, r.json);
+    r = await call("GET", "/api/admin/overview", B);
+    check("B's own session now opens the admin routes (is_admin session)", r.status === 200 && typeof r.json?.users === "number", r.status);
+    r = await call("GET", "/api/auth/me", B);
+    check("me shows B is_admin true", r.json?.user?.is_admin === true, r.json?.user);
+    r = await call("POST", `/api/admin/users/${userB?.id}/admin`, { ...B, body: { admin: false } });
+    check("B removes own admin → 200", r.status === 200 && r.json?.is_admin === false, r.json);
+    r = await call("GET", "/api/admin/overview", B);
+    check("B is a normal user again → 403", isErr(r, 403, "forbidden"), r.json);
+
+    r = await call("GET", `/api/admin/users?q=${encodeURIComponent(`p1-${RUN}`)}`, { headers: ADMIN_H });
+    const us = r.json?.items ?? [];
+    const xpA = (await call("GET", "/api/xp", A)).json?.total;
+    check("GET /api/admin/users?q= → this run's users with id, email, username, created_at, last_seen_at, xp", r.status === 200 && us.length === 3 && us.every((u: any) => typeof u.id === "string" && u.email.startsWith(`p1-${RUN}`) && "username" in u && typeof u.created_at === "string" && "last_seen_at" in u && typeof u.xp === "number") && us.find((u: any) => u.id === userA?.id)?.xp === xpA, us);
+    r = await call("GET", "/api/admin/users?q=%25", { headers: ADMIN_H });
+    check("q is matched literally (a lone % finds nobody)", r.status === 200 && r.json?.items?.length === 0, r.json?.items?.length);
+  }
+
+  section("phase 5: admin invite_only switch (D1 settings), restored afterwards");
+  try {
+    saveSetting("invite_only");
+    let r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: "no" } });
+    check("PATCH settings { invite_only: 'no' } → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { other: 1 } });
+    check("PATCH settings with an unknown field → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: false } });
+    check("PATCH /api/admin/settings { invite_only: false } → off", r.status === 200 && r.json?.invite_only === false, r.json);
+    r = await call("GET", "/api/health");
+    check("health says invite_only false at once", r.json?.invite_only === false, r.json?.invite_only);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F }, headers: { "x-test-bypass": BYPASS } });
+    check("invite_only off: a stranger gets a sign-in link without a code", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: true } });
+    check("switch back on → true", r.status === 200 && r.json?.invite_only === true, r.json);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F } });
+    check("invite_only on again: the stranger → 403 invite_required", isErr(r, 403, "invite_required"), r.json);
+  } finally {
+    try {
+      restoreSettings();
+      const now = q1("SELECT value FROM settings WHERE key = 'invite_only'");
+      check("test D1: invite_only put back to what it was before the run", (now.value ?? null) === (savedSettings.invite_only?.value ?? null), { now, was: savedSettings.invite_only });
+    } catch (err) {
+      check("invite_only restored", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 5: admin limits override (D1 settings), restored afterwards");
+  try {
+    saveSetting("limits");
+    let r = await call("GET", "/api/admin/limits", { headers: ADMIN_H });
+    const base = JSON.parse(readFileSync(join(APP_DIR, "limits.json"), "utf8"));
+    check("GET /api/admin/limits → limits.json values when no override", r.status === 200 && JSON.stringify(r.json?.limits) === JSON.stringify(base) && JSON.stringify(r.json?.overrides) === "{}", r.json);
+    r = await call("PUT", "/api/admin/limits", { headers: ADMIN_H, body: { voice: -1 } });
+    check("PUT limits { voice: -1 } → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PUT", "/api/admin/limits", { headers: ADMIN_H, body: { selfies: 3 } });
+    check("PUT limits with an unknown metric → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PUT", "/api/admin/limits", { headers: ADMIN_H, body: { voice: 7, recipe: 2 } });
+    check("PUT /api/admin/limits { voice: 7, recipe: 2 } → overrides", r.status === 200 && r.json?.limits?.voice === 7 && r.json?.limits?.recipe === 2 && r.json?.limits?.scan === base.scan && JSON.stringify(r.json?.overrides) === '{"voice":7,"recipe":2}', r.json);
+    r = await call("GET", "/api/usage", A);
+    check("a user's /api/usage uses the new limits at once", r.json?.usage?.voice?.limit === 7 && r.json?.usage?.recipe?.limit === 2, r.json?.usage);
+    r = await call("PUT", "/api/admin/limits", { headers: ADMIN_H, body: { voice: null, recipe: null } });
+    check("PUT { voice: null, recipe: null } → back to limits.json", r.status === 200 && r.json?.limits?.voice === base.voice && JSON.stringify(r.json?.overrides) === "{}", r.json);
+  } finally {
+    try {
+      restoreSettings();
+      const now = q1("SELECT value FROM settings WHERE key = 'limits'");
+      check("test D1: limits put back to what they were before the run", (now.value ?? null) === (savedSettings.limits?.value ?? null), { now, was: savedSettings.limits });
+    } catch (err) {
+      check("limits restored", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 5: admin invites (§4.15)");
+  {
+    const code = `P5-${RUN}`.toUpperCase().slice(0, 32);
+    let r = await call("POST", "/api/admin/invites", { headers: ADMIN_H, body: { max_uses: 2, code } });
+    if (r.status === 201) createdCodes.push(code);
+    check("POST /api/admin/invites { max_uses: 2 } → 201 code + link", r.status === 201 && r.json?.invite?.code === code && r.json?.invite?.max_uses === 2 && r.json?.link?.endsWith(`?invite=${code}`), r.json);
+    r = await call("POST", "/api/admin/invites", { headers: ADMIN_H, body: { max_uses: 2, code } });
+    check("the same code again → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("POST", "/api/admin/invites", { headers: ADMIN_H, body: { max_uses: 5, expires_at: "2020-01-01T00:00:00Z" } });
+    check("expires_at in the past → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/admin/invites", { headers: ADMIN_H, body: { max_uses: 0 } });
+    check("max_uses 0 → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/admin/invites", { headers: ADMIN_H, body: { max_uses: null, expires_at: new Date(Date.now() + 86_400_000).toISOString() } });
+    if (r.status === 201) createdCodes.push(r.json.invite.code);
+    check("unlimited code with an expiry → 201 (10-character code made up)", r.status === 201 && /^[A-Z0-9]{10}$/.test(r.json?.invite?.code ?? "") && r.json?.invite?.max_uses === null && typeof r.json?.invite?.expires_at === "string", r.json);
+    r = await call("GET", "/api/admin/invites", { headers: ADMIN_H });
+    const list = r.json?.items ?? [];
+    check("GET /api/admin/invites lists admin codes and users' own codes (A's with its owner)", r.status === 200 && list.some((i: any) => i.code === code && i.owner_user_id === null) && list.some((i: any) => i.code === codeA && i.owner_user_id === userA?.id && i.owner_username === USERNAME_A), list.length);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F, invite_code: code.toLowerCase() }, headers: { "x-test-bypass": BYPASS } });
+    check("the new admin code opens sign-up", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+  }
+
+  section("phase 5: export covers friendships, challenges, push subscriptions, notifications");
+  {
+    let r = await call("GET", "/api/export", A);
+    let t = r.json?.tables ?? {};
+    check("export A: friendships (A's side only), challenges (both directions), notifications", Array.isArray(t.friendships) && t.friendships.length >= 1 && t.friendships.every((x: any) => x.user_id === userA?.id) && Array.isArray(t.challenges) && t.challenges.length === 4 && t.challenges.some((x: any) => x.creator_id === userE?.id) && Array.isArray(t.notifications), { f: t.friendships?.length, c: t.challenges?.length, n: t.notifications?.length });
+    r = await call("GET", "/api/export", E);
+    t = r.json?.tables ?? {};
+    check("export E: push_subscriptions with the endpoint, notifications with the pushes", t.push_subscriptions?.length === 1 && t.push_subscriptions[0].endpoint === sinkUrl(sinkE) && t.notifications?.some((x: any) => x.kind === "friend") && t.notifications?.some((x: any) => x.kind === "morning"), { p: t.push_subscriptions?.length, n: t.notifications?.map((x: any) => x.kind) });
+  }
+
+  section("phase 5: deleting E removes both sides of E's friendships and challenges");
+  {
+    const r = await call("DELETE", "/api/account", { ...E, body: { confirm: "DELETE" } });
+    check("DELETE /api/account E → 200", r.status === 200 && r.json?.deleted === true, r.json);
+    const i = live.findIndex((x) => x.email === EMAIL_E);
+    if (r.status === 200 && i >= 0) live[i]!.token = undefined;
+    const c = q1(`SELECT (SELECT COUNT(*) FROM friendships WHERE user_id = '${idE}' OR friend_id = '${idE}') AS f, (SELECT COUNT(*) FROM challenges WHERE creator_id = '${idE}' OR opponent_id = '${idE}') AS c, (SELECT COUNT(*) FROM push_subscriptions WHERE user_id = '${idE}') AS p, (SELECT COUNT(*) FROM notifications WHERE user_id = '${idE}') AS n, (SELECT COUNT(*) FROM invite_codes WHERE owner_user_id = '${idE}') AS i`);
+    check("test D1: 0 friendships (either side), challenges, subscriptions, notifications, invite codes of E", c.f === 0 && c.c === 0 && c.p === 0 && c.n === 0 && c.i === 0, c);
+    const f = await call("GET", "/api/friends", A);
+    check("A's friends list no longer has E", f.status === 200 && !f.json?.friends?.some((x: any) => x.id === userE?.id), f.json);
+  }
+}
+
+/** Test-only rows that no account delete removes: the fake push inbox, admin-made codes, F's links. */
+function phase5Leftovers() {
+  if (sinkIds.length) d1Query(TEST_DB, `DELETE FROM test_push_inbox WHERE sink_id IN (${sinkIds.map(sqlStr).join(", ")})`, true);
+  if (createdCodes.length) d1Query(TEST_DB, `DELETE FROM invite_codes WHERE owner_user_id IS NULL AND code IN (${createdCodes.map(sqlStr).join(", ")})`, true);
+  d1Query(TEST_DB, `DELETE FROM magic_links WHERE email = ${sqlStr(EMAIL_F)}`, true);
+}
+
 // ------------------------------------------------------------------ cleanup on a crash
 
 async function cleanup() {
+  try {
+    restoreSettings();
+    phase5Leftovers();
+  } catch (err) {
+    console.log(`  ..    cleanup: could not restore test settings: ${String(err).slice(0, 200)}`);
+  }
   for (const u of live) {
     let token = u.token;
     let cookie = u.cookie;

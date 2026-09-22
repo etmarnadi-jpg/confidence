@@ -14,6 +14,10 @@ import { meals } from "./routes/meals";
 import { workouts } from "./routes/workouts";
 import { focus } from "./routes/focus";
 import { stats } from "./routes/stats";
+import { friends } from "./routes/friends";
+import { push } from "./routes/push";
+import { admin } from "./routes/admin";
+import { runHourly } from "./hourly";
 import { runWeekly } from "./cron";
 import { ApiError, fail } from "./lib/errors";
 import { rateLimit } from "./lib/ratelimit";
@@ -57,6 +61,9 @@ app.route("/", meals);
 app.route("/", workouts);
 app.route("/", focus);
 app.route("/", stats);
+app.route("/", friends);
+app.route("/", push);
+app.route("/", admin);
 
 app.notFound((c) => fail(c, "not_found", "No such route."));
 
@@ -70,5 +77,6 @@ export default {
   fetch: app.fetch,
   async scheduled(event, env, ctx) {
     if (event.cron === "0 12 * * 1") ctx.waitUntil(runWeekly(env).then(() => undefined));
+    if (event.cron === "0 * * * *") ctx.waitUntil(runHourly(env).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

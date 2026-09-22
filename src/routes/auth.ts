@@ -10,6 +10,7 @@ import { clearSessionCookie, createSession, tokenHash } from "../lib/session";
 import { inviteOnly } from "../lib/settings";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body } from "../lib/validate";
+import { makeFriends } from "../lib/friends";
 
 export const auth = new Hono<AppEnv>();
 
@@ -97,18 +98,22 @@ auth.get("/api/auth/verify", async (c) => {
   let user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(link.email).first<{ id: string }>();
   if (!user) {
     let used: string | null = null;
+    let owner: string | null = null;
     if (link.invite_code) {
       const r = await env.DB.prepare(
-        `UPDATE invite_codes SET uses = uses + 1, updated_at = ? WHERE ${VALID_CODE_SQL} RETURNING code`,
+        `UPDATE invite_codes SET uses = uses + 1, updated_at = ? WHERE ${VALID_CODE_SQL} RETURNING code, owner_user_id`,
       )
         .bind(now, link.invite_code, now)
-        .first<{ code: string }>();
+        .first<{ code: string; owner_user_id: string | null }>();
       used = r?.code ?? null;
+      owner = r?.owner_user_id ?? null;
     }
     if (!used && (await inviteOnly(env))) {
       return bad("invite_required", "That invite code is no longer valid. Ask for a new one.");
     }
     user = { id: await createUser(env, link.email, used) };
+    // §4.12: a friend's invite code makes the two of you friends straight away.
+    if (owner) await makeFriends(env, user.id, owner);
   }
 
   const token = await createSession(c, user.id);

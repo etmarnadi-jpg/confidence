@@ -20,7 +20,8 @@ export interface WeeklyResult {
   remaining: boolean;
 }
 
-export async function runWeekly(env: Env, opts: { weekStart?: string; userId?: string; now?: Date } = {}): Promise<WeeklyResult> {
+export async function runWeekly(env: Env, opts: { weekStart?: string; userId?: string; now?: Date; batch?: number } = {}): Promise<WeeklyResult> {
+  const batch = Math.max(1, Math.min(WEEKLY_BATCH, opts.batch ?? WEEKLY_BATCH));
   const weekStart = opts.weekStart ?? mondayOf(localDate("UTC", opts.now ?? new Date()));
   const r = await env.DB.prepare(
     `SELECT u.id FROM users u
@@ -29,10 +30,10 @@ export async function runWeekly(env: Env, opts: { weekStart?: string; userId?: s
         AND (p.id IS NULL OR p.source = 'program') ${opts.userId ? "AND u.id = ?3" : ""}
       ORDER BY u.last_seen_at DESC LIMIT ?2`,
   )
-    .bind(...(opts.userId ? [weekStart, WEEKLY_BATCH + 1, opts.userId] : [weekStart, WEEKLY_BATCH + 1]))
+    .bind(...(opts.userId ? [weekStart, batch + 1, opts.userId] : [weekStart, batch + 1]))
     .all<{ id: string }>();
-  const out: WeeklyResult = { week_start: weekStart, users: [], remaining: r.results.length > WEEKLY_BATCH };
-  for (const { id } of r.results.slice(0, WEEKLY_BATCH)) {
+  const out: WeeklyResult = { week_start: weekStart, users: [], remaining: r.results.length > batch };
+  for (const { id } of r.results.slice(0, batch)) {
     try {
       const u = await userCtx(env, id);
       const conf = await recomputeConfidence(env, u, weekStart);

@@ -115,14 +115,22 @@ export async function advanceQuests(env: Env, userId: string, weekStart: string,
   if (!metrics.length) return [];
   const now = nowIso();
   const marks = metrics.map(() => "?").join(", ");
-  const r = await env.DB.prepare(
-    `UPDATE quest_progress SET progress = progress + 1,
-            completed_at = CASE WHEN progress + 1 >= target THEN ? ELSE NULL END, updated_at = ?
-      WHERE user_id = ? AND week_start = ? AND removed = 0 AND completed_at IS NULL AND metric IN (${marks})
-      RETURNING id, quest_key, progress, target, xp, custom_title, completed_at`,
-  )
-    .bind(now, now, userId, weekStart, ...metrics)
-    .all<QuestRow>();
+  const [qr] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE quest_progress SET progress = progress + 1,
+              completed_at = CASE WHEN progress + 1 >= target THEN ? ELSE NULL END, updated_at = ?
+        WHERE user_id = ? AND week_start = ? AND removed = 0 AND completed_at IS NULL AND metric IN (${marks})
+        RETURNING id, quest_key, progress, target, xp, custom_title, completed_at`,
+    ).bind(now, now, userId, weekStart, ...metrics),
+    // §4.12: the same events move this week's active challenges (either side).
+    env.DB.prepare(
+      `UPDATE challenges SET creator_progress = creator_progress + (creator_id = ?1),
+              opponent_progress = opponent_progress + (opponent_id = ?1), updated_at = ?2
+        WHERE (creator_id = ?1 OR opponent_id = ?1) AND status = 'active' AND week_start = ?3
+          AND metric IN (SELECT value FROM json_each(?4))`,
+    ).bind(userId, now, weekStart, JSON.stringify(metrics)),
+  ]);
+  const r = { results: (qr?.results ?? []) as QuestRow[] };
   const out: QuestAdvance[] = [];
   for (const q of r.results) {
     const done = q.completed_at !== null;

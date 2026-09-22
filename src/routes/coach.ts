@@ -10,7 +10,7 @@ import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { body } from "../lib/validate";
 import { todayFor, userCtx, type UserCtx } from "../lib/plans";
-import { limitFor, refundQuota, takeQuota, type Metric } from "../lib/limits";
+import { allLimits, METRICS, refundQuota, takeQuota, type Metric } from "../lib/limits";
 import { callText, callVision, streamText, type ChatMessage } from "../lib/llm";
 import { moderate } from "../lib/moderation";
 import { readImage, type ScanImage } from "../lib/scan-images";
@@ -523,18 +523,16 @@ coach.get("/api/coach/recipes", async (c) => {
 
 // ------------------------------------------------------------------ usage
 
-const METRICS: Metric[] = ["scan", "chat", "voice", "plan_regen", "recipe"];
-
 coach.get("/api/usage", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const today = todayFor(u);
   const r = await c.env.DB.prepare("SELECT metric, count FROM usage_counters WHERE user_id = ? AND date = ?").bind(u.id, today).all<{ metric: string; count: number }>();
   const used = new Map(r.results.map((x) => [x.metric, x.count]));
-  const limits = await Promise.all(METRICS.map((m) => limitFor(c.env, m)));
+  const { limits } = await allLimits(c.env);
   const items: Record<string, { used: number; limit: number; left: number }> = {};
-  METRICS.forEach((m, i) => {
+  for (const m of METRICS) {
     const n = used.get(m) ?? 0;
-    items[m] = { used: n, limit: limits[i]!, left: Math.max(0, limits[i]! - n) };
-  });
+    items[m] = { used: n, limit: limits[m], left: Math.max(0, limits[m] - n) };
+  }
   return c.json({ date: today, usage: items });
 });

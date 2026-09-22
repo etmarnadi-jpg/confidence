@@ -18,9 +18,26 @@ export interface UserTable {
   blobs?: string[];
   /** Rows per page when streaming the export. */
   page?: number;
+  /** More columns that also hold the user's id (a row about two people). */
+  or?: string[];
+  /** Match `or` on delete only; the export keeps to `column` (the user's own side). */
+  orDeleteOnly?: boolean;
+}
+
+/** WHERE clause for one table: `column = ?1` (OR each `or` column = ?1). */
+export function userWhere(t: UserTable, forDelete: boolean): string {
+  const cols = [t.column, ...(t.or && (forDelete || !t.orDeleteOnly) ? t.or : [])];
+  return cols.map((c) => `${c} = ?1`).join(" OR ");
 }
 
 export const USER_TABLES: UserTable[] = [
+  // Phase 5. Friendships and challenges involve two people: a delete removes
+  // both sides; the export shows the user's own friendship rows and every
+  // challenge they are in.
+  { table: "friendships", column: "user_id", by: "user_id", or: ["friend_id"], orDeleteOnly: true },
+  { table: "challenges", column: "creator_id", by: "user_id", or: ["opponent_id"] },
+  { table: "push_subscriptions", column: "user_id", by: "user_id" },
+  { table: "notifications", column: "user_id", by: "user_id" },
   // Phase 4 (children before parents; progress_photos before photos)
   { table: "workout_sets", column: "user_id", by: "user_id" },
   { table: "workouts", column: "user_id", by: "user_id" },
