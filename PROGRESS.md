@@ -686,3 +686,34 @@ and `cron: hourly` (0 notifications; the live D1 has no users).
 - Unit tests: 49 pass, 0 fail (7 new in `test/unit/phase5.test.ts`).
 - Run without writing (development): Phase 5: 640 checks passed, 0 failed, 0 skipped (652 s).
 - Recorded run (`npm test -- --url <test Worker>`, line written just above this section and to the live `/status`): Phase 5: 640 checks passed, 0 failed, 0 skipped (615 s).
+
+- 2026-09-22T06:16:16.706Z test run against confidence-test.etmarnadi.workers.dev: Phase 5: 637 checks passed, 3 failed, 0 skipped
+
+- 2026-09-22T07:02:16.729Z test run against confidence-test.etmarnadi.workers.dev: Phase 5: 640 checks passed, 0 failed, 0 skipped
+
+- 2026-09-22T07:16:18.109Z test run against confidence-test.etmarnadi.workers.dev: Phase 5: 640 checks passed, 0 failed, 0 skipped
+
+### 22 September 2026 — fix: recipes-from-photo timeout (manager's re-run was RED)
+Manager's run: `POST /api/coach/recipes (photo)` → 503 `coach_offline` (reason `timeout`), and two
+checks that follow from it; Phase 5: 637 passed, 3 failed. The run's `model_calls` rows were gone
+(deleted with the test users), so the path was re-measured directly on the Spark with
+`ops/time-recipes.ts` (the Worker's own bodies, one request at a time, key never printed).
+- Old path: the vision ingredient list 2.5–7 s (fine). The single recipes call to the shared 20b
+  server wrote 1,621 tokens in 86 s at ~19 tokens/s, and most of those tokens were thinking. So
+  it was over the 60 s timeout by itself.
+- Fix:
+  - The 3 recipes are now 3 small text calls in parallel, one style each (pan / oven / bowl).
+  - Each call gets a pre-filled short thinking line (`reasoning_content: "Simple. Write it
+    now."` on a last assistant turn), because `reasoning_effort: "low"` did not cut the thinking.
+  - Each call is capped at 900 tokens, with a 30 s timeout per attempt.
+  - The model no longer writes calories; code works them out as 4P + 4C + 9F.
+  - Ingredient and step lines are tidied before validation (split on newlines, empties dropped).
+  - The vision list is capped at 12 items.
+- Measured after, directly on the Spark: 5 runs, every recipe call valid (15/15), calls
+  6.2–19.5 s. The 3 recipes take 8.5–19.5 s in total, and the vision list 3.8–5.4 s.
+- Through the Worker (suite): recipes from a photo 8.5 s (run 1) and 29.8 s (run 2), with each
+  recipes attempt at most 4.95 s and 19.8 s; text recipes 5.3 s and 9.8 s.
+- The test was not weakened; it still requires 3 valid recipes.
+- Two runs back to back after deploying both Workers:
+  - Phase 5: 640 checks passed, 0 failed, 0 skipped (694 s)
+  - Phase 5: 640 checks passed, 0 failed, 0 skipped (838 s)

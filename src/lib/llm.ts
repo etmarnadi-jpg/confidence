@@ -59,6 +59,13 @@ export interface TextCall<T> {
   validate?: (value: unknown) => T | null;
   max_tokens: number;
   timeout_ms?: number;
+  /**
+   * Text model only: pre-fill gpt-oss's thinking with this short line (a last
+   * assistant turn), so it writes the JSON at once. Measured 22 Sep 2026 on the
+   * shared 20b server: a recipe went from 26-81 s (500-1,500 tokens, mostly
+   * thinking, some hitting the cap) to 7-18 s (100-250 tokens), 9/9 valid.
+   */
+  prefill_reasoning?: string;
 }
 
 export interface VisionCall<T> {
@@ -150,6 +157,7 @@ async function callModel<T>(env: Env, kind: ModelKind, call: TextCall<T>): Promi
     if (attempt === 2 && !lastOffline) {
       messages.push({ role: "user", content: "Your last reply was not valid. Return only valid JSON that matches the schema." });
     }
+    if (kind === "text" && call.prefill_reasoning) messages.push({ role: "assistant", content: "", reasoning_content: call.prefill_reasoning });
     let slot: string;
     try {
       slot = await acquireSlot(env, kind);

@@ -32,9 +32,15 @@ import {
   ingredientsJsonSchema,
   ingredientsSchema,
   RECIPES_MAX_TOKENS,
+  RECIPES_PREFILL,
+  RECIPES_TIMEOUT_MS,
+  MAX_SEEN_INGREDIENTS,
   RECIPES_SYSTEM,
   recipesFinalize,
-  recipesJsonSchema,
+  recipeJsonSchema,
+  recipeModelSchema,
+  normalizeRecipe,
+  RECIPE_STYLES,
   recipesModelSchema,
   recipesUserMessage,
 } from "../prompts/recipes";
@@ -471,18 +477,26 @@ coach.post("/api/coach/recipes", async (c) => {
         validate: zv(ingredientsSchema),
         max_tokens: INGREDIENTS_MAX_TOKENS,
       });
-      seen = list.value.ingredients;
+      seen = list.value.ingredients.slice(0, MAX_SEEN_INGREDIENTS);
     }
     const all = [input.ingredients, seen.join(", ")].filter(Boolean).join(", ");
-    const res = await callText(c.env, {
-      purpose: "recipes",
-      userId: u.id,
-      system: RECIPES_SYSTEM,
-      messages: [{ role: "user", content: recipesUserMessage(all, input.goal) }],
-      json_schema: { name: "recipes", schema: recipesJsonSchema },
-      validate: zv(recipesModelSchema),
-      max_tokens: RECIPES_MAX_TOKENS,
-    });
+    // Three small calls at once (one style each): the slowest sets the time, not the sum.
+    const parts = await Promise.all(
+      RECIPE_STYLES.map((style) =>
+        callText(c.env, {
+          purpose: "recipes",
+          userId: u.id,
+          system: RECIPES_SYSTEM,
+          messages: [{ role: "user", content: recipesUserMessage(all, input.goal, style) }],
+          json_schema: { name: "recipe", schema: recipeJsonSchema },
+          validate: (v) => zv(recipeModelSchema)(normalizeRecipe(v)),
+          max_tokens: RECIPES_MAX_TOKENS,
+          timeout_ms: RECIPES_TIMEOUT_MS,
+          prefill_reasoning: RECIPES_PREFILL,
+        }),
+      ),
+    );
+    const res = { value: recipesModelSchema.parse({ recipes: parts.map((p) => p.value) }), ms: Math.max(...parts.map((p) => p.ms)) };
     return { res, seen };
   });
   const result = recipesFinalize(res.value);

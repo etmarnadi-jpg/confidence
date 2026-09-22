@@ -77,8 +77,15 @@ test("voice and recipes: result schemas", () => {
   const r = voice.voiceFinalize(voice.voiceModelSchema.parse({ clarity: 6, confidence: 5, fixes: ["a", "b", "c"], better_version: "x" }), v);
   assert.equal(r.pace_wpm, 130);
   assert.equal(r.filler_count, 2);
-  const rec = { name: "Bowl", minutes: 20, ingredients: ["rice", "egg"], steps: ["cook", "eat"], calories: 500, protein_g: 30, carbs_g: 50, fat_g: 15 };
-  assert.equal(recipes.recipesFinalize(recipes.recipesModelSchema.parse({ recipes: [rec, rec, rec] })).recipes.length, 3);
+  const rec = { name: "Bowl", minutes: 20, ingredients: ["rice", "egg"], steps: ["cook", "eat"], protein_g: 30, carbs_g: 50, fat_g: 15 };
+  const fin = recipes.recipesFinalize(recipes.recipesModelSchema.parse({ recipes: [rec, rec, rec] }));
+  assert.equal(fin.recipes.length, 3);
+  assert.equal(fin.recipes[0]!.calories, 4 * 30 + 4 * 50 + 9 * 15, "calories worked out in code from the macros");
+  assert.equal(recipes.recipeModelSchema.safeParse({ ...rec, calories: 500 }).success, false, "the model does not send calories");
+  const messy = recipes.normalizeRecipe({ ...rec, ingredients: ["1 tbsp mint\n1 tbsp oil", " rice "], steps: ["Cook.\nServe.", "Eat", ""] }) as any;
+  assert.deepEqual(messy.ingredients, ["1 tbsp mint", "1 tbsp oil", "rice"]);
+  assert.deepEqual(messy.steps, ["Cook.", "Serve.", "Eat"]);
+  assert.ok(recipes.recipeModelSchema.safeParse(messy).success);
   assert.equal(recipes.recipesModelSchema.safeParse({ recipes: [rec, rec] }).success, false);
 });
 

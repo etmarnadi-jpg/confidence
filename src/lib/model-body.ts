@@ -14,6 +14,8 @@ export type Part = { type: "text"; text: string } | { type: "image_url"; image_u
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string | Part[];
+  /** gpt-oss via llama-server: a last assistant turn with this = a pre-filled (short) analysis. */
+  reasoning_content?: string;
 }
 
 export interface JsonSchemaSpec {
