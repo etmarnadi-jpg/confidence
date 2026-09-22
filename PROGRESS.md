@@ -458,3 +458,13 @@ outfit 15 ms, everything else â‰¤ 10 ms. Same free-plan 10 ms risk as Phases 1â€
   JSON is right 20/20; the judgement of real photos is not proven.
 - The CPU numbers above exceed the free plan's nominal 10 ms on the heavy routes; Cloudflare
   let every one through (outcome `ok`).
+
+- 2026-09-22T04:21:13.154Z test run against confidence-test.etmarnadi.workers.dev: Phase 3: 320 checks passed, 0 failed, 0 skipped
+- Manager check 22 September 2026: suite re-run by the manager (Phase 3:
+  320/0/0; one result JSON per scan kind, recipes, voice, chat stream seen),
+  0 photos kept without save: true, fixtures are CC0/public domain or drawn.
+  Phase 3 GREEN. Starting Phase 4.
+- Open: commits ed5b5c4 (Phase 1) and d34ba21 (Phase 2) carry the Mac
+  user's name as git author (local repo, no remote). The repo's own git
+  config is now "Confidence builder <noreply@anthropic.com>" so no new
+  commit will. Rewriting the two old commits needs Ethan's OK.
