@@ -6,6 +6,8 @@ const STATUS = {
   validation_failed: 400,
   invalid_link: 400,
   bad_photo: 400,
+  wrong_photo: 400,
+  unsafe_photo: 400,
   unauthorized: 401,
   invalid_login: 401,
   forbidden: 403,

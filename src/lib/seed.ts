@@ -6,6 +6,7 @@ import programsJson from "../seed/programs.json";
 import questsJson from "../seed/quests.json";
 import badgesJson from "../seed/badges.json";
 import quizJson from "../seed/quiz.json";
+import voicePromptsJson from "../seed/prompts.json";
 import type { LibraryTask, Program } from "./plan-shape";
 
 export interface QuestDef {
@@ -49,3 +50,11 @@ export const QUESTS = questsJson as QuestDef[];
 export const QUEST_BY_KEY = new Map(QUESTS.map((q) => [q.key, q]));
 export const BADGES = badgesJson as BadgeDef[];
 export const QUIZ = (quizJson as { steps: QuizStep[] }).steps;
+
+export interface VoicePrompt {
+  key: string;
+  text: string;
+  seconds: 30 | 45 | 60;
+  category: string;
+}
+export const VOICE_PROMPTS = voicePromptsJson as VoicePrompt[];

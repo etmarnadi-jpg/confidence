@@ -1,0 +1,362 @@
+[
+ {
+  "key": "introduce_01",
+  "text": "Introduce yourself to a new group at a meetup: your name, what you do, and one thing you enjoy.",
+  "seconds": 30,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_02",
+  "text": "Tell a new coworker who you are and what you are working on this month.",
+  "seconds": 45,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_03",
+  "text": "Introduce yourself at the start of a class as if nobody knows you yet.",
+  "seconds": 60,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_04",
+  "text": "You join a pickup game. Introduce yourself to the team in a friendly way.",
+  "seconds": 30,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_05",
+  "text": "Introduce yourself to a neighbour you have never spoken to.",
+  "seconds": 45,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_06",
+  "text": "Give a short self-introduction for a networking event.",
+  "seconds": 60,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_07",
+  "text": "Introduce a friend to someone else and say why they should talk.",
+  "seconds": 30,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_08",
+  "text": "Say who you are and what you want to get better at this year.",
+  "seconds": 45,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_09",
+  "text": "Introduce yourself on the first call with a new project team.",
+  "seconds": 60,
+  "category": "introduce"
+ },
+ {
+  "key": "introduce_10",
+  "text": "Introduce yourself to a mentor you admire and ask for ten minutes of advice.",
+  "seconds": 30,
+  "category": "introduce"
+ },
+ {
+  "key": "story_01",
+  "text": "Tell the story of a time something went wrong and you fixed it.",
+  "seconds": 30,
+  "category": "story"
+ },
+ {
+  "key": "story_02",
+  "text": "Describe the best meal you have ever had and why it stuck with you.",
+  "seconds": 45,
+  "category": "story"
+ },
+ {
+  "key": "story_03",
+  "text": "Tell a short story about a trip that did not go to plan.",
+  "seconds": 60,
+  "category": "story"
+ },
+ {
+  "key": "story_04",
+  "text": "Describe a moment you felt really proud of yourself.",
+  "seconds": 30,
+  "category": "story"
+ },
+ {
+  "key": "story_05",
+  "text": "Tell the story of how you met your closest friend.",
+  "seconds": 45,
+  "category": "story"
+ },
+ {
+  "key": "story_06",
+  "text": "Describe the funniest thing that happened to you this month.",
+  "seconds": 60,
+  "category": "story"
+ },
+ {
+  "key": "story_07",
+  "text": "Tell a story about learning a skill the hard way.",
+  "seconds": 30,
+  "category": "story"
+ },
+ {
+  "key": "story_08",
+  "text": "Describe a place you love and make the listener want to go.",
+  "seconds": 45,
+  "category": "story"
+ },
+ {
+  "key": "story_09",
+  "text": "Tell the story of a small act of kindness you saw or did.",
+  "seconds": 60,
+  "category": "story"
+ },
+ {
+  "key": "story_10",
+  "text": "Describe your perfect weekend from start to finish.",
+  "seconds": 30,
+  "category": "story"
+ },
+ {
+  "key": "opinion_01",
+  "text": "Give your honest opinion on whether mornings or evenings are better for working out.",
+  "seconds": 30,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_02",
+  "text": "Is it better to have a few close friends or many friends? Say what you think and why.",
+  "seconds": 45,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_03",
+  "text": "Should everyone learn to cook? Give your view with one reason and one example.",
+  "seconds": 60,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_04",
+  "text": "What is the most overrated piece of advice you have heard? Explain.",
+  "seconds": 30,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_05",
+  "text": "Argue for your favourite season of the year.",
+  "seconds": 45,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_06",
+  "text": "Do phones make people more or less social? Take a side.",
+  "seconds": 60,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_07",
+  "text": "What makes a good leader? Give two qualities and an example.",
+  "seconds": 30,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_08",
+  "text": "Is it better to plan everything or keep things flexible? Explain your view.",
+  "seconds": 45,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_09",
+  "text": "What is one habit everyone should build in their twenties?",
+  "seconds": 60,
+  "category": "opinion"
+ },
+ {
+  "key": "opinion_10",
+  "text": "Which matters more at work: skill or attitude? Defend your answer.",
+  "seconds": 30,
+  "category": "opinion"
+ },
+ {
+  "key": "persuade_01",
+  "text": "Convince a friend to join you at the gym tomorrow morning.",
+  "seconds": 30,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_02",
+  "text": "Pitch your favourite book or show to someone who has never heard of it.",
+  "seconds": 45,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_03",
+  "text": "Persuade your team to try a new idea at work.",
+  "seconds": 60,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_04",
+  "text": "Convince someone to put their phone away during dinner.",
+  "seconds": 30,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_05",
+  "text": "Sell a simple object near you, like a pen or a mug, in under a minute.",
+  "seconds": 45,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_06",
+  "text": "Persuade a group to pick your restaurant for dinner tonight.",
+  "seconds": 60,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_07",
+  "text": "Convince a nervous friend to give a toast at a wedding.",
+  "seconds": 30,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_08",
+  "text": "Pitch a weekend trip to your friends and make it sound unmissable.",
+  "seconds": 45,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_09",
+  "text": "Ask your manager for a day off next week and give a clear reason.",
+  "seconds": 60,
+  "category": "persuade"
+ },
+ {
+  "key": "persuade_10",
+  "text": "Persuade someone to start a daily walk.",
+  "seconds": 30,
+  "category": "persuade"
+ },
+ {
+  "key": "social_01",
+  "text": "Start a conversation with a stranger in a coffee line.",
+  "seconds": 30,
+  "category": "social"
+ },
+ {
+  "key": "social_02",
+  "text": "Give a friend a genuine compliment and say why you mean it.",
+  "seconds": 45,
+  "category": "social"
+ },
+ {
+  "key": "social_03",
+  "text": "Ask someone out for coffee in a relaxed, confident way.",
+  "seconds": 60,
+  "category": "social"
+ },
+ {
+  "key": "social_04",
+  "text": "Politely say no to an invitation without over-explaining.",
+  "seconds": 30,
+  "category": "social"
+ },
+ {
+  "key": "social_05",
+  "text": "Make small talk with someone at a party about the music.",
+  "seconds": 45,
+  "category": "social"
+ },
+ {
+  "key": "social_06",
+  "text": "Give a thirty-second toast for a friend's birthday.",
+  "seconds": 60,
+  "category": "social"
+ },
+ {
+  "key": "social_07",
+  "text": "Apologise to a friend for being late, and move the conversation forward.",
+  "seconds": 30,
+  "category": "social"
+ },
+ {
+  "key": "social_08",
+  "text": "Welcome a new person to your group and make them feel included.",
+  "seconds": 45,
+  "category": "social"
+ },
+ {
+  "key": "social_09",
+  "text": "Ask a question to keep a slow conversation going, then share something about yourself.",
+  "seconds": 60,
+  "category": "social"
+ },
+ {
+  "key": "social_10",
+  "text": "End a conversation warmly when you need to leave.",
+  "seconds": 30,
+  "category": "social"
+ },
+ {
+  "key": "interview_01",
+  "text": "Answer: tell me about yourself.",
+  "seconds": 30,
+  "category": "interview"
+ },
+ {
+  "key": "interview_02",
+  "text": "Answer: what is your biggest strength, with an example?",
+  "seconds": 45,
+  "category": "interview"
+ },
+ {
+  "key": "interview_03",
+  "text": "Answer: describe a time you disagreed with someone and what happened.",
+  "seconds": 60,
+  "category": "interview"
+ },
+ {
+  "key": "interview_04",
+  "text": "Answer: why do you want this job?",
+  "seconds": 30,
+  "category": "interview"
+ },
+ {
+  "key": "interview_05",
+  "text": "Answer: where do you see yourself in three years?",
+  "seconds": 45,
+  "category": "interview"
+ },
+ {
+  "key": "interview_06",
+  "text": "Answer: tell me about a mistake you made and what you learned.",
+  "seconds": 60,
+  "category": "interview"
+ },
+ {
+  "key": "interview_07",
+  "text": "Answer: how do you handle pressure?",
+  "seconds": 30,
+  "category": "interview"
+ },
+ {
+  "key": "interview_08",
+  "text": "Answer: describe a project you are proud of.",
+  "seconds": 45,
+  "category": "interview"
+ },
+ {
+  "key": "interview_09",
+  "text": "Answer: what would your friends say about you?",
+  "seconds": 60,
+  "category": "interview"
+ },
+ {
+  "key": "interview_10",
+  "text": "Answer: do you have any questions for us? Ask two good ones.",
+  "seconds": 30,
+  "category": "interview"
+ }
+]

@@ -340,3 +340,121 @@ Phase 2 routes max: task complete 23 ms, cron 20 ms, quiz complete 19 ms, plan t
   239/0/0, 7-day plan source=model printed), live health both models
   online, repo clean of keys, home paths, HTML/CSS, banned vendors.
   Phase 2 GREEN. Starting Phase 3.
+
+- 2026-09-22T04:00:11.065Z test run against confidence-test.etmarnadi.workers.dev: Phase 3: 319 checks passed, 1 failed, 0 skipped
+
+- 2026-09-22T04:10:11.473Z test run against confidence-test.etmarnadi.workers.dev: Phase 3: 320 checks passed, 0 failed, 0 skipped
+  (The 319/1 run above: the one failure was the test, not the Worker — every
+  photo's moderation answer was still in the 1 h cache from the run before, so
+  no moderation call was logged. Fixed: the suite now empties the test D1's
+  moderation cache first, and the isolate-memory copy of the cache was removed.)
+
+---
+
+## Phase 3: coach — DONE 22 September 2026
+
+Check: live `/status` → `Phase 3: 320 checks passed, 0 failed, 0 skipped` (every Phase 1
+and Phase 2 check still in the run), and the test output prints one result JSON per scan
+kind (physique, posture, outfit, food photo, food text), the voice feedback, 3 + 3 recipes
+and the streamed coach reply.
+
+### Routes done (all: session + `age_required`, zod bodies, rate-limited, logged; model routes count against limits)
+| Route | Verified by (API suite) |
+|---|---|
+| gate on all 24 routes below | 401 without a session; 403 `age_required` for a fresh user C who has not confirmed age (C then deleted) |
+| `POST /api/coach/scan/physique { front, side?, save? }` | result: overall 1–10, `body_fat_range` "a–b%" (range made by code, 3–6 points, never one number), strengths ×3, priorities ×3, four_week_focus, disclaimer; save:false → **0 scan photos in the test D1** |
+| `POST /api/coach/scan/food { image?, text?, save? }` | photo → vision model; text only → text model (gpt-oss-20b); items/grams/calories/macros/confidence/tip; save:true → 1 photo row, read back byte-for-byte |
+| `POST /api/coach/scan/posture { side, save? }` | issues (severity mild/moderate/marked, likely causes), exercises ×3, daily habit |
+| `POST /api/coach/scan/outfit { image, occasion, save? }` | score, fit/colour/proportion/footwear {score, note} (footwear null when shoes not visible), changes ×3, keep |
+| moderation pre-check (every image) | food photo → outfit scan: 400 `wrong_photo` (category food); food photo → physique: 400; same photo again answered from the 1 h cache (0.2 s) |
+| bad input | 11 cases → 400 `validation_failed` / `bad_photo`, 1.6 MB → 413 `photo_too_large`; nothing spent |
+| `GET /api/coach/scans?kind=&limit=&cursor=` | saved + last 30 days, newest first, kind filter, paging, bad kind 400 |
+| `GET /api/coach/scans/:id`, `POST …/:id/save`, `DELETE …/:id` | B gets 404; save → saved; delete removes the scan and its photo (0 scan photos left in D1) |
+| `GET /api/coach/scans/:id/photos/:photoId` (added) | the saved photo's bytes; B → 404 |
+| `POST /api/meals { scan_id } \| { name, calories, … }`, `GET /api/meals?date=`, `DELETE /api/meals/:id` | macros copied from a food scan; physique scan → 400; manual; totals; B → 404 |
+| `GET /api/coach/voice/prompt`, `POST /api/coach/voice`, `GET /api/coach/voice` | 60 seeded prompts; pace_wpm and filler count computed in code and matched exactly by the test; clarity, confidence, fixes ×3, better_version from the model; history |
+| `POST /api/coach/recipes { ingredients, goal, image? }`, `POST …/:id/save`, `GET …?saved=1` | 3 recipes with macros (text); a photo of ingredients → vision lists them → 3 recipes; save; filter |
+| `POST /api/coach/threads`, `GET /api/coach/threads`, `GET …/:id/messages` | titled from the first message; paging |
+| `POST /api/coach/threads/:id/messages { content }` → SSE | `text/event-stream` through the tunnel; the test reads the stream: ≥ 1 `delta`, ends with `done` whose content = the deltas joined; question and reply stored when done |
+| `GET /api/coach/suggestions` | 6 chips from the goals |
+| `GET /api/usage` | today's counters vs limits (scan 10, chat 60, voice 5, plan_regen 1, recipe 5) |
+| limits | A's scan counter set to 10 in the TEST D1 → scan 11 = 429 `limit_reached` (metric, limit, retry_after_seconds) and **no model call** |
+| concurrency guard | 4 vision rows put in the TEST D1 `inflight` table → scan = 429 `busy`, retry_after_seconds 10, the use given back, logged |
+| model_calls | rows for every kind: moderation, 4 scans, text food, voice, recipes, ingredients, chat |
+
+Export and account delete cover the 6 new per-user tables (0 rows left for both users).
+
+### Gateway (§5.1)
+- `src/lib/model-body.ts` builds every request body (shared with the tuning script):
+  text = gpt-oss-20b, temperature 0.4, reasoning_effort low; vision = qwen3-vl-8b,
+  temperature 0.2, images as `data:` URL parts. Both use `response_format: json_schema` (strict).
+- `callVision` and `callText`: 60 s timeout per attempt, one retry (network, HTTP, bad JSON,
+  schema mismatch; the retry adds "Return only valid JSON"), zod, one `model_calls` row per
+  attempt (no prompt, photo or key), then 503 `coach_offline` / `coach_bad_output`.
+- `streamText` (chat): opens the upstream stream first (60 s to first byte, one retry, 120 s
+  cap), so offline/busy come back as normal JSON errors; then `event: delta {text}` …
+  `event: done {content, tokens, message_id}`; reasoning is never forwarded. If the model
+  stops half way: `event: error`, nothing stored, the chat use given back.
+- Concurrency guard: D1 `inflight` table, one INSERT … SELECT … WHERE count < max
+  (4 vision, 8 text), 90 s expiry, released in `finally`.
+- Moderation: `{category, unsafe}` classifier on the vision model; unsafe includes nudity,
+  sexual content, anyone who may be under 18, violence, weapons, drugs → 400 `unsafe_photo`.
+  Cached by SHA-256 for 1 h in D1 `moderation_cache` (hash + answer only).
+
+### Prompt tuning (§8: 5 sample photos per scan until 5/5 validate)
+`ops/tune-scans.ts` sends each scan prompt, with the same body and zod schemas as the
+Worker, to the Spark's vision model, one call at a time. Samples: `test/fixtures/`, sources
+and licences in `test/fixtures/SOURCES.md` (CC0 / public-domain Wikimedia Commons food,
+ingredient and mannequin photos; the people are drawn by `test/fixtures/draw_figures.py`, no
+real person). Final run, first try, no retry:
+- physique: 5/5 valid, moderation 5/5 accepted, scan 5.7–6.1 s (median 6.1 s)
+- food: 5/5 valid, moderation 5/5 accepted, scan 6.6–12.7 s (median 7.9 s)
+- posture: 5/5 valid, moderation 5/5 accepted, scan 13.1–16.5 s (median 16.3 s)
+- outfit: 5/5 valid, moderation 5/5 accepted, scan 9.5–10.1 s (median 9.7 s)
+Tuning changes: body-fat range formatted by code from two whole numbers; food prompt counts
+every piece and ties macros to calories; outfit footwear may be null; clip() strips JSON
+debris the 8b model sometimes leaves at the end of a string.
+
+### Times measured through the Worker (final suite run, calls one at a time)
+Moderation ~1–1.5 s; physique 8.1 s; posture 17.8 s; outfit 10.9 s; food photo 9.2 s; food
+text 11.3 s; voice ~3–5 s; recipes 10–47 s (the 20b server is shared with two other
+services; one recipes attempt took 47 s, under the 60 s timeout); recipes from a photo
+~25 s; chat first bytes 1.4 s, whole reply 3.7 s.
+
+### CPU (wrangler tail, final run, 376 requests, all outcome `ok`)
+Coach routes: chat stream 71 ms (116 ms before deltas were batched per upstream read and
+reasoning chunks skipped unparsed), posture 45 ms, physique 28 ms, food 25 ms, recipes 18 ms,
+outfit 15 ms, everything else ≤ 10 ms. Same free-plan 10 ms risk as Phases 1–2.
+
+### Deviations from the spec, and why
+- Photos in D1 `photos` (kind `scan`), never R2 (Ethan). Saved scan photos are read back
+  through `GET /api/coach/scans/:id/photos/:photoId` (added), not a signed URL.
+- A refused photo (`wrong_photo` / `unsafe_photo`) still counts as a scan (it used the vision
+  model). Model failures (`coach_offline`, `coach_bad_output`, `busy`) give the use back.
+- `POST /api/coach/scans/:id/save` keeps the result past 30 days; it cannot keep a photo
+  that was not sent with `save: true` (that photo was never stored).
+- `DELETE /api/coach/scans/:id` removes the row (not a soft delete) and its photos; a meal
+  logged from it keeps its numbers (scan_id set to null).
+- The concurrency guard counts in-flight calls in D1 across all instances of a Worker (the
+  spec says "per Worker instance"); each Worker (live, test) has its own D1, so each counts
+  alone.
+- Chat: only the last 40 messages go to the model; older ones are not summarised (the
+  thread title comes from the first message, no model call). Workouts in the chat context
+  start working when Phase 4 creates the table.
+- Outfit results also carry `occasion`; scan answers also carry summary, model, ms, xp.
+- Food text-only scans use the text model (no photo, no vision call).
+- Scan XP ref is "<local date>#<scan id>", so the 15 XP for the first 3 scans a day is one
+  statement and can never pay twice.
+- Added tables: `inflight`, `moderation_cache`. Seed: `src/seed/prompts.json` (60 voice
+  prompts) → `migrations/0006_voice_prompts.sql` (built by `npm run seed:build`).
+
+### Not verified
+- `unsafe_photo`: no unsafe sample was sent (none may be used); the rule is in the prompt
+  and the code path is unit-tested only for the category rules.
+- `coach_offline` / `coach_bad_output` / a stream breaking half way were not exercised
+  against a stopped model (the models must not be touched).
+- Scan quality: the samples are CC0 photos and drawn figures; the scores are plausible but
+  the model repeats the few-shot wording a lot, and it read "two pizza slices" as one. The
+  JSON is right 20/20; the judgement of real photos is not proven.
+- The CPU numbers above exceed the free plan's nominal 10 ms on the heavy routes; Cloudflare
+  let every one through (outcome `ok`).

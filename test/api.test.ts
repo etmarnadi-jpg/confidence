@@ -1,7 +1,7 @@
 // API suite for BACKEND-SPEC.md §7. Runs against a deployed TEST Worker:
 //   npm test -- --url https://confidence-test.etmarnadi.workers.dev
 // It needs the test Worker's TEST_MAGIC_BYPASS (read from the secrets folder,
-// never printed). It creates two users, walks every Phase 1 and Phase 2 route, deletes
+// never printed). It creates two users (and a third for the age gate), walks every Phase 1, 2 and 3 route, deletes
 // both accounts, checks nothing was left behind, then prints
 //   "Phase N: <passed> checks passed, <failed> failed, <skipped> skipped"
 // and writes that line to PROGRESS.md and to /status on the LIVE Worker.
@@ -14,10 +14,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as score from "../src/lib/score.ts";
+import * as voiceMetrics from "../src/lib/voice-metrics.ts";
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 2;
+const PHASE = 3;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -158,6 +159,7 @@ const isErr = (r: Res, status: number, code: string) =>
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const EMAIL_A = `p1-${RUN}-a@test.invalid`;
 const EMAIL_B = `p1-${RUN}-b@test.invalid`;
+const EMAIL_C = `p1-${RUN}-c@test.invalid`;
 const USERNAME_A = `a_${RUN}`.slice(0, 20);
 
 function fakeJpeg(size: number): Uint8Array {
@@ -478,6 +480,9 @@ async function suite() {
   // ================================================================== PHASE 2
   await phase2(tokenA, cookieB, userA, userB);
 
+  // ================================================================== PHASE 3
+  await phase3(tokenA, cookieB, userA);
+
   section("delete account");
   {
     let r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "delete" } });
@@ -529,9 +534,9 @@ async function suite() {
     const c = rows[0] ?? {};
     check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
     const ids = `'${userA?.id ?? "-"}','${userB?.id ?? "-"}'`;
-    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls"];
+    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions"];
     const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
-    check("test D1: 0 rows left in every Phase 2 table", p2.every((t) => left[t] === 0), left);
+    check("test D1: 0 rows left in every Phase 2 and Phase 3 table", p2.every((t) => left[t] === 0), left);
     const del = d1Query(TEST_DB, "SELECT COUNT(*) AS n FROM deletions WHERE completed_at > datetime('now','-1 hour')", true);
     check("test D1: deletions log has the two deletes (hashes only)", (del[0]?.n ?? 0) >= 2, del);
   } catch (err) {
@@ -954,6 +959,383 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     const t = r.json?.tables ?? {};
     check("export has plans, plan_tasks, task_completions, journal_entries, xp_events, streaks, user_badges, quest_progress, quiz_answers, confidence_history, usage_counters, model_calls", ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls"].every((k) => Array.isArray(t[k]) && t[k].length > 0), Object.fromEntries(Object.entries(t).map(([k, v]: any) => [k, v.length])));
     check("export XP rows are A's only", (t.xp_events ?? []).every((e: any) => e.user_id === userA?.id));
+  }
+}
+
+// ------------------------------------------------------------------ Phase 3 (§4.11, §5.1 vision, §5.3–5.5)
+
+const FIXTURES = join(APP_DIR, "test", "fixtures");
+const fx = (f: string) => readFileSync(join(FIXTURES, f)).toString("base64");
+const fxBytes = (f: string) => new Uint8Array(readFileSync(join(FIXTURES, f)));
+const secs = (t0: number) => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+const inRange = (n: unknown, lo: number, hi: number) => typeof n === "number" && n >= lo && n <= hi;
+const strs = (a: unknown, n?: number) => Array.isArray(a) && a.every((s) => typeof s === "string" && s.length > 0) && (n === undefined || a.length === n);
+const DISCLAIMER = "AI guess, not medical advice.";
+const printResult = (label: string, r: Res, t0: number) => console.log(`  ..    ${label} (${secs(t0)}): ${JSON.stringify(r.json?.result ?? r.json)}`);
+
+/** Reads a text/event-stream answer to the end: every event with its parsed data. */
+async function sse(path: string, token: string, body: unknown): Promise<{ status: number; type: string; events: { event: string; data: any }[]; firstMs: number; ms: number; json: any }> {
+  await pace("api");
+  const t0 = Date.now();
+  const res = await fetch(BASE + path, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body) });
+  const type = res.headers.get("content-type") ?? "";
+  if (!type.startsWith("text/event-stream")) {
+    const text = await res.text();
+    let json: any = null;
+    try { json = JSON.parse(text); } catch { json = text; }
+    return { status: res.status, type, events: [], firstMs: 0, ms: Date.now() - t0, json };
+  }
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let firstMs = 0;
+  const events: { event: string; data: any }[] = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (!firstMs) firstMs = Date.now() - t0;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const ev = /^event: (.+)$/m.exec(block)?.[1] ?? "message";
+      const data = /^data: (.+)$/m.exec(block)?.[1];
+      let parsed: any = data;
+      try { parsed = data ? JSON.parse(data) : null; } catch { /* keep text */ }
+      events.push({ event: ev, data: parsed });
+    }
+  }
+  return { status: res.status, type, events, firstMs, ms: Date.now() - t0, json: null };
+}
+
+async function phase3(tokenA: string, cookieB: string, userA: any) {
+  const A = { token: tokenA };
+  const B = { cookie: cookieB };
+  const idA = String(userA?.id ?? "-").replace(/[^A-Z0-9]/g, "");
+  const scanPhotos = () => Number(d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM photos WHERE user_id = '${idA}' AND kind = 'scan'`, true)[0]?.n ?? -1);
+
+  section("phase 3: models online (§7: offline = skipped and the run fails)");
+  const h = await call("GET", "/api/health");
+  const online = h.json?.text_model === "online" && h.json?.vision_model === "online";
+  check("test Worker health: text_model and vision_model online", online, h.json);
+  if (!online) {
+    skipped += 1;
+    console.log("  SKIP  phase 3 model checks (offline)");
+    return;
+  }
+
+  section("phase 3: every §4.11 route needs a session and 18+ (age_required)");
+  {
+    const X = "01M00000000000000000000000";
+    const routes: [string, string, unknown?][] = [
+      ["POST", "/api/coach/scan/physique", { front: "x" }], ["POST", "/api/coach/scan/food", {}], ["POST", "/api/coach/scan/posture", {}], ["POST", "/api/coach/scan/outfit", {}],
+      ["GET", "/api/coach/scans"], ["GET", `/api/coach/scans/${X}`], ["DELETE", `/api/coach/scans/${X}`], ["POST", `/api/coach/scans/${X}/save`], ["GET", `/api/coach/scans/${X}/photos/${X}`],
+      ["GET", "/api/coach/voice/prompt"], ["POST", "/api/coach/voice", {}], ["GET", "/api/coach/voice"],
+      ["POST", "/api/coach/threads", {}], ["GET", "/api/coach/threads"], ["GET", `/api/coach/threads/${X}/messages`], ["POST", `/api/coach/threads/${X}/messages`, { content: "hi" }], ["GET", "/api/coach/suggestions"],
+      ["POST", "/api/coach/recipes", {}], ["POST", `/api/coach/recipes/${X}/save`], ["GET", "/api/coach/recipes"], ["GET", "/api/usage"],
+      ["POST", "/api/meals", {}], ["GET", "/api/meals"], ["DELETE", `/api/meals/${X}`],
+    ];
+    const c = await signIn(EMAIL_C, "TEST-OPEN");
+    if (c) live.push({ email: EMAIL_C, token: c.token });
+    let noSession = 0;
+    let gated = 0;
+    const bad: string[] = [];
+    for (const [m, p, b] of routes) {
+      const r1 = await call(m, p, { body: b });
+      if (isErr(r1, 401, "unauthorized")) noSession++;
+      else bad.push(`${m} ${p} no session → ${r1.status}`);
+      const r2 = await call(m, p, { token: c?.token, body: b });
+      if (isErr(r2, 403, "age_required")) gated++;
+      else bad.push(`${m} ${p} under-18 → ${r2.status}`);
+    }
+    check(`all ${routes.length} coach routes → 401 without a session`, noSession === routes.length, bad);
+    check(`all ${routes.length} coach routes → 403 age_required before confirm-age (user C)`, gated === routes.length, bad);
+    if (c) {
+      const d = await call("DELETE", "/api/account", { token: c.token, body: { confirm: "DELETE" } });
+      check("user C deleted", d.status === 200, d.json);
+      if (d.status === 200) live[live.length - 1]!.token = undefined;
+    }
+  }
+
+  section("phase 3: bad input is refused before any model call (400/413)");
+  {
+    const bads: [string, string, unknown, number, string][] = [
+      ["physique {}", "/api/coach/scan/physique", {}, 400, "validation_failed"],
+      ["physique, broken base64", "/api/coach/scan/physique", { front: "%%%not base64%%%" }, 400, "bad_photo"],
+      ["physique, not an image", "/api/coach/scan/physique", { front: b64(new TextEncoder().encode("this is plain text, not a photo")) }, 400, "bad_photo"],
+      ["physique, unknown field", "/api/coach/scan/physique", { front: fx("physique-1.jpg"), back: "x" }, 400, "validation_failed"],
+      ["posture, 1.6 MB", "/api/coach/scan/posture", { side: b64(fakeJpeg(1_600_000)) }, 413, "photo_too_large"],
+      ["food, no image and no text", "/api/coach/scan/food", {}, 400, "validation_failed"],
+      ["outfit, no occasion", "/api/coach/scan/outfit", { image: fx("outfit-1.jpg") }, 400, "validation_failed"],
+      ["voice, unknown prompt_key", "/api/coach/voice", { prompt_key: "nope", transcript: "hello", duration_s: 10 }, 400, "validation_failed"],
+      ["voice, duration 0", "/api/coach/voice", { prompt_key: "story_01", transcript: "hello", duration_s: 0 }, 400, "validation_failed"],
+      ["recipes, goal 'shred'", "/api/coach/recipes", { ingredients: "rice", goal: "shred" }, 400, "validation_failed"],
+      ["recipes, no ingredients and no photo", "/api/coach/recipes", { goal: "cut" }, 400, "validation_failed"],
+    ];
+    for (const [label, p, b, st, code] of bads) {
+      const r = await call("POST", p, { ...A, body: b });
+      check(`${label} → ${st} ${code}`, isErr(r, st, code), r.json);
+    }
+    const u = await call("GET", "/api/usage", A);
+    check("GET /api/usage → nothing spent by refused input; limits 10/60/5/1/5", u.status === 200 && u.json?.usage?.scan?.used === 0 && u.json?.usage?.voice?.used === 0 && u.json?.usage?.scan?.limit === 10 && u.json?.usage?.chat?.limit === 60 && u.json?.usage?.voice?.limit === 5 && u.json?.usage?.plan_regen?.limit === 1 && u.json?.usage?.recipe?.limit === 5, u.json);
+  }
+
+  section("phase 3: moderation pre-check (§5.1): wrong photo → 400 wrong_photo");
+  {
+    // Start from an empty cache so the first check really asks the model.
+    try {
+      d1Query(TEST_DB, "DELETE FROM moderation_cache", true);
+    } catch (err) {
+      check("moderation cache cleared in the test D1", false, String(err).slice(0, 200));
+    }
+    let t0 = Date.now();
+    let r = await call("POST", "/api/coach/scan/outfit", { ...A, body: { image: fx("food-1.jpg"), occasion: "job interview" } });
+    check(`food photo sent to the outfit scan → 400 wrong_photo, category food (${secs(t0)})`, isErr(r, 400, "wrong_photo") && r.json?.error?.category === "food", r.json);
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/physique", { ...A, body: { front: fx("food-2.jpg") } });
+    check(`food photo sent to the physique scan → 400 wrong_photo (${secs(t0)})`, isErr(r, 400, "wrong_photo"), r.json);
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/outfit", { ...A, body: { image: fx("food-1.jpg"), occasion: "job interview" } });
+    check(`same photo again → wrong_photo from the 1 h cache (${secs(t0)})`, isErr(r, 400, "wrong_photo"), r.json);
+  }
+
+  section("phase 3: the four scans, on the Spark (one result JSON per kind)");
+  const scanIds: Record<string, string> = {};
+  {
+    let t0 = Date.now();
+    let r = await call("POST", "/api/coach/scan/physique", { ...A, body: { front: fx("physique-2.jpg"), save: false } });
+    printResult("physique result", r, t0);
+    const p = r.json?.result;
+    check("physique → { scan_id, result: overall 1–10, body_fat_range 'a–b%', strengths ×3, priorities ×3, four_week_focus, disclaimer }", r.status === 200 && typeof r.json?.scan_id === "string" && inRange(p?.overall, 1, 10) && /^\d{1,2}–\d{1,2}%$/.test(p?.body_fat_range ?? "") && strs(p?.strengths, 3) && strs(p?.priorities, 3) && typeof p?.four_week_focus === "string" && p?.disclaimer === DISCLAIMER, r.json);
+    check("physique: save false → saved false, no photos", r.json?.saved === false && Array.isArray(r.json?.photos) && r.json.photos.length === 0, r.json?.photos);
+    check("physique: first scan of the day pays 15 XP", r.json?.xp_awarded === 15, r.json?.xp_awarded);
+    scanIds.physique = r.json?.scan_id;
+    try {
+      check("test D1: 0 scan photos stored for A after a save:false scan", scanPhotos() === 0);
+    } catch (err) {
+      check("photos query ran", false, String(err).slice(0, 200));
+    }
+
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/posture", { ...A, body: { side: fx("posture-5.jpg") } });
+    printResult("posture result", r, t0);
+    const q = r.json?.result;
+    check("posture → { issues[{ name, severity mild|moderate|marked, likely_causes[] }], exercises ×3 { name, reps_or_time, how }, daily_habit, disclaimer }", r.status === 200 && Array.isArray(q?.issues) && q.issues.every((i: any) => i.name && ["mild", "moderate", "marked"].includes(i.severity) && strs(i.likely_causes)) && q?.exercises?.length === 3 && q.exercises.every((e: any) => e.name && e.reps_or_time && e.how) && typeof q?.daily_habit === "string" && q?.disclaimer === DISCLAIMER, r.json);
+    scanIds.posture = r.json?.scan_id;
+
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/outfit", { ...A, body: { image: fx("outfit-2.jpg"), occasion: "job interview" } });
+    printResult("outfit result", r, t0);
+    const o = r.json?.result;
+    const part = (x: any, nullable = false) => x && typeof x.note === "string" && (inRange(x.score, 1, 10) || (nullable && x.score === null));
+    check("outfit → { score /10, fit, colour, proportion, footwear { score, note }, changes ×3, keep, disclaimer }", r.status === 200 && inRange(o?.score, 1, 10) && part(o?.fit) && part(o?.colour) && part(o?.proportion) && part(o?.footwear, true) && strs(o?.changes, 3) && typeof o?.keep === "string" && o?.occasion === "job interview" && o?.disclaimer === DISCLAIMER, r.json);
+    scanIds.outfit = r.json?.scan_id;
+
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/food", { ...A, body: { image: fx("food-3.jpg"), save: true } });
+    printResult("food result (photo, save: true)", r, t0);
+    const f = r.json?.result;
+    const foodOk = (x: any) => Array.isArray(x?.items) && x.items.length >= 1 && x.items.every((i: any) => i.name && Number.isInteger(i.grams) && Number.isInteger(i.calories)) && Number.isInteger(x?.calories) && [x?.protein_g, x?.carbs_g, x?.fat_g].every((n) => typeof n === "number") && ["low", "medium", "high"].includes(x?.confidence) && typeof x?.tip === "string" && x?.disclaimer === DISCLAIMER;
+    check("food (photo) → { items[{ name, grams, calories }], calories, protein_g, carbs_g, fat_g, confidence, tip, disclaimer }", r.status === 200 && foodOk(f), r.json);
+    const photo = r.json?.photos?.[0];
+    check("food save: true → saved, one photo id", r.json?.saved === true && r.json?.photos?.length === 1 && typeof photo?.url === "string", r.json?.photos);
+    scanIds.foodPhoto = r.json?.scan_id;
+    const g = await call("GET", photo?.url ?? "/api/nope", A);
+    check("GET the saved scan photo → the same bytes, image/jpeg", g.status === 200 && g.headers.get("content-type") === "image/jpeg" && sameBytes(g.bytes, fxBytes("food-3.jpg")), { status: g.status, len: g.bytes.length });
+    const gb = await call("GET", photo?.url ?? "/api/nope", B);
+    check("B cannot get A's scan photo → 404", isErr(gb, 404, "not_found"), gb.json);
+    try {
+      check("test D1: exactly 1 scan photo stored for A (the save:true one)", scanPhotos() === 1);
+    } catch (err) {
+      check("photos query ran", false, String(err).slice(0, 200));
+    }
+
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/scan/food", { ...A, body: { text: "two scrambled eggs on two slices of buttered toast and a latte" } });
+    printResult("food result (text only, gpt-oss-20b)", r, t0);
+    check("food (text only) → the same shape, from the text model", r.status === 200 && foodOk(r.json?.result) && r.json?.model === "gpt-oss-20b", r.json);
+    check("food (text only) with save: true would have no photo: saved false", r.json?.saved === false);
+    scanIds.foodText = r.json?.scan_id;
+    check("scan XP only for the first 3 scans of the day (4th and 5th pay 0)", r.json?.xp_awarded === 0, r.json?.xp_awarded);
+  }
+
+  section("phase 3: scan history, save, delete (§4.11)");
+  {
+    let r = await call("GET", "/api/coach/scans", A);
+    const items = r.json?.items ?? [];
+    check("GET /api/coach/scans → the 5 scans (refused photos are not stored), newest first", r.status === 200 && items.length === 5 && items[0].id === scanIds.foodText && items.every((s: any) => s.result && s.summary && s.kind), items.map((s: any) => s.kind));
+    r = await call("GET", "/api/coach/scans?kind=food", A);
+    check("?kind=food → 2", r.status === 200 && r.json?.items?.length === 2 && r.json.items.every((s: any) => s.kind === "food"), r.json?.items?.length);
+    r = await call("GET", "/api/coach/scans?limit=2", A);
+    const r2 = await call("GET", `/api/coach/scans?limit=2&cursor=${r.json?.next_cursor}`, A);
+    check("paging: limit 2 → next_cursor → the next 2", r.json?.items?.length === 2 && typeof r.json?.next_cursor === "string" && r2.json?.items?.length === 2 && r2.json.items[0].id !== r.json.items[0].id, [r.json?.next_cursor, r2.json?.items?.length]);
+    r = await call("GET", "/api/coach/scans?kind=selfie", A);
+    check("?kind=selfie → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", `/api/coach/scans/${scanIds.physique}`, A);
+    check("GET /api/coach/scans/:id → the scan with its result", r.status === 200 && r.json?.scan?.id === scanIds.physique && r.json?.scan?.kind === "physique" && typeof r.json?.scan?.result?.overall === "number", r.json);
+    r = await call("GET", `/api/coach/scans/${scanIds.physique}`, B);
+    check("B cannot read A's scan → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/coach/scans/${scanIds.physique}/save`, A);
+    check("POST /api/coach/scans/:id/save → saved true", r.status === 200 && r.json?.scan?.saved === true, r.json);
+    r = await call("DELETE", `/api/coach/scans/${scanIds.foodPhoto}`, B);
+    check("B cannot delete A's scan → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("DELETE", `/api/coach/scans/${scanIds.foodPhoto}`, A);
+    check("DELETE the saved food scan → deleted, 1 photo deleted", r.status === 200 && r.json?.deleted === true && r.json?.photos_deleted === 1, r.json);
+    r = await call("GET", `/api/coach/scans/${scanIds.foodPhoto}`, A);
+    check("the deleted scan → 404", isErr(r, 404, "not_found"), r.json);
+    try {
+      check("test D1: 0 scan photos left for A after the delete", scanPhotos() === 0);
+    } catch (err) {
+      check("photos query ran", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 3: meals (§4.11)");
+  {
+    let r = await call("POST", "/api/meals", { ...A, body: { scan_id: scanIds.foodText } });
+    const m1 = r.json?.meal;
+    check("POST /api/meals { scan_id } → 201, macros from the scan", r.status === 201 && m1?.scan_id === scanIds.foodText && Number.isInteger(m1?.calories) && Array.isArray(m1?.items), r.json);
+    r = await call("POST", "/api/meals", { ...A, body: { scan_id: scanIds.physique } });
+    check("POST /api/meals with a physique scan → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/meals", { ...A, body: { name: "Protein shake", calories: 220, protein_g: 30, carbs_g: 12, fat_g: 4.5 } });
+    const m2 = r.json?.meal;
+    check("POST /api/meals manual → 201", r.status === 201 && m2?.name === "Protein shake" && m2?.scan_id === null, r.json);
+    r = await call("POST", "/api/meals", { ...A, body: { name: "x", calories: -5, protein_g: 0, carbs_g: 0, fat_g: 0 } });
+    check("POST /api/meals calories -5 → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", "/api/meals", A);
+    const t = r.json?.totals;
+    check("GET /api/meals → today's 2 meals and their totals", r.status === 200 && r.json?.items?.length === 2 && t?.calories === (m1?.calories ?? 0) + 220 && Math.abs(t?.protein_g - ((m1?.protein_g ?? 0) + 30)) < 0.11, r.json);
+    r = await call("GET", "/api/meals?date=21-09-2026", A);
+    check("GET /api/meals?date=bad → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("DELETE", `/api/meals/${m2?.id}`, B);
+    check("B cannot delete A's meal → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("DELETE", `/api/meals/${m2?.id}`, A);
+    check("DELETE /api/meals/:id → deleted", r.status === 200 && r.json?.deleted === true, r.json);
+    r = await call("GET", "/api/meals", B);
+    check("B's meals are empty", r.status === 200 && r.json?.items?.length === 0, r.json);
+  }
+
+  section("phase 3: voice coach (§4.11, §5.5)");
+  {
+    let r = await call("GET", "/api/coach/voice/prompt", A);
+    const p = r.json;
+    check("GET /api/coach/voice/prompt → { key, text, seconds 30|45|60 }", r.status === 200 && typeof p?.key === "string" && typeof p?.text === "string" && [30, 45, 60].includes(p?.seconds), p);
+    const transcript =
+      "Um, so, I think the most overrated advice is, like, that you should always follow your passion. " +
+      "Basically, I, uh, followed mine for a while and it was, you know, fine, but what actually made me happy " +
+      "was getting good at something useful. Once I got good at it, the passion came. So, um, my advice is: get good first.";
+    const expectWpm = voiceMetrics.paceWpm(transcript, 45);
+    const expectFill = voiceMetrics.countFillers(transcript);
+    const t0 = Date.now();
+    // A fixed prompt that matches the transcript ("What is the most overrated piece of advice…").
+    r = await call("POST", "/api/coach/voice", { ...A, body: { prompt_key: "opinion_04", transcript, duration_s: 45 } });
+    printResult("voice feedback", r, t0);
+    const v = r.json?.result;
+    check("POST /api/coach/voice → { session_id, result: clarity, pace_wpm, filler_count, fillers, confidence, fixes ×3, better_version }", r.status === 200 && typeof r.json?.session_id === "string" && inRange(v?.clarity, 1, 10) && inRange(v?.confidence, 1, 10) && strs(v?.fixes, 3) && typeof v?.better_version === "string" && Array.isArray(v?.fillers), r.json);
+    check(`voice: pace ${expectWpm} wpm and ${expectFill.filler_count} fillers counted in code (§5.5)`, v?.pace_wpm === expectWpm && v?.filler_count === expectFill.filler_count && JSON.stringify(v?.fillers) === JSON.stringify(expectFill.fillers), v);
+    r = await call("GET", "/api/coach/voice?limit=5", A);
+    check("GET /api/coach/voice → history with the transcript and result", r.status === 200 && r.json?.items?.length === 1 && r.json.items[0].transcript === transcript && r.json.items[0].result?.pace_wpm === expectWpm, r.json?.items?.length);
+  }
+
+  section("phase 3: recipes (§4.11, §5.5)");
+  {
+    let t0 = Date.now();
+    let r = await call("POST", "/api/coach/recipes", { ...A, body: { ingredients: "chicken breast, rice, broccoli, garlic, lemon", goal: "cut" } });
+    const recipeOk = (x: any) => x?.recipes?.length === 3 && x.recipes.every((k: any) => k.name && Number.isInteger(k.minutes) && strs(k.ingredients) && strs(k.steps) && Number.isInteger(k.calories) && [k.protein_g, k.carbs_g, k.fat_g].every((n) => typeof n === "number"));
+    console.log(`  ..    3 recipes, goal cut (${secs(t0)}):`);
+    for (const k of r.json?.result?.recipes ?? []) console.log(`  ..      ${k.name}: ${k.minutes} min, ${k.calories} kcal, P ${k.protein_g} g / C ${k.carbs_g} g / F ${k.fat_g} g, ${k.ingredients.length} ingredients, ${k.steps.length} steps`);
+    check("POST /api/coach/recipes (text) → { recipe_id, result: { recipes ×3 { name, minutes, ingredients, steps, calories, protein_g, carbs_g, fat_g } } }", r.status === 200 && typeof r.json?.recipe_id === "string" && recipeOk(r.json?.result), r.json);
+    const rid = r.json?.recipe_id;
+    t0 = Date.now();
+    r = await call("POST", "/api/coach/recipes", { ...A, body: { ingredients: "", goal: "bulk", image: fx("ingredients-1.jpg") } });
+    console.log(`  ..    recipes from a photo of ingredients (${secs(t0)}): saw ${JSON.stringify(r.json?.ingredients_seen)}; ${(r.json?.result?.recipes ?? []).map((k: any) => k.name).join(" | ")}`);
+    check("POST /api/coach/recipes (photo) → vision lists the ingredients, then 3 recipes", r.status === 200 && strs(r.json?.ingredients_seen) && r.json.ingredients_seen.length >= 1 && recipeOk(r.json?.result), r.json);
+    r = await call("POST", `/api/coach/recipes/${rid}/save`, B);
+    check("B cannot save A's recipe → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/coach/recipes/${rid}/save`, A);
+    check("POST /api/coach/recipes/:id/save → saved", r.status === 200 && r.json?.saved === true, r.json);
+    r = await call("GET", "/api/coach/recipes?saved=1", A);
+    const all = await call("GET", "/api/coach/recipes", A);
+    check("GET /api/coach/recipes?saved=1 → the saved one; without the filter → 2", r.json?.items?.length === 1 && r.json.items[0].id === rid && r.json.items[0].saved === true && all.json?.items?.length === 2, [r.json?.items?.length, all.json?.items?.length]);
+  }
+
+  section("phase 3: coach chat, streamed (SSE, §4.11, §5.4)");
+  {
+    let r = await call("GET", "/api/coach/suggestions", A);
+    check("GET /api/coach/suggestions → 6 chips", r.status === 200 && strs(r.json?.items, 6), r.json);
+    r = await call("POST", "/api/coach/threads", { ...A, body: {} });
+    const th = r.json?.thread;
+    check("POST /api/coach/threads → 201 thread", r.status === 201 && typeof th?.id === "string", r.json);
+    r = await call("POST", `/api/coach/threads/${th?.id}/messages`, { ...A, body: { content: "" } });
+    check("empty message → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", `/api/coach/threads/${th?.id}/messages`, { ...B, body: { content: "hi" } });
+    check("B cannot post in A's thread → 404", isErr(r, 404, "not_found"), r.json);
+    const q = "I have a job interview on Friday. Give me two quick ways to feel more confident walking in.";
+    const s = await sse(`/api/coach/threads/${th?.id}/messages`, tokenA, { content: q });
+    const deltas = s.events.filter((e) => e.event === "delta");
+    const done = s.events.find((e) => e.event === "done");
+    const joined = deltas.map((d) => d.data?.text ?? "").join("");
+    console.log(`  ..    chat stream: status ${s.status}, first bytes after ${s.firstMs} ms, ${deltas.length} deltas, done after ${s.ms} ms`);
+    console.log(`  ..    coach said: ${JSON.stringify(joined).slice(0, 600)}`);
+    check("POST /api/coach/threads/:id/messages → 200 text/event-stream", s.status === 200 && s.type.startsWith("text/event-stream"), { status: s.status, type: s.type, json: s.json });
+    check("the stream has ≥ 1 delta and ends with done", deltas.length >= 1 && !!done && s.events[s.events.length - 1]?.event === "done", s.events.map((e) => e.event).slice(-3));
+    check("done carries the whole reply (= the deltas joined) and the stored message id", done?.data?.content === joined && joined.trim().length > 0 && typeof done?.data?.message_id === "string", done?.data);
+    r = await call("GET", `/api/coach/threads/${th?.id}/messages`, A);
+    const msgs = r.json?.items ?? [];
+    check("GET messages → the question and the reply were stored when done", r.status === 200 && msgs.length === 2 && msgs[0].role === "user" && msgs[0].content === q && msgs[1].role === "assistant" && msgs[1].content === joined && msgs[1].id === done?.data?.message_id, msgs.map((m: any) => m.role));
+    r = await call("GET", "/api/coach/threads", A);
+    check("GET /api/coach/threads → titled from the first message", r.status === 200 && r.json?.items?.[0]?.id === th?.id && typeof r.json.items[0].title === "string" && r.json.items[0].title.length > 0 && r.json.items[0].last_message_at, r.json?.items?.[0]);
+  }
+
+  section("phase 3: limits, concurrency guard, model_calls log");
+  {
+    let r = await call("GET", "/api/usage", A);
+    const used = r.json?.usage;
+    check("GET /api/usage → scan 8 (3 refused photos count), chat 1, voice 1, recipe 2", used?.scan?.used === 8 && used?.chat?.used === 1 && used?.voice?.used === 1 && used?.recipe?.used === 2 && used?.scan?.left === 2, used);
+    // §5.1: fill the 4 vision slots in the TEST D1, then ask for a scan.
+    const exp = new Date(Date.now() + 60_000).toISOString();
+    try {
+      d1Query(TEST_DB, `INSERT INTO inflight (id, kind, expires_at, created_at) VALUES ${[1, 2, 3, 4].map((i) => `('TESTBUSY${RUN}${i}', 'vision', '${exp}', '${new Date().toISOString()}')`).join(", ")}`, true);
+      r = await call("POST", "/api/coach/scan/physique", { ...A, body: { front: fx("physique-1.jpg") } });
+      check("4 vision calls in flight → 429 busy, retry_after_seconds 10", isErr(r, 429, "busy") && r.json?.error?.retry_after_seconds === 10, r.json);
+      r = await call("GET", "/api/usage", A);
+      check("a busy scan is given back (scan used still 8)", r.json?.usage?.scan?.used === 8, r.json?.usage?.scan);
+    } catch (err) {
+      check("inflight rows written", false, String(err).slice(0, 200));
+    } finally {
+      try { d1Query(TEST_DB, `DELETE FROM inflight WHERE id LIKE 'TESTBUSY${RUN}%'`, true); } catch { /* reported below if it matters */ }
+    }
+    // Over the daily limit, without spending the Spark: set A's counter in the TEST D1.
+    try {
+      const today = (await call("GET", "/api/usage", A)).json?.date;
+      d1Query(TEST_DB, `UPDATE usage_counters SET count = 10 WHERE user_id = '${idA}' AND metric = 'scan' AND date = '${today}'`, true);
+      const before = Number(d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM model_calls WHERE user_id = '${idA}'`, true)[0]?.n ?? -1);
+      r = await call("POST", "/api/coach/scan/physique", { ...A, body: { front: fx("physique-1.jpg") } });
+      check("scan number 11 → 429 limit_reached, metric scan, limit 10, retry_after_seconds", isErr(r, 429, "limit_reached") && r.json?.error?.metric === "scan" && r.json?.error?.limit === 10 && r.json?.error?.retry_after_seconds > 0, r.json);
+      const after = Number(d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM model_calls WHERE user_id = '${idA}'`, true)[0]?.n ?? -2);
+      check("the refused scan made no model call", before === after && before > 0, { before, after });
+      const rows = d1Query(TEST_DB, `SELECT kind, ok, COUNT(*) AS n, MAX(ms) AS max_ms FROM model_calls WHERE user_id = '${idA}' AND kind IN ('moderation','scan_physique','scan_food','scan_food_text','scan_posture','scan_outfit','voice','recipes','recipe_ingredients','chat') GROUP BY kind, ok`, true);
+      console.log(`  ..    model_calls for A: ${rows.map((x: any) => `${x.kind}${x.ok ? "" : "(failed)"}×${x.n} max ${x.max_ms} ms`).join(", ")}`);
+      const kinds = new Set(rows.filter((x: any) => x.ok === 1).map((x: any) => x.kind));
+      check("model_calls logged every kind: moderation, 4 scans, text food, voice, recipes, ingredients, chat", ["moderation", "scan_physique", "scan_food", "scan_food_text", "scan_posture", "scan_outfit", "voice", "recipes", "recipe_ingredients", "chat"].every((k) => kinds.has(k)), [...kinds]);
+      const busy = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM model_calls WHERE user_id = '${idA}' AND error = 'busy'`, true);
+      check("the busy refusal is logged in model_calls", Number(busy[0]?.n) >= 1, busy);
+      const xp = d1Query(TEST_DB, `SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS xp FROM xp_events WHERE user_id = '${idA}' AND kind = 'scan'`, true)[0] ?? {};
+      check("scan XP: exactly 3 × 15 today", xp.n === 3 && xp.xp === 45, xp);
+      const left = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM inflight WHERE id LIKE 'TESTBUSY${RUN}%'`, true);
+      check("the test's inflight rows are gone", Number(left[0]?.n) === 0, left);
+    } catch (err) {
+      check("limit test D1 queries ran", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 3: export covers the new tables");
+  {
+    const r = await call("GET", "/api/export", A);
+    const t = r.json?.tables ?? {};
+    const want = ["scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions"];
+    check("export has scans, meals, recipes, coach_threads, coach_messages, voice_sessions (A's rows)", want.every((k) => Array.isArray(t[k]) && t[k].length > 0 && t[k].every((x: any) => x.user_id === userA?.id)), Object.fromEntries(want.map((k) => [k, t[k]?.length])));
   }
 }
 

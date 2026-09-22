@@ -21,6 +21,13 @@ export interface UserTable {
 }
 
 export const USER_TABLES: UserTable[] = [
+  // Phase 3 (messages before threads)
+  { table: "coach_messages", column: "user_id", by: "user_id" },
+  { table: "coach_threads", column: "user_id", by: "user_id" },
+  { table: "voice_sessions", column: "user_id", by: "user_id" },
+  { table: "recipes", column: "user_id", by: "user_id" },
+  { table: "meals", column: "user_id", by: "user_id" },
+  { table: "scans", column: "user_id", by: "user_id" },
   // Phase 2 (children before parents)
   { table: "journal_entries", column: "user_id", by: "user_id" },
   { table: "task_completions", column: "user_id", by: "user_id" },
