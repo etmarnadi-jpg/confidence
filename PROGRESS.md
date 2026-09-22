@@ -717,3 +717,10 @@ checks that follow from it; Phase 5: 637 passed, 3 failed. The run's `model_call
 - Two runs back to back after deploying both Workers:
   - Phase 5: 640 checks passed, 0 failed, 0 skipped (694 s)
   - Phase 5: 640 checks passed, 0 failed, 0 skipped (838 s)
+
+- 2026-09-22T07:27:16.459Z test run against confidence-test.etmarnadi.workers.dev: Phase 5: 640 checks passed, 0 failed, 0 skipped
+- Manager check 22 September 2026: first manager re-run of Phase 5 was RED
+  (637/3: recipes-from-photo timed out on the shared 20b). Sent back to the
+  builder, fixed in d5e4950. Manager re-run after the fix: Phase 5:
+  640/0/0, recipes from a photo 9.3 s, live health both models online, no
+  Mac user name in the repo. Phase 5 GREEN. Starting Phase 6.
