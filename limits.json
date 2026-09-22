@@ -1,0 +1,7 @@
+{
+  "scan": 10,
+  "chat": 60,
+  "voice": 5,
+  "plan_regen": 1,
+  "recipe": 5
+}

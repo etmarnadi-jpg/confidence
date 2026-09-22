@@ -1,0 +1,29 @@
+name = "confidence"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# Free plan only. No paid bindings, no queues, no durable objects.
+
+[observability]
+enabled = true
+
+[vars]
+# Fallback only. The live value lives in the D1 `settings` table under
+# `llm_base_url`, rewritten by the Spark whenever the tunnel restarts.
+LLM_BASE_URL = ""
+APP_ORIGIN = "https://confidence.etmarnadi.workers.dev"
+FROM_EMAIL = "Confidence <onboarding@resend.dev>"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "confidence"
+database_id = "ed3bfadb-4c02-47ef-ba3e-74dc221510a4"
+migrations_dir = "migrations"
+
+# R2 is not switched on for this Cloudflare account yet. When Ethan turns it
+# on in the dashboard, uncomment this block and redeploy.
+# [[r2_buckets]]
+# binding = "PHOTOS"
+# bucket_name = "confidence-photos"
