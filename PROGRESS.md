@@ -873,3 +873,10 @@ fails on any gap. Result: 134 routes, 0 gaps. Gaps found and fixed:
   focus label comes from the first, focus % is the average. `model_calls` now logs 2 `plan` rows per plan.
 - Weekly cron batch 2 users per run (was 3).
 - `xp/events` and admin users refuse an out-of-range `limit` instead of clamping it.
+
+- 2026-09-22T09:04:16.327Z test run against confidence-test.etmarnadi.workers.dev: Phase 6: 647 checks passed, 0 failed, 0 skipped — green run 4 in a row (code fd7b986cc1bb)
+- Manager check 22 September 2026: suite re-run by the manager on the
+  Phase 6 code (fourth green run in a row, 647/0/0). Live /status: "Phase 6:
+  all checks passed (647 checks, 4 runs in a row)". Live health both models
+  online. No Mac user name in any file. BACKEND COMPLETE. Next is the
+  front-end spec.
