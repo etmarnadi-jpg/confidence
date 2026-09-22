@@ -21,6 +21,20 @@ export interface UserTable {
 }
 
 export const USER_TABLES: UserTable[] = [
+  // Phase 2 (children before parents)
+  { table: "journal_entries", column: "user_id", by: "user_id" },
+  { table: "task_completions", column: "user_id", by: "user_id" },
+  { table: "plan_tasks", column: "user_id", by: "user_id" },
+  { table: "plans", column: "user_id", by: "user_id" },
+  { table: "xp_events", column: "user_id", by: "user_id" },
+  { table: "streaks", column: "user_id", by: "user_id" },
+  { table: "user_badges", column: "user_id", by: "user_id" },
+  { table: "quest_progress", column: "user_id", by: "user_id" },
+  { table: "quiz_answers", column: "user_id", by: "user_id" },
+  { table: "confidence_history", column: "user_id", by: "user_id" },
+  { table: "usage_counters", column: "user_id", by: "user_id" },
+  { table: "model_calls", column: "user_id", by: "user_id" },
+  // Phase 1
   { table: "photos", column: "user_id", by: "user_id", blobs: ["bytes"], page: 4 },
   { table: "invite_codes", column: "owner_user_id", by: "user_id" },
   { table: "profiles", column: "user_id", by: "user_id" },

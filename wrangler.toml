@@ -16,6 +16,10 @@ LLM_BASE_URL = ""
 APP_ORIGIN = "https://confidence.etmarnadi.workers.dev"
 FROM_EMAIL = "Confidence <onboarding@resend.dev>"
 
+# Weekly plans, Monday 12:00 UTC (§1). The hourly one arrives in Phase 5.
+[triggers]
+crons = ["0 12 * * 1"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "confidence"
@@ -39,6 +43,9 @@ enabled = true
 LLM_BASE_URL = ""
 APP_ORIGIN = "https://confidence-test.etmarnadi.workers.dev"
 FROM_EMAIL = "Confidence <onboarding@resend.dev>"
+
+[env.test.triggers]
+crons = ["0 12 * * 1"]
 
 [[env.test.d1_databases]]
 binding = "DB"

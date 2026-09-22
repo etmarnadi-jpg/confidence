@@ -3,6 +3,13 @@ import type { AppEnv, Env } from "./env";
 import { health } from "./routes/health";
 import { auth } from "./routes/auth";
 import { users } from "./routes/users";
+import { quiz } from "./routes/quiz";
+import { programs } from "./routes/programs";
+import { plans } from "./routes/plans";
+import { xp } from "./routes/xp";
+import { quests } from "./routes/quests";
+import { ops } from "./routes/ops";
+import { runWeekly } from "./cron";
 import { ApiError, fail } from "./lib/errors";
 import { rateLimit } from "./lib/ratelimit";
 
@@ -34,6 +41,12 @@ app.use("*", rateLimit);
 app.route("/", health);
 app.route("/", auth);
 app.route("/", users);
+app.route("/", quiz);
+app.route("/", programs);
+app.route("/", plans);
+app.route("/", xp);
+app.route("/", quests);
+app.route("/", ops);
 
 app.notFound((c) => fail(c, "not_found", "No such route."));
 
@@ -45,4 +58,7 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
+  async scheduled(event, env, ctx) {
+    if (event.cron === "0 12 * * 1") ctx.waitUntil(runWeekly(env).then(() => undefined));
+  },
 } satisfies ExportedHandler<Env>;

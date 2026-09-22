@@ -1,0 +1,262 @@
+[
+ {
+  "key": "first_workout",
+  "name": "First Workout",
+  "description": "Finish your first logged workout.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "workout",
+   "n": 1
+  }
+ },
+ {
+  "key": "workouts_10",
+  "name": "Ten Workouts",
+  "description": "Finish 10 logged workouts.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "workout",
+   "n": 10
+  }
+ },
+ {
+  "key": "workouts_50",
+  "name": "Fifty Workouts",
+  "description": "Finish 50 logged workouts.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "workout",
+   "n": 50
+  }
+ },
+ {
+  "key": "first_fitness_task",
+  "name": "First Rep",
+  "description": "Complete your first fitness task.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "fitness_task",
+   "n": 1
+  }
+ },
+ {
+  "key": "fitness_tasks_25",
+  "name": "Showing Up",
+  "description": "Complete 25 fitness tasks.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "fitness_task",
+   "n": 25
+  }
+ },
+ {
+  "key": "fitness_tasks_100",
+  "name": "Built Different",
+  "description": "Complete 100 fitness tasks.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "fitness_task",
+   "n": 100
+  }
+ },
+ {
+  "key": "first_focus",
+  "name": "Locked In",
+  "description": "Complete your first focus session.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "focus",
+   "n": 1
+  }
+ },
+ {
+  "key": "first_physique_scan",
+  "name": "Baseline",
+  "description": "Run your first physique scan.",
+  "category": "fitness",
+  "rule": {
+   "kind": "count",
+   "event": "physique_scan",
+   "n": 1
+  }
+ },
+ {
+  "key": "first_conversation",
+  "name": "Ice Breaker",
+  "description": "Complete your first social task.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "social_task",
+   "n": 1
+  }
+ },
+ {
+  "key": "conversations_10",
+  "name": "10 Conversations",
+  "description": "Complete 10 social tasks.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "social_task",
+   "n": 10
+  }
+ },
+ {
+  "key": "conversations_50",
+  "name": "Socialite",
+  "description": "Complete 50 social tasks.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "social_task",
+   "n": 50
+  }
+ },
+ {
+  "key": "first_voice",
+  "name": "Found Your Voice",
+  "description": "Finish your first voice coach session.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "voice",
+   "n": 1
+  }
+ },
+ {
+  "key": "voice_10",
+  "name": "Smooth Talker",
+  "description": "Finish 10 voice coach sessions.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "voice",
+   "n": 10
+  }
+ },
+ {
+  "key": "first_quest",
+  "name": "Quest Complete",
+  "description": "Complete your first weekly quest.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "quest",
+   "n": 1
+  }
+ },
+ {
+  "key": "quests_10",
+  "name": "Quest Master",
+  "description": "Complete 10 weekly quests.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "quest",
+   "n": 10
+  }
+ },
+ {
+  "key": "first_friend",
+  "name": "Squad",
+  "description": "Add your first friend.",
+  "category": "social",
+  "rule": {
+   "kind": "count",
+   "event": "friend",
+   "n": 1
+  }
+ },
+ {
+  "key": "first_task",
+  "name": "Day One",
+  "description": "Complete your first task.",
+  "category": "appearance",
+  "rule": {
+   "kind": "count",
+   "event": "task",
+   "n": 1
+  }
+ },
+ {
+  "key": "tasks_100",
+  "name": "Hundred Club",
+  "description": "Complete 100 tasks.",
+  "category": "appearance",
+  "rule": {
+   "kind": "count",
+   "event": "task",
+   "n": 100
+  }
+ },
+ {
+  "key": "streak_3",
+  "name": "3-Day Streak",
+  "description": "Keep a 3-day streak.",
+  "category": "appearance",
+  "rule": {
+   "kind": "streak",
+   "n": 3
+  }
+ },
+ {
+  "key": "streak_7",
+  "name": "7-Day Streak",
+  "description": "Keep a 7-day streak.",
+  "category": "appearance",
+  "rule": {
+   "kind": "streak",
+   "n": 7
+  }
+ },
+ {
+  "key": "streak_30",
+  "name": "30-Day Streak",
+  "description": "Keep a 30-day streak.",
+  "category": "appearance",
+  "rule": {
+   "kind": "streak",
+   "n": 30
+  }
+ },
+ {
+  "key": "first_outfit_8",
+  "name": "Dressed to Impress",
+  "description": "Score 8 or more on an outfit scan.",
+  "category": "appearance",
+  "rule": {
+   "kind": "scan_score",
+   "scan": "outfit",
+   "min": 8
+  }
+ },
+ {
+  "key": "journal_10",
+  "name": "Reflective",
+  "description": "Write 10 journal entries.",
+  "category": "appearance",
+  "rule": {
+   "kind": "count",
+   "event": "journal",
+   "n": 10
+  }
+ },
+ {
+  "key": "rank_gold",
+  "name": "Gold Rank",
+  "description": "Reach Gold rank.",
+  "category": "appearance",
+  "rule": {
+   "kind": "level",
+   "n": 4
+  }
+ }
+]

@@ -1,0 +1,272 @@
+[
+ {
+  "key": "conversations_3",
+  "title": "Start 3 conversations",
+  "description": "Complete 3 social tasks this week.",
+  "target": 3,
+  "metric": "conversations",
+  "xp": 150,
+  "goal": "social"
+ },
+ {
+  "key": "conversations_5",
+  "title": "Start 5 conversations",
+  "description": "Complete 5 social tasks this week.",
+  "target": 5,
+  "metric": "conversations",
+  "xp": 150,
+  "goal": "social"
+ },
+ {
+  "key": "conversations_7",
+  "title": "Start 7 conversations",
+  "description": "Complete 7 social tasks this week.",
+  "target": 7,
+  "metric": "conversations",
+  "xp": 150,
+  "goal": "social"
+ },
+ {
+  "key": "conversations_10",
+  "title": "Start 10 conversations",
+  "description": "Complete 10 social tasks this week.",
+  "target": 10,
+  "metric": "conversations",
+  "xp": 150,
+  "goal": "social"
+ },
+ {
+  "key": "workouts_2",
+  "title": "2 workouts",
+  "description": "Finish 2 logged workouts this week.",
+  "target": 2,
+  "metric": "workouts",
+  "xp": 150,
+  "goal": "fitness"
+ },
+ {
+  "key": "workouts_3",
+  "title": "3 workouts",
+  "description": "Finish 3 logged workouts this week.",
+  "target": 3,
+  "metric": "workouts",
+  "xp": 150,
+  "goal": "fitness"
+ },
+ {
+  "key": "workouts_4",
+  "title": "4 workouts",
+  "description": "Finish 4 logged workouts this week.",
+  "target": 4,
+  "metric": "workouts",
+  "xp": 150,
+  "goal": "fitness"
+ },
+ {
+  "key": "workouts_5",
+  "title": "5 workouts",
+  "description": "Finish 5 logged workouts this week.",
+  "target": 5,
+  "metric": "workouts",
+  "xp": 150,
+  "goal": "fitness"
+ },
+ {
+  "key": "evening_reviews_3",
+  "title": "3 evening reviews",
+  "description": "Do the evening review on 3 days this week.",
+  "target": 3,
+  "metric": "evening_reviews",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "evening_reviews_5",
+  "title": "5 evening reviews",
+  "description": "Do the evening review on 5 days this week.",
+  "target": 5,
+  "metric": "evening_reviews",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "evening_reviews_6",
+  "title": "6 evening reviews",
+  "description": "Do the evening review on 6 days this week.",
+  "target": 6,
+  "metric": "evening_reviews",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "evening_reviews_7",
+  "title": "7 evening reviews",
+  "description": "Do the evening review on 7 days this week.",
+  "target": 7,
+  "metric": "evening_reviews",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "focus_sessions_2",
+  "title": "2 focus sessions",
+  "description": "Complete 2 focus sessions this week.",
+  "target": 2,
+  "metric": "focus_sessions",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "focus_sessions_3",
+  "title": "3 focus sessions",
+  "description": "Complete 3 focus sessions this week.",
+  "target": 3,
+  "metric": "focus_sessions",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "focus_sessions_5",
+  "title": "5 focus sessions",
+  "description": "Complete 5 focus sessions this week.",
+  "target": 5,
+  "metric": "focus_sessions",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "focus_sessions_7",
+  "title": "7 focus sessions",
+  "description": "Complete 7 focus sessions this week.",
+  "target": 7,
+  "metric": "focus_sessions",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "scans_1",
+  "title": "1 coach scan",
+  "description": "Run 1 coach scan this week.",
+  "target": 1,
+  "metric": "scans",
+  "xp": 150,
+  "goal": "looks"
+ },
+ {
+  "key": "scans_3",
+  "title": "3 coach scans",
+  "description": "Run 3 coach scans this week.",
+  "target": 3,
+  "metric": "scans",
+  "xp": 150,
+  "goal": "looks"
+ },
+ {
+  "key": "scans_5",
+  "title": "5 coach scans",
+  "description": "Run 5 coach scans this week.",
+  "target": 5,
+  "metric": "scans",
+  "xp": 150,
+  "goal": "looks"
+ },
+ {
+  "key": "tasks_10",
+  "title": "10 tasks done",
+  "description": "Complete 10 plan tasks this week.",
+  "target": 10,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "tasks_15",
+  "title": "15 tasks done",
+  "description": "Complete 15 plan tasks this week.",
+  "target": 15,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "tasks_20",
+  "title": "20 tasks done",
+  "description": "Complete 20 plan tasks this week.",
+  "target": 20,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "tasks_25",
+  "title": "25 tasks done",
+  "description": "Complete 25 plan tasks this week.",
+  "target": 25,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "tasks_30",
+  "title": "30 tasks done",
+  "description": "Complete 30 plan tasks this week.",
+  "target": 30,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "tasks_40",
+  "title": "40 tasks done",
+  "description": "Complete 40 plan tasks this week.",
+  "target": 40,
+  "metric": "tasks",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "breathing_2",
+  "title": "2 breathing sessions",
+  "description": "Do 2 breathing exercises this week.",
+  "target": 2,
+  "metric": "breathing",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "breathing_3",
+  "title": "3 breathing sessions",
+  "description": "Do 3 breathing exercises this week.",
+  "target": 3,
+  "metric": "breathing",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "breathing_4",
+  "title": "4 breathing sessions",
+  "description": "Do 4 breathing exercises this week.",
+  "target": 4,
+  "metric": "breathing",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "breathing_5",
+  "title": "5 breathing sessions",
+  "description": "Do 5 breathing exercises this week.",
+  "target": 5,
+  "metric": "breathing",
+  "xp": 150,
+  "goal": "mindset"
+ },
+ {
+  "key": "breathing_7",
+  "title": "7 breathing sessions",
+  "description": "Do 7 breathing exercises this week.",
+  "target": 7,
+  "metric": "breathing",
+  "xp": 150,
+  "goal": "mindset"
+ }
+]

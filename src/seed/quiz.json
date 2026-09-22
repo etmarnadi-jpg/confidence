@@ -1,0 +1,220 @@
+{
+ "steps": [
+  {
+   "step": 1,
+   "key": "age_18",
+   "type": "boolean",
+   "question": "Are you 18 or older?",
+   "required": true
+  },
+  {
+   "step": 2,
+   "key": "goals",
+   "type": "multi",
+   "question": "What do you want to work on?",
+   "required": true,
+   "options": [
+    "social",
+    "fitness",
+    "mindset",
+    "looks"
+   ]
+  },
+  {
+   "step": 3,
+   "key": "confidence_now",
+   "type": "scale",
+   "question": "How confident do you feel today?",
+   "required": true,
+   "min": 1,
+   "max": 10
+  },
+  {
+   "step": 4,
+   "key": "scary_situations",
+   "type": "multi",
+   "question": "Which situations make you nervous?",
+   "required": false,
+   "options": [
+    "talking_to_strangers",
+    "public_speaking",
+    "dating",
+    "phone_calls",
+    "groups",
+    "job_interviews",
+    "the_gym",
+    "saying_no"
+   ]
+  },
+  {
+   "step": 5,
+   "key": "speaking_confidence",
+   "type": "scale",
+   "question": "How confident are you speaking in front of people?",
+   "required": true,
+   "min": 1,
+   "max": 10
+  },
+  {
+   "step": 6,
+   "key": "social_frequency",
+   "type": "single",
+   "question": "How often do you talk to someone new?",
+   "required": false,
+   "options": [
+    "daily",
+    "weekly",
+    "monthly",
+    "rarely"
+   ]
+  },
+  {
+   "step": 7,
+   "key": "gym_days",
+   "type": "number",
+   "question": "How many days a week do you work out?",
+   "required": true,
+   "min": 0,
+   "max": 7
+  },
+  {
+   "step": 8,
+   "key": "workout_experience",
+   "type": "single",
+   "question": "How much training experience do you have?",
+   "required": false,
+   "options": [
+    "none",
+    "beginner",
+    "intermediate",
+    "advanced"
+   ]
+  },
+  {
+   "step": 9,
+   "key": "sleep_hours",
+   "type": "number",
+   "question": "How many hours do you sleep a night?",
+   "required": true,
+   "min": 3,
+   "max": 12
+  },
+  {
+   "step": 10,
+   "key": "posture",
+   "type": "multi",
+   "question": "Any posture complaints?",
+   "required": false,
+   "options": [
+    "none",
+    "rounded_shoulders",
+    "forward_head",
+    "lower_back",
+    "slouching"
+   ]
+  },
+  {
+   "step": 11,
+   "key": "height_weight",
+   "type": "height_weight",
+   "question": "Your height and weight (optional).",
+   "required": false
+  },
+  {
+   "step": 12,
+   "key": "style_confidence",
+   "type": "scale",
+   "question": "How confident are you in your style?",
+   "required": false,
+   "min": 1,
+   "max": 10
+  },
+  {
+   "step": 13,
+   "key": "phone_hours",
+   "type": "number",
+   "question": "How many hours a day are you on your phone?",
+   "required": true,
+   "min": 0,
+   "max": 16
+  },
+  {
+   "step": 14,
+   "key": "distraction",
+   "type": "single",
+   "question": "What distracts you most?",
+   "required": false,
+   "options": [
+    "social_media",
+    "games",
+    "videos",
+    "news",
+    "messages",
+    "none"
+   ]
+  },
+  {
+   "step": 15,
+   "key": "stress_level",
+   "type": "scale",
+   "question": "How stressed do you feel most days?",
+   "required": false,
+   "min": 1,
+   "max": 10
+  },
+  {
+   "step": 16,
+   "key": "chronotype",
+   "type": "single",
+   "question": "Are you a morning person or a night person?",
+   "required": false,
+   "options": [
+    "morning",
+    "night",
+    "neither"
+   ]
+  },
+  {
+   "step": 17,
+   "key": "minutes_per_day",
+   "type": "single",
+   "question": "How many minutes a day can you give?",
+   "required": true,
+   "options": [
+    10,
+    20,
+    30,
+    45,
+    60
+   ]
+  },
+  {
+   "step": 18,
+   "key": "name",
+   "type": "text",
+   "question": "What should we call you?",
+   "required": false,
+   "max_length": 60
+  },
+  {
+   "step": 19,
+   "key": "confident_you_text",
+   "type": "text",
+   "question": "What does the confident you look like?",
+   "required": false,
+   "max_length": 500
+  },
+  {
+   "step": 20,
+   "key": "program",
+   "type": "single",
+   "question": "Pick a starter program.",
+   "required": true,
+   "options": [
+    "foundation-fitness",
+    "social-starter",
+    "mindset-reset"
+   ]
+  }
+ ]
+}

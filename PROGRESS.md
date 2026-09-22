@@ -226,3 +226,111 @@ Ethan: "next, you should be autonomous, and not need me". Phases 2–6 run back
 to back: one builder per phase, the manager verifies each phase with the full
 suite, fixes until green, then starts the next. Stop only for a card, a
 missing key, or a product choice.
+
+- 2026-09-22T03:07:11.684Z test run against confidence-test.etmarnadi.workers.dev: Phase 2: 239 checks passed, 0 failed, 0 skipped
+
+---
+
+## Phase 2: quiz, programs, plans, tasks, XP, ranks, streaks, badges, quests, crons — DONE 22 September 2026
+
+Check: live `/status` → `Phase 2: 239 checks passed, 0 failed, 0 skipped`, and the
+test output prints a 7-day plan the Spark wrote (focus label, each date, each task),
+with `plans.source = 'model'` asserted in the test D1.
+
+### Tunnel address for the test Worker
+`ops/announce-tunnel.mjs` now writes `settings.llm_base_url` into BOTH D1s
+(`confidence` and `confidence-test`), each with its own "last told" file
+(`log/ADDRESS.txt`, `log/ADDRESS-test.txt`). Run once with `--force`; the test
+Worker's `/api/health` then showed `text_model: online`. The units and the tunnel
+were not touched; the timer runs the edited script every minute (seen in `log/announce.log`).
+
+### Seed files (`src/seed/`, loaded into D1 by `migrations/0004_seed.sql`)
+tasks.json 120 (30 each social/fitness/mindset/looks), programs.json 3 × 66 days
+(Foundation Fitness, Social Starter, Mindset Reset; three 3-week phases each, every
+day 3–5 library keys incl. the evening review → 198 `program_days` rows), quests.json 30,
+badges.json 24 (8 fitness, 8 social, 8 appearance/mindset), quiz.json 20 steps.
+`npm run seed:build` rebuilds the SQL from the JSON; `npm run seed` / `seed:test`
+re-applies it. Counts seen in the live D1: 120 / 3 / 198 / 30 / 24.
+
+### Routes done (all: session + `age_required` gate, zod bodies, rate-limited, logged)
+| Route | Verified by (API suite) |
+|---|---|
+| gate on all 27 routes below | every one → 401 without session, 403 `age_required` for a user who has not confirmed age |
+| `GET /api/quiz` | 20 steps, every §4.4 key |
+| `GET /api/quiz/answers` (added), `PUT /api/quiz/answers` | 6 bad inputs → 400, all 20 saved, upsert of one keeps the rest |
+| `POST /api/quiz/complete` | missing answers → 400 with list; score = §6.1 formula; profile goals/minutes/program/score set; **first plan from the Spark, source `model`**; second call reuses it (no model call) |
+| `GET /api/programs`, `GET /api/programs/current`, `POST /api/programs/:slug/start` | 3 × 66 days; day 1/66 → pct 2; unknown → 404 |
+| `GET /api/plan/today` | date, focus, completion_pct, week ×7, slots, program, rank, streak; instant program plan when none exists |
+| `GET /api/plan/week?week_start=` | 7 days; not a Monday → 400; a week with no plan → plan null |
+| `POST /api/plan/generate { note?, fallback? }` | `{fallback:true}` → source `fallback`, done/skipped/custom tasks kept, note saved; 2nd in a day → 429 `limit_reached` with retry_after_seconds (quota refunded if generation throws) |
+| `PUT /api/plan/note` (added) | "what happened this week", read by the next plan |
+| `POST /api/tasks` | daily recurrence → one copy per day to Sunday; one-off; 6 bad inputs → 400 |
+| `PATCH /api/tasks/:id` | XP edited on a model task (45 paid on completion); xp 51 / empty → 400; other user → 404 |
+| `DELETE /api/tasks/:id[?scope=series]` | one → 1; again → 404; series → every copy from that day, and it stops recurring |
+| `PUT /api/tasks/reorder` | reversed order read back; wrong id set → 400 |
+| `POST /api/tasks/:id/complete` | task XP + streak day 20 + badge 50; twice → 0 (idempotent); journal saved; wrong date / unknown / other user → 400/404/404 |
+| `POST /api/tasks/:id/uncomplete`, `/skip` | back to todo, XP stays; re-complete pays nothing; skipped shows as skipped |
+| `GET /api/journal?from=&to=` | entry with task title; bad date → 400 |
+| `GET /api/xp`, `GET /api/xp/events?limit=&cursor=` | totals match the sum of events; paging; kinds task/streak/badge/quest |
+| `GET /api/streak`, `POST /api/streak/freeze` | nothing missed → 409 `nothing_to_freeze`; missed yesterday → covered, streak kept; 2nd → 409 `no_freeze_left`; next day → 2 |
+| `GET /api/badges` | 24, 8 per category, earned_at on earned ones |
+| `GET /api/quests`, `POST /api/quests`, `DELETE /api/quests/:key` | 3 per week auto; duplicate 409; unknown 404; custom quest; 7th → 409 (max 6); delete/re-add; custom quest completes → 150 XP + "Quest Complete" badge |
+| `POST /api/ops/cron/weekly` (added, ADMIN_TOKEN only) | no token / user session → 403; not a Monday → 400; made next week's plan from the Spark, carried the daily custom task into all 7 days, did not revive a deleted series, wrote next week's confidence_history; second run → nothing to do |
+
+Export and account delete cover all 12 new per-user tables (checked: exported rows,
+then 0 rows left in the test D1 for both users after delete).
+
+### Model gateway (§5.1 text) and plan prompt (§5.2)
+`callText` in `src/lib/llm.ts`: `<base>/text/v1/chat/completions`, gpt-oss-20b,
+temperature 0.4, reasoning_effort low, `response_format: json_schema` (strict); 60 s
+timeout per attempt; one retry on network error / HTTP error / bad JSON (the retry adds
+"Return only valid JSON"); zod validation; every attempt logged in `model_calls`
+(no prompt text); then 503 `coach_offline` or `coach_bad_output`.
+Plan schema pins `task_key` to an enum of the 120 library keys, so the grammar can only
+emit real keys; 7 days; 1–2 items per slot. Code then enforces §5.2 (3–6 tasks, ≤ 2 new
+titles, exactly one evening review, minutes_per_day, dates by position).
+**Measured:** direct 12–17 s (576–779 completion tokens, ~48 tok/s, 2 214 prompt
+tokens); through the Worker 10.5–31 s; twice 71–72 s = one attempt timed out and the
+retry succeeded. The 20b server is shared with two other Spark services (slot busy
+when checked), so time varies. The quiz and the cron fall back to the program plan
+if both attempts fail; `POST /api/plan/generate` without `fallback` answers 503.
+
+### Crons
+`[triggers] crons = ["0 12 * * 1"]` on both Workers; the deploy printed
+`schedule: 0 12 * * 1` for each (free plan accepted it). `scheduled()` → `runWeekly()`
+in `src/cron.ts`: for each user with no plan this week (or only the instant one):
+recompute confidence (§6.1 weekly), plan from the Spark (fallback on failure), quests.
+
+### CPU (wrangler tail over the final suite run, 260 requests, all outcome `ok`)
+Phase 2 routes max: task complete 23 ms, cron 20 ms, quiz complete 19 ms, plan today
+15 ms, generate 15 ms, others ≤ 12 ms. Same free-plan 10 ms risk as noted in Phase 1.
+
+### Deviations from the spec, and why
+- **Weekly cron does at most 3 users per run** (`WEEKLY_BATCH`): the free plan gives one
+  invocation 50 D1 queries, 50 subrequests and 10 ms CPU. Everyone else gets an instant
+  plan from their program when they first open the app (source `program`), and the
+  hourly cron (Phase 5) should call `runWeekly()` to work through the rest. Not yet true
+  for many users.
+- **Streak-day XP (20) is paid when the day's first task is done** (ref = the date), not
+  by the hourly cron at local midnight. Same once-per-day guarantee (unique key); the
+  hourly cron does not exist until Phase 5.
+- Tasks can be ticked up to 7 days back (so a forgotten day can be filled in); future
+  days are refused.
+- `looks` tasks count toward the fitness bar in the weekly score recompute (§6.1 has
+  three bars and four goals).
+- Added: `plan_tasks.goal`, `plan_tasks.series_id`, `quest_progress.metric/target/xp`,
+  completion status `removed` (uncomplete), routes `GET /api/quiz/answers`,
+  `PUT /api/plan/note`, `POST /api/ops/cron/weekly`. Test Worker got its own
+  `ADMIN_TOKEN` (`secrets/test-admin-token`, new, chmod 600).
+- `{ fallback: true }` goes straight to the fallback (no model call).
+- `callText` has no `stream` option yet; chat streaming arrives with Phase 3.
+- Seed data is bundled into the Worker as well as loaded into D1, so requests spend no
+  D1 queries on it.
+
+### Not verified
+- The real Monday 12:00 UTC trigger has not fired yet (next: 28 September 2026); its
+  function was run on demand through `/api/ops/cron/weekly`.
+- The 503 `coach_offline` / `coach_bad_output` paths were not exercised against a
+  stopped model (the model must not be touched); the fallback path was.
+- Badges fed by later phases (workouts, focus, scans, voice, friends) cannot be earned
+  yet; their counts read 0 until those tables exist.

@@ -10,6 +10,10 @@
 // settings.llm_base_url. The Worker reads that row (30 s cache) on every
 // model call, so a restarted tunnel heals itself with no deploy.
 //
+// It writes BOTH databases: the live one (`confidence`) and the test one
+// (`confidence-test`), so the test Worker reaches the same Spark. Each has its
+// own "last told" file; a database that failed is retried the next minute.
+//
 // WHAT IT NEVER DOES. It never prints the Cloudflare token; the token is read
 // off disk at the moment of the call and never put in the environment or the
 // log. A failed write is logged and the run ends cleanly, so the next minute
@@ -22,10 +26,13 @@ import { join } from 'node:path';
 
 const HOME = homedir();
 const TUNNEL_LOG = join(HOME, 'ethan/critique-clone/app/log/tunnel.log');
-const ADDRESS_FILE = join(HOME, 'ethan/critique-clone/app/log/ADDRESS.txt');
+const LOG_DIR = join(HOME, 'ethan/critique-clone/app/log');
 const TOKEN_FILE = join(HOME, 'ethan/secrets/cloudflare-api-token');
 const ACCOUNT_ID = '369bac6cfd5d0c04f2f36548687986d8';
-const DATABASE_ID = 'ed3bfadb-4c02-47ef-ba3e-74dc221510a4';
+const DATABASES = [
+  { name: 'confidence', id: 'ed3bfadb-4c02-47ef-ba3e-74dc221510a4', told: join(LOG_DIR, 'ADDRESS.txt') },
+  { name: 'confidence-test', id: 'fc52a0c0-d30f-49e7-8b37-88daad7ae8df', told: join(LOG_DIR, 'ADDRESS-test.txt') },
+];
 const FORCE = process.argv.includes('--force');
 
 function say(obj) {
@@ -39,10 +46,10 @@ function newestAddress() {
   return hits && hits.length ? hits[hits.length - 1] : null;
 }
 
-async function d1(sql, params) {
+async function d1(databaseId, sql, params) {
   const token = readFileSync(TOKEN_FILE, 'utf8').trim();
   const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}/query`,
+    `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${databaseId}/query`,
     {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -63,21 +70,22 @@ if (!address) {
   process.exit(0);
 }
 
-const told = existsSync(ADDRESS_FILE) ? readFileSync(ADDRESS_FILE, 'utf8').trim() : '';
-if (told === address && !FORCE) {
-  say({ msg: 'unchanged', address });
-  process.exit(0);
-}
-
-try {
-  await d1(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('llm_base_url', ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    [address, new Date().toISOString()],
-  );
-  writeFileSync(ADDRESS_FILE, address + '\n');
-  say({ msg: 'announced', address });
-} catch (err) {
-  say({ msg: 'announce failed, will try again next minute', error: String(err.message || err) });
-  process.exit(0);
+for (const db of DATABASES) {
+  const told = existsSync(db.told) ? readFileSync(db.told, 'utf8').trim() : '';
+  if (told === address && !FORCE) {
+    say({ msg: 'unchanged', db: db.name, address });
+    continue;
+  }
+  try {
+    await d1(
+      db.id,
+      `INSERT INTO settings (key, value, updated_at) VALUES ('llm_base_url', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [address, new Date().toISOString()],
+    );
+    writeFileSync(db.told, address + '\n');
+    say({ msg: 'announced', db: db.name, address });
+  } catch (err) {
+    say({ msg: 'announce failed, will try again next minute', db: db.name, error: String(err.message || err) });
+  }
 }

@@ -1,0 +1,450 @@
+[
+ {
+  "slug": "foundation-fitness",
+  "name": "Foundation Fitness",
+  "days": 66,
+  "goal": "fitness",
+  "description": "66 days to build the training, sleep and food habits a confident body is built on.",
+  "phases": [
+   {
+    "from_day": 1,
+    "to_day": 21,
+    "week": [
+     [
+      "morning_sunlight",
+      "pushups_20",
+      "walk_20",
+      "evening_review"
+     ],
+     [
+      "water_2l",
+      "squats_30",
+      "stretch_10",
+      "evening_review"
+     ],
+     [
+      "plank_60",
+      "walk_20",
+      "in_bed_by_11",
+      "evening_review"
+     ],
+     [
+      "protein_breakfast",
+      "home_workout",
+      "screens_off_bed",
+      "evening_review"
+     ],
+     [
+      "pushups_20",
+      "take_the_stairs",
+      "stretch_10",
+      "evening_review"
+     ],
+     [
+      "walk_20",
+      "veg_every_meal",
+      "plan_tomorrow",
+      "evening_review"
+     ],
+     [
+      "hip_mobility",
+      "recovery_walk",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 22,
+    "to_day": 42,
+    "week": [
+     [
+      "morning_sunlight",
+      "home_workout",
+      "water_2l",
+      "evening_review"
+     ],
+     [
+      "lunges_20",
+      "walk_20",
+      "core_circuit",
+      "evening_review"
+     ],
+     [
+      "run_15",
+      "protein_breakfast",
+      "stretch_10",
+      "evening_review"
+     ],
+     [
+      "gym_session",
+      "no_sugary_drinks",
+      "in_bed_by_11",
+      "evening_review"
+     ],
+     [
+      "wall_angels",
+      "pullup_practice",
+      "meal_prep",
+      "evening_review"
+     ],
+     [
+      "steps_10k",
+      "yoga_15",
+      "evening_review"
+     ],
+     [
+      "hip_mobility",
+      "recovery_walk",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 43,
+    "to_day": 66,
+    "week": [
+     [
+      "cold_shower",
+      "gym_session",
+      "water_2l",
+      "evening_review"
+     ],
+     [
+      "run_15",
+      "jump_rope",
+      "track_meals",
+      "evening_review"
+     ],
+     [
+      "home_workout",
+      "active_commute",
+      "stretch_10",
+      "evening_review"
+     ],
+     [
+      "gym_session",
+      "protein_breakfast",
+      "screens_off_bed",
+      "evening_review"
+     ],
+     [
+      "core_circuit",
+      "steps_10k",
+      "meal_prep",
+      "evening_review"
+     ],
+     [
+      "run_15",
+      "yoga_15",
+      "in_bed_by_11",
+      "evening_review"
+     ],
+     [
+      "recovery_walk",
+      "hip_mobility",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "slug": "social-starter",
+  "name": "Social Starter",
+  "days": 66,
+  "goal": "social",
+  "description": "66 days of small, real conversations that make talking to people feel normal.",
+  "phases": [
+   {
+    "from_day": 1,
+    "to_day": 21,
+    "week": [
+     [
+      "smile_and_greet",
+      "order_in_person",
+      "journal_social_win",
+      "evening_review"
+     ],
+     [
+      "voice_practice",
+      "eye_contact_practice",
+      "reconnect",
+      "evening_review"
+     ],
+     [
+      "open_body_language",
+      "remember_a_name",
+      "gratitude_three",
+      "evening_review"
+     ],
+     [
+      "power_pose",
+      "compliment_someone",
+      "conversation_starters",
+      "evening_review"
+     ],
+     [
+      "smile_and_greet",
+      "ask_recommendation",
+      "story_practice",
+      "evening_review"
+     ],
+     [
+      "casual_conversation",
+      "journal_fear_ladder",
+      "evening_review"
+     ],
+     [
+      "call_friend",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 22,
+    "to_day": 42,
+    "week": [
+     [
+      "voice_practice",
+      "casual_conversation",
+      "journal_social_win",
+      "evening_review"
+     ],
+     [
+      "slow_down_speech",
+      "speak_up_group",
+      "reconnect",
+      "evening_review"
+     ],
+     [
+      "eye_contact_practice",
+      "active_listening",
+      "mirror_speech",
+      "evening_review"
+     ],
+     [
+      "open_body_language",
+      "ask_one_question",
+      "call_friend",
+      "evening_review"
+     ],
+     [
+      "firm_greeting",
+      "share_something_funny",
+      "story_practice",
+      "evening_review"
+     ],
+     [
+      "make_a_plan",
+      "find_a_group",
+      "evening_review"
+     ],
+     [
+      "thank_someone",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 43,
+    "to_day": 66,
+    "week": [
+     [
+      "voice_practice",
+      "make_the_call",
+      "journal_social_review",
+      "evening_review"
+     ],
+     [
+      "power_pose",
+      "speak_up_group",
+      "say_no_kindly",
+      "evening_review"
+     ],
+     [
+      "casual_conversation",
+      "ask_for_feedback",
+      "mirror_speech",
+      "evening_review"
+     ],
+     [
+      "slow_down_speech",
+      "make_a_plan",
+      "call_friend",
+      "evening_review"
+     ],
+     [
+      "eye_contact_practice",
+      "ask_one_question",
+      "journal_social_win",
+      "evening_review"
+     ],
+     [
+      "casual_conversation",
+      "find_a_group",
+      "evening_review"
+     ],
+     [
+      "reconnect",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "slug": "mindset-reset",
+  "name": "Mindset Reset",
+  "days": 66,
+  "goal": "mindset",
+  "description": "66 days to take back your attention, calm your mind and trust yourself.",
+  "phases": [
+   {
+    "from_day": 1,
+    "to_day": 21,
+    "week": [
+     [
+      "make_your_bed",
+      "deep_breathing",
+      "walk_without_phone",
+      "evening_review"
+     ],
+     [
+      "morning_reflection",
+      "no_news_scrolling",
+      "gratitude_three",
+      "evening_review"
+     ],
+     [
+      "wake_same_time",
+      "box_breathing_5",
+      "read_10_pages",
+      "evening_review"
+     ],
+     [
+      "affirmation",
+      "self_talk_check",
+      "digital_sunset",
+      "evening_review"
+     ],
+     [
+      "make_your_bed",
+      "focus_block_25",
+      "plan_tomorrow",
+      "evening_review"
+     ],
+     [
+      "deep_breathing",
+      "comparison_detox",
+      "journal_three_wins",
+      "evening_review"
+     ],
+     [
+      "tidy_10",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 22,
+    "to_day": 42,
+    "week": [
+     [
+      "meditate_10",
+      "no_social_before_noon",
+      "read_10_pages",
+      "evening_review"
+     ],
+     [
+      "morning_reflection",
+      "phone_free_hour",
+      "breathing_478",
+      "evening_review"
+     ],
+     [
+      "focus_block_25",
+      "coherence_breathing",
+      "gratitude_three",
+      "evening_review"
+     ],
+     [
+      "hardest_thing_first",
+      "walk_without_phone",
+      "digital_sunset",
+      "evening_review"
+     ],
+     [
+      "wake_same_time",
+      "learn_something",
+      "visualise_success",
+      "evening_review"
+     ],
+     [
+      "meditate_10",
+      "journal_values",
+      "evening_review"
+     ],
+     [
+      "body_scan",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   },
+   {
+    "from_day": 43,
+    "to_day": 66,
+    "week": [
+     [
+      "hardest_thing_first",
+      "meditate_10",
+      "journal_three_wins",
+      "evening_review"
+     ],
+     [
+      "no_social_before_noon",
+      "phone_free_hour",
+      "breathing_478",
+      "evening_review"
+     ],
+     [
+      "focus_block_25",
+      "learn_something",
+      "read_10_pages",
+      "evening_review"
+     ],
+     [
+      "morning_reflection",
+      "coherence_breathing",
+      "visualise_success",
+      "evening_review"
+     ],
+     [
+      "hardest_thing_first",
+      "self_talk_check",
+      "plan_tomorrow",
+      "evening_review"
+     ],
+     [
+      "meditate_10",
+      "walk_without_phone",
+      "digital_sunset",
+      "evening_review"
+     ],
+     [
+      "body_scan",
+      "journal_weekly_review",
+      "evening_review"
+     ]
+    ]
+   }
+  ]
+ }
+]

@@ -1,7 +1,7 @@
 // API suite for BACKEND-SPEC.md §7. Runs against a deployed TEST Worker:
 //   npm test -- --url https://confidence-test.etmarnadi.workers.dev
 // It needs the test Worker's TEST_MAGIC_BYPASS (read from the secrets folder,
-// never printed). It creates two users, walks every Phase 1 route, deletes
+// never printed). It creates two users, walks every Phase 1 and Phase 2 route, deletes
 // both accounts, checks nothing was left behind, then prints
 //   "Phase N: <passed> checks passed, <failed> failed, <skipped> skipped"
 // and writes that line to PROGRESS.md and to /status on the LIVE Worker.
@@ -13,10 +13,11 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as score from "../src/lib/score.ts";
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 1;
+const PHASE = 2;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -474,6 +475,9 @@ async function suite() {
     check("A signs in again", !!tokenA);
   }
 
+  // ================================================================== PHASE 2
+  await phase2(tokenA, cookieB, userA, userB);
+
   section("delete account");
   {
     let r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "delete" } });
@@ -524,6 +528,10 @@ async function suite() {
     const rows = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM users WHERE email LIKE 'p1-${RUN}-%') AS users, (SELECT COUNT(*) FROM magic_links WHERE email LIKE 'p1-${RUN}-%') AS links, (SELECT COUNT(*) FROM photos WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS photos, (SELECT COUNT(*) FROM sessions WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS sessions, (SELECT COUNT(*) FROM profiles WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS profiles`, true);
     const c = rows[0] ?? {};
     check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
+    const ids = `'${userA?.id ?? "-"}','${userB?.id ?? "-"}'`;
+    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls"];
+    const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
+    check("test D1: 0 rows left in every Phase 2 table", p2.every((t) => left[t] === 0), left);
     const del = d1Query(TEST_DB, "SELECT COUNT(*) AS n FROM deletions WHERE completed_at > datetime('now','-1 hour')", true);
     check("test D1: deletions log has the two deletes (hashes only)", (del[0]?.n ?? 0) >= 2, del);
   } catch (err) {
@@ -542,6 +550,410 @@ async function suite() {
     } catch (err) {
       check("wrangler secret list ran", false, String(err).slice(0, 200));
     }
+  }
+}
+
+// ------------------------------------------------------------------ Phase 2 (§4.4–4.8, §5.2, §6, weekly cron)
+
+const ADMIN = secret("test-admin-token");
+const addDaysT = (d: string, n: number) => {
+  const x = new Date(`${d}T00:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};
+const flat = (days: any[]) => days.flatMap((d: any) => d.tasks);
+
+async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
+  const A = { token: tokenA };
+  const B = { cookie: cookieB };
+
+  section("phase 2: every §4.4–4.8 route needs a session and 18+ (age_required)");
+  {
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/api/quiz"], ["GET", "/api/quiz/answers"], ["PUT", "/api/quiz/answers", { answers: {} }], ["POST", "/api/quiz/complete"],
+      ["GET", "/api/programs"], ["GET", "/api/programs/current"], ["POST", "/api/programs/social-starter/start"],
+      ["GET", "/api/plan/today"], ["GET", "/api/plan/week"], ["POST", "/api/plan/generate", {}], ["PUT", "/api/plan/note", { note: "x" }],
+      ["POST", "/api/tasks", {}], ["PATCH", "/api/tasks/x", { xp: 20 }], ["DELETE", "/api/tasks/x"], ["PUT", "/api/tasks/reorder", {}],
+      ["POST", "/api/tasks/x/complete", {}], ["POST", "/api/tasks/x/uncomplete"], ["POST", "/api/tasks/x/skip"], ["GET", "/api/journal"],
+      ["GET", "/api/xp"], ["GET", "/api/xp/events"], ["GET", "/api/streak"], ["POST", "/api/streak/freeze"], ["GET", "/api/badges"],
+      ["GET", "/api/quests"], ["POST", "/api/quests", { quest_key: "tasks_10" }], ["DELETE", "/api/quests/tasks_10"],
+    ];
+    let noSession = 0;
+    let gated = 0;
+    const bad: string[] = [];
+    for (const [m, p, b] of routes) {
+      const r1 = await call(m, p, { body: b });
+      if (isErr(r1, 401, "unauthorized")) noSession++;
+      else bad.push(`${m} ${p} no session → ${r1.status}`);
+      const r2 = await call(m, p, { ...B, body: b });
+      if (isErr(r2, 403, "age_required")) gated++;
+      else bad.push(`${m} ${p} under-18 → ${r2.status}`);
+    }
+    check(`all ${routes.length} routes → 401 without a session`, noSession === routes.length, bad);
+    check(`all ${routes.length} routes → 403 age_required before confirm-age (user B)`, gated === routes.length, bad);
+    const r = await call("POST", "/api/auth/confirm-age", { ...B, body: { confirmed: true } });
+    check("B confirms age → 200", r.status === 200, r.json);
+    const q = await call("GET", "/api/quiz", B);
+    check("B passes the gate afterwards (GET /api/quiz → 200)", q.status === 200, q.status);
+  }
+
+  section("phase 2: quiz (§4.4)");
+  const answers = {
+    age_18: true, goals: ["social", "fitness"], confidence_now: 4, scary_situations: ["public_speaking", "dating", "groups"],
+    speaking_confidence: 3, social_frequency: "monthly", gym_days: 2, workout_experience: "beginner", sleep_hours: 6.5,
+    posture: ["rounded_shoulders"], height_weight: { height_cm: 178, weight_kg: 74 }, style_confidence: 5, phone_hours: 5,
+    distraction: "social_media", stress_level: 6, chronotype: "night", minutes_per_day: 30, name: "Test A",
+    confident_you_text: "Walks into a room and starts talking without rehearsing it first.", program: "social-starter",
+  };
+  let planId = "";
+  let weekStart = "";
+  {
+    const g = await call("GET", "/api/quiz", A);
+    const steps = g.json?.steps ?? [];
+    check("GET /api/quiz → 20 steps { step, key, type, question, required }", g.status === 200 && steps.length === 20 && steps.every((s: any) => typeof s.step === "number" && s.key && s.type && s.question && typeof s.required === "boolean"), steps.length);
+    const keys = new Set(steps.map((s: any) => s.key));
+    check("quiz has every §4.4 key", ["age_18", "goals", "confidence_now", "scary_situations", "gym_days", "sleep_hours", "phone_hours", "distraction", "height_weight", "style_confidence", "posture", "speaking_confidence", "chronotype", "minutes_per_day", "confident_you_text", "program"].every((k) => keys.has(k)), [...keys]);
+    check("every step answer in the test fixture is a real key", Object.keys(answers).every((k) => keys.has(k)) && Object.keys(answers).length === 20);
+
+    let r = await call("POST", "/api/quiz/complete", A);
+    check("complete before answering → 400 with the missing keys", isErr(r, 400, "validation_failed") && Array.isArray(r.json?.error?.missing) && r.json.error.missing.includes("goals"), r.json);
+    const bads: [string, unknown][] = [
+      ["unknown question", { answers: { favourite_food: "pizza" } }],
+      ["confidence_now 11", { answers: { confidence_now: 11 } }],
+      ["goals with 'wealth'", { answers: { goals: ["wealth"] } }],
+      ["program 'nope'", { answers: { program: "nope" } }],
+      ["minutes_per_day 25 (not an option)", { answers: { minutes_per_day: 25 } }],
+      ["no answers wrapper", { confidence_now: 5 }],
+    ];
+    for (const [label, b] of bads) {
+      r = await call("PUT", "/api/quiz/answers", { ...A, body: b });
+      check(`PUT answers, ${label} → 400`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    r = await call("PUT", "/api/quiz/answers", { ...A, body: { answers: { ...answers, program: "foundation-fitness" } } });
+    check("PUT all 20 answers → 200 saved 20", r.status === 200 && r.json?.saved === 20 && r.json?.answers?.program === "foundation-fitness", r.json);
+    r = await call("PUT", "/api/quiz/answers", { ...A, body: { answers: { program: "social-starter" } } });
+    check("PUT one answer again (upsert) → the new value, others kept", r.status === 200 && r.json?.answers?.program === "social-starter" && r.json?.answers?.gym_days === 2, r.json?.answers);
+
+    const expected = score.confidenceScore(answers as any);
+    console.log("  ..    asking the Spark (gpt-oss-20b) for the first 7-day plan …");
+    const t0 = Date.now();
+    r = await call("POST", "/api/quiz/complete", A);
+    const took = Date.now() - t0;
+    console.log(`  ..    POST /api/quiz/complete took ${(took / 1000).toFixed(1)} s (model ${r.json?.model_ms ?? "?"} ms)`);
+    check("complete → { confidence_score, average: 62, bars, plan_id }", r.status === 200 && typeof r.json?.confidence_score === "number" && r.json?.average === 62 && typeof r.json?.plan_id === "string" && ["social", "fitness", "mindset"].every((k) => typeof r.json?.bars?.[k] === "number"), r.json);
+    check("confidence score = §6.1 formula on these answers", r.json?.confidence_score === expected.score && JSON.stringify(r.json?.bars) === JSON.stringify(expected.bars), { got: r.json?.bars, want: expected.bars });
+    check("first plan came from the Spark (plan_source 'model')", r.json?.plan_source === "model", r.json);
+    planId = r.json?.plan_id ?? "";
+
+    const w = await call("GET", "/api/plan/week", A);
+    weekStart = w.json?.week_start ?? "";
+    const days = w.json?.days ?? [];
+    console.log(`\n  PLAN FROM THE SPARK  week of ${weekStart}  source=${w.json?.plan?.source}  focus: "${w.json?.plan?.focus_label}" ${w.json?.plan?.focus_pct}%`);
+    for (const d of days) console.log(`    ${d.date}  ${d.tasks.map((t: any) => `[${t.slot}] ${t.title}`).join(" · ")}`);
+    console.log("");
+    check("GET /api/plan/week → 7 days, the model plan", w.status === 200 && days.length === 7 && w.json?.plan?.id === planId && w.json?.plan?.source === "model", { status: w.status, n: days.length });
+    check("every day has 3–6 tasks", days.length === 7 && days.every((d: any) => d.tasks.length >= 3 && d.tasks.length <= 6), days.map((d: any) => d.tasks.length));
+    check("every day has exactly one evening review, in the evening", days.length === 7 && days.every((d: any) => d.tasks.filter((t: any) => t.task_key === "evening_review" && t.slot === "evening").length === 1));
+    check("days are Monday..Sunday of this week", days.length === 7 && days[0].date === weekStart && days[6].date === addDaysT(weekStart, 6));
+    check("task shape { id, title, one_line, why, minutes, xp, icon, kind, position, status }", flat(days).every((t: any) => t.id && t.title && typeof t.minutes === "number" && t.xp >= 10 && t.xp <= 50 && typeof t.position === "number" && t.status === "todo" && "why" in t && "icon" in t && "kind" in t), flat(days)[0]);
+    try {
+      const rows = d1Query(TEST_DB, `SELECT source, length(model_raw) AS raw FROM plans WHERE id = '${planId.replace(/[^A-Z0-9]/g, "")}'`, true);
+      check("test D1: plans.source = 'model' for this plan, raw model JSON kept", rows[0]?.source === "model" && rows[0]?.raw > 100, rows);
+      const calls = d1Query(TEST_DB, `SELECT COUNT(*) AS n, SUM(ok) AS ok FROM model_calls WHERE user_id = '${String(userA?.id).replace(/[^A-Z0-9]/g, "")}' AND kind = 'plan'`, true);
+      check("model_calls logged the plan call (ok)", calls[0]?.n >= 1 && calls[0]?.ok >= 1, calls);
+    } catch (err) {
+      check("test D1 plan query ran", false, String(err).slice(0, 200));
+    }
+
+    r = await call("POST", "/api/quiz/complete", A);
+    check("complete again → same plan, no new model call", r.status === 200 && r.json?.plan_id === planId && r.json?.model_ms === null, r.json);
+    const p = await call("GET", "/api/profile", A);
+    check("profile now has the quiz's goals, minutes, program, score", JSON.stringify(p.json?.profile?.goals) === '["social","fitness"]' && p.json?.profile?.minutes_per_day === 30 && p.json?.profile?.current_program_id === "social-starter" && p.json?.profile?.confidence_score === expected.score, p.json?.profile);
+  }
+
+  section("phase 2: programs (§4.5)");
+  {
+    let r = await call("GET", "/api/programs", A);
+    check("GET /api/programs → the 3 programs of 66 days", r.status === 200 && r.json?.items?.length === 3 && r.json.items.every((p: any) => p.days === 66) && r.json.items.map((p: any) => p.slug).sort().join() === "foundation-fitness,mindset-reset,social-starter", r.json);
+    r = await call("GET", "/api/programs/current", A);
+    check("current → Social Starter, day 1 of 66, pct 2", r.status === 200 && r.json?.program?.slug === "social-starter" && r.json?.day === 1 && r.json?.days === 66 && r.json?.pct === 2, r.json);
+    r = await call("POST", "/api/programs/no-such/start", A);
+    check("start an unknown program → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("GET", "/api/programs/current", B);
+    check("B has no program yet → program null, day 0", r.status === 200 && r.json?.program === null && r.json?.day === 0, r.json);
+    r = await call("POST", "/api/programs/mindset-reset/start", B);
+    check("B starts Mindset Reset → day 1", r.status === 200 && r.json?.program?.slug === "mindset-reset" && r.json?.day === 1, r.json);
+  }
+
+  section("phase 2: today's plan (§4.6)");
+  let today = "";
+  let todayTasks: any[] = [];
+  {
+    const r = await call("GET", "/api/plan/today", A);
+    const j = r.json ?? {};
+    today = j.date ?? "";
+    todayTasks = [...(j.slots?.morning ?? []), ...(j.slots?.afternoon ?? []), ...(j.slots?.evening ?? [])];
+    check("GET /api/plan/today → date, focus, completion, week ×7, slots, program, rank, streak", r.status === 200 && typeof today === "string" && typeof j.focus_label === "string" && typeof j.focus_pct === "number" && j.completion_pct === 0 && j.week?.length === 7 && j.program?.program?.slug === "social-starter" && j.rank?.rank_name === "Rookie" && j.streak === 0, j);
+    check("today's slots hold today's model tasks", todayTasks.length >= 3 && todayTasks.every((t: any) => t.date === today) && j.plan_id === planId, todayTasks.length);
+  }
+
+  section("phase 2: complete, uncomplete, skip, journal (§4.6, §6.2, §6.3)");
+  let xpAfter = 0;
+  const doneIds: string[] = [];
+  {
+    const qBefore = await call("GET", "/api/quests", A);
+    check("GET /api/quests → this week's 3 quests", qBefore.status === 200 && qBefore.json?.items?.length === 3 && qBefore.json.items.every((q: any) => q.progress === 0 && q.xp === 150 && q.target >= 1), qBefore.json);
+    const tasksQuest = (qBefore.json?.items ?? []).find((q: any) => q.metric === "tasks");
+
+    const t1 = todayTasks.find((t: any) => t.task_key !== "evening_review" && t.kind !== "journal") ?? todayTasks[0];
+    let r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: {} });
+    const j = r.json ?? {};
+    check("complete a task → 200 { xp_awarded, xp_total, rank, streak, quests_advanced, badges_earned, level_up }", r.status === 200 && typeof j.xp_awarded === "number" && typeof j.xp_total === "number" && j.rank?.rank_name && Array.isArray(j.quests_advanced) && Array.isArray(j.badges_earned) && j.level_up === false, j);
+    check("first task pays its XP + streak day 20 + badge 'Day One' 50", j.xp_breakdown?.task === t1.xp && j.xp_breakdown?.streak === 20 && j.badges_earned?.some((b: any) => b.key === "first_task" && b.xp_awarded === 50), j.xp_breakdown);
+    check("streak is 1", j.streak === 1, j.streak);
+    check("xp_total = sum of the awards", j.xp_total === j.xp_awarded, { total: j.xp_total, awarded: j.xp_awarded });
+    if (tasksQuest) check("the 'tasks' quest moved by one", j.quests_advanced?.some((q: any) => q.key === tasksQuest.key && q.progress === 1), j.quests_advanced);
+    doneIds.push(t1.id);
+    xpAfter = j.xp_total;
+
+    r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: {} });
+    check("complete the same task again → 200, xp_awarded 0 (idempotent)", r.status === 200 && r.json?.xp_awarded === 0 && r.json?.xp_total === xpAfter, r.json);
+    r = await call("POST", `/api/tasks/${t1.id}/uncomplete`, A);
+    check("uncomplete → status todo, XP not removed", r.status === 200 && r.json?.task?.status === "todo" && r.json?.xp_total === xpAfter, r.json);
+    r = await call("GET", "/api/plan/today", A);
+    check("today shows it as todo again", [...r.json.slots.morning, ...r.json.slots.afternoon, ...r.json.slots.evening].find((t: any) => t.id === t1.id)?.status === "todo");
+    r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: {} });
+    check("complete it again after uncomplete → done, no second award", r.status === 200 && r.json?.task?.status === "done" && r.json?.xp_awarded === 0 && r.json?.xp_total === xpAfter, r.json);
+
+    const review = todayTasks.find((t: any) => t.task_key === "evening_review");
+    r = await call("POST", `/api/tasks/${review.id}/complete`, { ...A, body: { journal: "Talked to the barista. Nervous but fine." } });
+    check("complete the evening review with journal text → 200, XP, no second streak day", r.status === 200 && r.json?.xp_breakdown?.task === review.xp && r.json?.xp_breakdown?.streak === 0 && r.json?.task?.journal === "Talked to the barista. Nervous but fine.", r.json);
+    xpAfter = r.json?.xp_total ?? xpAfter;
+    doneIds.push(review.id);
+    r = await call("GET", "/api/journal", A);
+    check("GET /api/journal → the entry, with the task title", r.status === 200 && r.json?.items?.some((e: any) => e.body.startsWith("Talked to the barista") && e.title === review.title && e.date === today), r.json);
+    r = await call("GET", "/api/journal?from=2026-13-01", A);
+    check("journal with a bad date → 400", isErr(r, 400, "validation_failed"), r.json);
+
+    const t3 = todayTasks.find((t: any) => !doneIds.includes(t.id));
+    r = await call("POST", `/api/tasks/${t3.id}/skip`, A);
+    check("skip → status skipped", r.status === 200 && r.json?.task?.status === "skipped", r.json);
+    r = await call("POST", `/api/tasks/${t3.id}/complete`, { ...A, body: { date: addDaysT(today, -1) } });
+    check("complete with a date that is not the task's → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", `/api/tasks/01NOSUCHTASK0000000000000/complete`, { ...A, body: {} });
+    check("complete an unknown task → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...B, body: {} });
+    check("B cannot complete A's task → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: { journal: "" } });
+    check("empty journal text → 400", isErr(r, 400, "validation_failed"), r.json);
+
+    r = await call("GET", "/api/plan/today", A);
+    const all = [...r.json.slots.morning, ...r.json.slots.afternoon, ...r.json.slots.evening];
+    check("completion_pct = done / today's tasks", r.json?.completion_pct === Math.round((2 / all.length) * 100), { pct: r.json?.completion_pct, n: all.length });
+    check("the week strip shows today's done_pct", r.json?.week?.find((d: any) => d.date === today)?.done_pct === r.json?.completion_pct);
+  }
+
+  section("phase 2: custom tasks, edit XP, reorder, delete (§4.6)");
+  let dailySeries = "";
+  {
+    const base = { title: "Text one old friend", minutes: 5, slot: "evening", xp: 25, date: today };
+    const daysLeft = 7 - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7);
+    let r = await call("POST", "/api/tasks", { ...A, body: { ...base, recurrence: "daily" } });
+    dailySeries = r.json?.series_id ?? "";
+    check(`POST /api/tasks daily from today → 201, one copy per day to Sunday (${daysLeft})`, r.status === 201 && r.json?.tasks?.length === daysLeft && r.json.tasks.every((t: any) => t.custom === true && t.recurrence === "daily" && t.xp === 25), r.json);
+    const bads: [string, unknown][] = [
+      ["xp 60", { ...base, xp: 60 }], ["xp 5", { ...base, xp: 5 }], ["slot 'night'", { ...base, slot: "night" }],
+      ["date a year ahead", { ...base, date: addDaysT(today, 365) }], ["no title", { ...base, title: "" }], ["recurrence 'monthly'", { ...base, recurrence: "monthly" }],
+    ];
+    for (const [label, b] of bads) {
+      r = await call("POST", "/api/tasks", { ...A, body: b });
+      check(`POST /api/tasks ${label} → 400`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    r = await call("POST", "/api/tasks", { ...A, body: { ...base, title: "Stretch at lunch", slot: "afternoon", xp: 15, recurrence: "none" } });
+    const single = r.json?.task;
+    check("POST /api/tasks one-off → 201, one task", r.status === 201 && r.json?.tasks?.length === 1 && single?.recurrence === "none", r.json);
+
+    // Edit XP on a model task (the complaint: "cannot change task XP").
+    const modelTask = todayTasks.find((t: any) => !doneIds.includes(t.id) && t.status === "todo" && !t.custom) ?? todayTasks[2];
+    r = await call("PATCH", `/api/tasks/${modelTask.id}`, { ...A, body: { xp: 45, title: "Renamed task" } });
+    check("PATCH a model task's xp to 45 and title → 200", r.status === 200 && r.json?.task?.xp === 45 && r.json?.task?.title === "Renamed task", r.json);
+    r = await call("PATCH", `/api/tasks/${modelTask.id}`, { ...A, body: { xp: 51 } });
+    check("PATCH xp 51 → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", `/api/tasks/${modelTask.id}`, { ...A, body: {} });
+    check("PATCH with nothing → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", `/api/tasks/${modelTask.id}`, { ...B, body: { xp: 20 } });
+    check("B cannot edit A's task → 404", isErr(r, 404, "not_found"), r.json);
+
+    // Reorder today's evening slot, reversed.
+    r = await call("GET", "/api/plan/today", A);
+    const evening = r.json.slots.evening.map((t: any) => t.id);
+    const reversed = [...evening].reverse();
+    r = await call("PUT", "/api/tasks/reorder", { ...A, body: { date: today, slot: "evening", ids: reversed } });
+    check("PUT /api/tasks/reorder (evening reversed) → positions 0..n in that order", r.status === 200 && JSON.stringify(r.json?.tasks?.map((t: any) => t.id)) === JSON.stringify(reversed) && r.json.tasks.every((t: any, i: number) => t.position === i), r.json?.tasks?.map((t: any) => [t.id.slice(-4), t.position]));
+    r = await call("GET", "/api/plan/today", A);
+    check("today reads the new order back", JSON.stringify(r.json.slots.evening.map((t: any) => t.id)) === JSON.stringify(reversed));
+    r = await call("PUT", "/api/tasks/reorder", { ...A, body: { date: today, slot: "evening", ids: reversed.slice(1) } });
+    check("reorder missing an id → 400", isErr(r, 400, "validation_failed"), r.json);
+
+    r = await call("DELETE", `/api/tasks/${single?.id}`, A);
+    check("DELETE a task → deleted 1", r.status === 200 && r.json?.deleted === 1, r.json);
+    r = await call("DELETE", `/api/tasks/${single?.id}`, A);
+    check("DELETE it again → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/tasks", { ...A, body: { ...base, title: "Weekday walk", slot: "afternoon", recurrence: "weekdays" } });
+    const wk = r.json?.tasks ?? [];
+    r = await call("DELETE", `/api/tasks/${wk[0]?.id}?scope=series`, A);
+    check("DELETE ?scope=series removes every copy from that day on", r.status === 200 && r.json?.deleted === wk.length, { deleted: r.json?.deleted, had: wk.length });
+
+    // Complete the edited task: pays the new XP.
+    r = await call("POST", `/api/tasks/${modelTask.id}/complete`, { ...A, body: {} });
+    check("completing the edited task pays 45", r.status === 200 && r.json?.xp_breakdown?.task === 45, r.json?.xp_breakdown);
+    xpAfter = r.json?.xp_total ?? xpAfter;
+    doneIds.push(modelTask.id);
+  }
+
+  section("phase 2: quests (§4.8, §6.3)");
+  {
+    let r = await call("GET", "/api/quests", A);
+    const items = r.json?.items ?? [];
+    const tq = items.find((q: any) => q.metric === "tasks");
+    if (tq) check("the 'tasks' quest counted every first completion (3)", tq.progress === Math.min(3, tq.target), tq);
+    r = await call("POST", "/api/quests", { ...A, body: { quest_key: items[0]?.key } });
+    check("add a quest that is already on → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("POST", "/api/quests", { ...A, body: { quest_key: "no_such_quest" } });
+    check("add an unknown quest → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/quests", { ...A, body: { custom_title: "Do one more task", metric: "tasks", target: 1 } });
+    const custom = r.json?.item;
+    check("add a custom quest → 201 { custom: true }", r.status === 201 && custom?.custom === true && custom?.title === "Do one more task" && custom?.target === 1, r.json);
+    r = await call("POST", "/api/quests", { ...A, body: { custom_title: "x", metric: "money", target: 1 } });
+    check("custom quest with an unknown metric → 400", isErr(r, 400, "validation_failed"), r.json);
+    const seeded = ["breathing_2", "tasks_40"];
+    for (const k of seeded) await call("POST", "/api/quests", { ...A, body: { quest_key: k } });
+    r = await call("GET", "/api/quests", A);
+    const n = r.json?.items?.length ?? 0;
+    let extra = n < 6 ? await call("POST", "/api/quests", { ...A, body: { quest_key: "scans_1" } }) : null;
+    r = await call("POST", "/api/quests", { ...A, body: { quest_key: "focus_sessions_2" } });
+    check("a 7th active quest → 409 (max 6)", isErr(r, 409, "conflict") && r.json?.error?.max_active === 6, { n, extra: extra?.status, got: r.json });
+    r = await call("DELETE", "/api/quests/tasks_40", A);
+    check("DELETE /api/quests/:key → removed", r.status === 200 && r.json?.deleted === true && !r.json.items.some((q: any) => q.key === "tasks_40"), r.json);
+    r = await call("DELETE", "/api/quests/tasks_40", A);
+    check("DELETE it again → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/quests", { ...A, body: { quest_key: "tasks_40" } });
+    check("re-add a removed quest → 201", r.status === 201 && r.json?.item?.key === "tasks_40", r.json);
+
+    // One more task done → the custom quest (target 1) completes: +150 and the "Quest Complete" badge.
+    const t = await call("GET", "/api/plan/today", A);
+    const next = [...t.json.slots.morning, ...t.json.slots.afternoon, ...t.json.slots.evening].find((x: any) => x.status === "todo");
+    r = await call("POST", `/api/tasks/${next?.id}/complete`, { ...A, body: {} });
+    const qa = (r.json?.quests_advanced ?? []).find((q: any) => q.key === custom?.key);
+    check("the custom quest completes → xp 150", qa?.completed === true && qa?.xp_awarded === 150, r.json?.quests_advanced);
+    check("…and earns the 'Quest Complete' badge", (r.json?.badges_earned ?? []).some((b: any) => b.key === "first_quest"), r.json?.badges_earned);
+    xpAfter = r.json?.xp_total ?? xpAfter;
+    r = await call("GET", "/api/quests", A);
+    check("GET /api/quests shows it completed", r.json?.items?.find((q: any) => q.key === custom?.key)?.completed_at !== null, r.json?.items);
+  }
+
+  section("phase 2: XP, rank, streak, badges (§4.7)");
+  {
+    let r = await call("GET", "/api/xp", A);
+    check("GET /api/xp → total, level, rank_name, motto, next_rank, xp_to_next, pct, ranks[10]", r.status === 200 && r.json?.total === xpAfter && r.json?.level === 1 && r.json?.rank_name === "Rookie" && r.json?.next_rank === "Bronze" && r.json?.xp_to_next === 500 - xpAfter && r.json?.ranks?.length === 10 && typeof r.json?.motto === "string", r.json);
+    r = await call("GET", "/api/xp/events?limit=2", A);
+    const page1 = r.json?.items ?? [];
+    check("GET /api/xp/events?limit=2 → 2 items and a next_cursor", r.status === 200 && page1.length === 2 && typeof r.json?.next_cursor === "string", r.json);
+    const r2 = await call("GET", `/api/xp/events?limit=200&cursor=${r.json?.next_cursor}`, A);
+    const allEvents = [...page1, ...(r2.json?.items ?? [])];
+    check("events add up to the XP total, no duplicates", allEvents.reduce((s: number, e: any) => s + e.amount, 0) === xpAfter && new Set(allEvents.map((e: any) => e.id)).size === allEvents.length, { sum: allEvents.reduce((s: number, e: any) => s + e.amount, 0), xpAfter });
+    check("event kinds seen: task, streak, badge, quest", ["task", "streak", "badge", "quest"].every((k) => allEvents.some((e: any) => e.kind === k)), [...new Set(allEvents.map((e: any) => e.kind))]);
+    r = await call("GET", "/api/streak", A);
+    check("GET /api/streak → current 1, longest 1, today, freeze available", r.status === 200 && r.json?.current === 1 && r.json?.longest === 1 && r.json?.last_active_date === today && r.json?.freeze_available === true, r.json);
+    r = await call("POST", "/api/streak/freeze", A);
+    check("freeze with nothing missed → 409 nothing_to_freeze", isErr(r, 409, "nothing_to_freeze"), r.json);
+    r = await call("GET", "/api/badges", A);
+    const b = r.json?.items ?? [];
+    check("GET /api/badges → all 24, 8 per category", r.status === 200 && b.length === 24 && ["fitness", "social", "appearance"].every((c) => b.filter((x: any) => x.category === c).length === 8), b.length);
+    check("earned badges carry earned_at (Day One, Quest Complete), the rest null", b.find((x: any) => x.key === "first_task")?.earned_at && b.find((x: any) => x.key === "first_quest")?.earned_at && b.find((x: any) => x.key === "workouts_50")?.earned_at === null, b.filter((x: any) => x.earned_at).map((x: any) => x.key));
+  }
+
+  section("phase 2: streak freeze on a missed day (user B)");
+  {
+    let r = await call("GET", "/api/plan/today", B);
+    const todayB = r.json?.date;
+    check("B's today plan is made instantly from the program (source 'program')", r.status === 200 && r.json?.source === "program" && r.json?.program?.program?.slug === "mindset-reset", { status: r.status, source: r.json?.source });
+    r = await call("POST", "/api/tasks", { ...B, body: { title: "Walk", minutes: 10, slot: "morning", xp: 10, date: addDaysT(todayB, -2), recurrence: "none" } });
+    const old = r.json?.task;
+    check("B adds a task two days ago → 201", r.status === 201 && old?.date === addDaysT(todayB, -2), r.json);
+    r = await call("POST", `/api/tasks/${old?.id}/complete`, { ...B, body: {} });
+    check("B completes it (tasks up to a week back can be ticked) → streak broken today (0)", r.status === 200 && r.json?.streak === 0, r.json);
+    r = await call("POST", "/api/streak/freeze", B);
+    check("freeze → 200, covers yesterday, streak alive (1), no freeze left", r.status === 200 && r.json?.frozen_date === addDaysT(todayB, -1) && r.json?.current === 1 && r.json?.freeze_available === false, r.json);
+    r = await call("POST", "/api/streak/freeze", B);
+    check("freeze again this week → 409 no_freeze_left", isErr(r, 409, "no_freeze_left"), r.json);
+    r = await call("GET", "/api/plan/today", B);
+    const t = r.json?.slots?.morning?.[0] ?? r.json?.slots?.evening?.[0];
+    r = await call("POST", `/api/tasks/${t?.id}/complete`, { ...B, body: {} });
+    check("B completes a task today → streak 2", r.status === 200 && r.json?.streak === 2, r.json?.streak);
+    r = await call("POST", `/api/tasks/${old?.id}/complete`, { ...A, body: {} });
+    check("A cannot see B's task → 404", isErr(r, 404, "not_found"), r.json);
+  }
+
+  section("phase 2: regenerate (§4.6 POST /api/plan/generate, fallback, daily limit)");
+  {
+    let r = await call("POST", "/api/plan/generate", { ...A, body: { fallback: "yes" } });
+    check("generate with a bad body → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/plan/generate", { ...A, body: { fallback: true, note: "Busy week at work, keep it light." } });
+    const days = r.json?.days ?? [];
+    check("generate { fallback: true } → 200, source 'fallback', 7 days", r.status === 200 && r.json?.source === "fallback" && r.json?.plan?.source === "fallback" && days.length === 7, { status: r.status, body: r.json?.error ?? r.json?.source });
+    const all = flat(days);
+    check("done tasks survive the regenerate", doneIds.every((id) => all.some((t: any) => t.id === id && t.status === "done")), doneIds);
+    check("the daily custom task survives on every day it had", all.filter((t: any) => t.custom && t.title === "Text one old friend").length === 7 - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+    check("the note is saved on the plan", r.json?.plan?.note === "Busy week at work, keep it light.", r.json?.plan);
+    check("future days still have 3+ tasks and one evening review", days.filter((d: any) => d.date > today).every((d: any) => d.tasks.length >= 3 && d.tasks.filter((t: any) => t.task_key === "evening_review").length === 1));
+    r = await call("POST", "/api/plan/generate", { ...A, body: { fallback: true } });
+    check("a second regenerate today → 429 limit_reached with retry_after_seconds", isErr(r, 429, "limit_reached") && r.json?.error?.retry_after_seconds > 0 && r.json?.error?.metric === "plan_regen", r.json);
+    r = await call("PUT", "/api/plan/note", { ...A, body: { note: "Went to a meetup!" } });
+    check("PUT /api/plan/note → saved", r.status === 200 && r.json?.note === "Went to a meetup!", r.json);
+    r = await call("GET", `/api/plan/week?week_start=${addDaysT(weekStart, 1)}`, A);
+    check("plan/week with a week_start that is not a Monday → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", `/api/plan/week?week_start=${addDaysT(weekStart, -7)}`, A);
+    check("plan/week for last week (no plan) → plan null, 7 empty days", r.status === 200 && r.json?.plan === null && r.json?.days?.length === 7 && flat(r.json.days).length === 0, r.json?.plan);
+  }
+
+  section("phase 2: weekly cron (Monday 12:00 UTC), run on demand for next week");
+  {
+    const next = addDaysT(weekStart, 7);
+    let r = await call("POST", "/api/ops/cron/weekly", { body: { week_start: next } });
+    check("ops cron without the admin token → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/ops/cron/weekly", { ...A, body: { week_start: next } });
+    check("ops cron with a user session (not admin) → 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/ops/cron/weekly", { headers: { authorization: `Bearer ${ADMIN}` }, body: { week_start: addDaysT(next, 2) } });
+    check("ops cron with a week_start that is not a Monday → 400", isErr(r, 400, "validation_failed"), r.json);
+    console.log("  ..    running the weekly cron for A, next week (asks the Spark) …");
+    const t0 = Date.now();
+    r = await call("POST", "/api/ops/cron/weekly", { headers: { authorization: `Bearer ${ADMIN}` }, body: { week_start: next, user_id: userA?.id } });
+    const u = r.json?.users?.[0];
+    console.log(`  ..    cron took ${((Date.now() - t0) / 1000).toFixed(1)} s: source=${u?.source} model_ms=${u?.model_ms} score=${u?.score}`);
+    check("cron made A's plan for next week (model, or fallback if the Spark failed)", r.status === 200 && r.json?.week_start === next && ["model", "fallback"].includes(u?.source), r.json);
+    r = await call("GET", `/api/plan/week?week_start=${next}`, A);
+    const all = flat(r.json?.days ?? []);
+    check("next week: 7 days with tasks", r.status === 200 && r.json?.days?.length === 7 && r.json.days.every((d: any) => d.tasks.length >= 3), r.json?.days?.map((d: any) => d.tasks.length));
+    check("next week: the daily custom task carried into all 7 days", all.filter((t: any) => t.custom && t.title === "Text one old friend" && t.recurrence === "daily").length === 7, all.filter((t: any) => t.custom).length);
+    check("next week: the deleted weekday series did not come back", !all.some((t: any) => t.title === "Weekday walk"));
+    check("cron recomputed the confidence score for next week (§6.1 weekly)", typeof u?.score === "number", u);
+    r = await call("POST", "/api/ops/cron/weekly", { headers: { authorization: `Bearer ${ADMIN}` }, body: { week_start: next, user_id: userA?.id } });
+    check("cron again → nothing to do for A (plan exists)", r.status === 200 && r.json?.users?.length === 0, r.json);
+    try {
+      const h = d1Query(TEST_DB, `SELECT week_start, score FROM confidence_history WHERE user_id = '${String(userA?.id).replace(/[^A-Z0-9]/g, "")}' ORDER BY week_start`, true);
+      check("test D1: confidence_history has this week (quiz) and next week (cron)", h.length === 2 && h[0].week_start === weekStart && h[1].week_start === next, h);
+    } catch (err) {
+      check("confidence_history query ran", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 2: export and delete cover the new tables");
+  {
+    const r = await call("GET", "/api/export", A);
+    const t = r.json?.tables ?? {};
+    check("export has plans, plan_tasks, task_completions, journal_entries, xp_events, streaks, user_badges, quest_progress, quiz_answers, confidence_history, usage_counters, model_calls", ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls"].every((k) => Array.isArray(t[k]) && t[k].length > 0), Object.fromEntries(Object.entries(t).map(([k, v]: any) => [k, v.length])));
+    check("export XP rows are A's only", (t.xp_events ?? []).every((e: any) => e.user_id === userA?.id));
   }
 }
 
