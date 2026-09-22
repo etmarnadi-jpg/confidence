@@ -220,3 +220,9 @@ Phase 1 route uses it (§4.2 exempts profile/delete). Phase 2 routes mount it.
 - Manager check 22 September 2026: suite re-run by the manager (115/0/0),
   live /api/health both models online, live /status shows the Phase 1 line,
   repo clean of keys, home paths, HTML/CSS. Phase 1 GREEN. Waiting for "next".
+
+### DECISION 22 September 2026 (Ethan): run the rest without stopping
+Ethan: "next, you should be autonomous, and not need me". Phases 2–6 run back
+to back: one builder per phase, the manager verifies each phase with the full
+suite, fixes until green, then starts the next. Stop only for a card, a
+missing key, or a product choice.
