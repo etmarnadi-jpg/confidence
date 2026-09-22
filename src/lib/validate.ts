@@ -1,5 +1,6 @@
 import type { Context } from "hono";
-import type { ZodTypeAny, z } from "zod";
+import { z, type ZodTypeAny } from "zod";
+import { isDate } from "./dates";
 import { ApiError } from "./errors";
 
 /** Parse the JSON body with a zod schema, or throw a 400 in the §2 shape. */
@@ -24,3 +25,32 @@ export function check<S extends ZodTypeAny>(schema: S, raw: unknown): z.infer<S>
   }
   return parsed.data;
 }
+
+/**
+ * Parse the query string with a zod schema, or throw a 400 in the §2 shape.
+ * Not strict: an unknown parameter (a cache-buster) is ignored, not refused.
+ */
+export function query<S extends ZodTypeAny>(c: Context, schema: S): z.infer<S> {
+  return check(schema, c.req.query());
+}
+
+const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** Query pieces shared by the list routes (all optional strings in, typed values out). */
+export const q = {
+  /** ?limit=1..max, default `def`. */
+  limit: (def: number, max: number) =>
+    z
+      .string()
+      .optional()
+      .transform((s) => (s === undefined || s === "" ? def : Number(s)))
+      .refine((n) => Number.isInteger(n) && n >= 1 && n <= max, `limit must be 1–${max}.`),
+  /** ?cursor=<id> from a previous page's next_cursor. */
+  cursor: () => z.string().regex(ULID_RE, "Bad cursor.").optional(),
+  /** ?date=YYYY-MM-DD (a real calendar date). */
+  date: (message = "Use a date like 2026-09-21.") =>
+    z
+      .string()
+      .refine(isDate, message)
+      .optional(),
+};

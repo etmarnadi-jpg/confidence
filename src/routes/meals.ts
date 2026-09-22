@@ -6,7 +6,7 @@ import { gate } from "../lib/gate";
 import { fail } from "../lib/errors";
 import { isDate } from "../lib/dates";
 import { nowIso, ulid } from "../lib/ids";
-import { body } from "../lib/validate";
+import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx } from "../lib/plans";
 import { round1 } from "../prompts/common";
 import type { FoodResult } from "../prompts/food";
@@ -71,8 +71,7 @@ meals.post("/api/meals", async (c) => {
 // GET /api/meals?date= → { date, items, totals }
 meals.get("/api/meals", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
-  const date = c.req.query("date") ?? todayFor(u);
-  if (!isDate(date)) return fail(c, "validation_failed", "Use a date like 2026-09-21.");
+  const date = query(c, z.object({ date: q.date() })).date ?? todayFor(u);
   const r = await c.env.DB.prepare(
     "SELECT id, date, scan_id, name, calories, protein_g, carbs_g, fat_g, items, logged_at FROM meals WHERE user_id = ? AND date = ? ORDER BY logged_at",
   )

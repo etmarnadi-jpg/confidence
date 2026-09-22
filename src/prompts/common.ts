@@ -5,6 +5,13 @@ import { z } from "zod";
 /** §5.3: on every scan result. Set by code, never left to the model. */
 export const DISCLAIMER = "AI guess, not medical advice.";
 
+/**
+ * Pre-filled thinking for gpt-oss (TextCall.prefill_reasoning): a last assistant
+ * turn with this reasoning makes the 20b write the JSON at once instead of
+ * thinking for hundreds of tokens on the shared server.
+ */
+export const PREFILL = "Simple. Write it now.";
+
 /** Trims and cuts a model string to `max` characters at a word boundary. */
 export function clip(s: string, max = 300): string {
   // Also drops JSON debris a small model sometimes leaves at the end of a string (`.”],"`).

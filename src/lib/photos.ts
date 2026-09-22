@@ -45,3 +45,49 @@ function tooLarge(): never {
     max_bytes: MAX_PHOTO_BYTES,
   });
 }
+
+// ---------------------------------------------------------------- photo bytes in and out of D1, cheaply
+// D1 moves a BLOB as a JSON array of numbers: 1.45 MB costs ~90 ms of CPU each way
+// (measured, Phase 6), far over the free plan's 10 ms. As hex text it costs ~2 ms.
+// D1 caps one value at 2,000,000 bytes, so the hex goes in chunks of 700,000 bytes
+// (1,400,000 hex characters) and SQLite joins / splits them.
+
+const CHUNK = 700_000;
+
+/** SQL expression + hex arguments that write `bytes` as a BLOB: CAST(unhex(?) || unhex(?) AS BLOB). */
+export function blobSql(bytes: Uint8Array): { sql: string; args: string[] } {
+  const hex = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("hex");
+  const args: string[] = [];
+  for (let i = 0; i < hex.length || i === 0; i += CHUNK * 2) args.push(hex.slice(i, i + CHUNK * 2));
+  return { sql: `CAST(${args.map(() => "unhex(?)").join(" || ")} AS BLOB)`, args };
+}
+
+/** The bytes of one photo (by id and owner), read as hex chunks. null when there is no such photo. */
+export async function readPhotoBytes(db: D1Database, photoId: string, userId: string): Promise<Uint8Array | null> {
+  return (await readPhotosBytes(db, [photoId], userId)).get(photoId) ?? null;
+}
+
+/**
+ * The bytes of several photos of one owner in ONE query (the export reads a page
+ * of 4 at a time, so it spends no more D1 queries than before). A number-array
+ * BLOB of 4 photos was ~24 MB of JSON; the same as hex is ~12 MB.
+ */
+export async function readPhotosBytes(db: D1Database, photoIds: string[], userId: string): Promise<Map<string, Uint8Array>> {
+  const out = new Map<string, Uint8Array>();
+  if (!photoIds.length) return out;
+  const parts = Math.ceil(MAX_PHOTO_BYTES / CHUNK);
+  // Chunk numbers from a recursive CTE, not a UNION per chunk: D1 refuses a compound
+  // SELECT with more than a few terms ("too many terms in compound SELECT").
+  const sql = `WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM c WHERE i < ${parts - 1})
+    SELECT p.id AS id, c.i AS i, hex(substr(p.bytes, c.i * ${CHUNK} + 1, ${CHUNK})) AS h
+      FROM photos p, c WHERE p.user_id = ?1 AND p.id IN (${photoIds.map((_, k) => `?${k + 2}`).join(", ")})
+     ORDER BY p.id, c.i`;
+  const r = await db.prepare(sql).bind(userId, ...photoIds).all<{ id: string; i: number; h: string | null }>();
+  const hex = new Map<string, string[]>();
+  for (const row of r.results) (hex.get(row.id) ?? hex.set(row.id, []).get(row.id)!).push(row.h ?? "");
+  for (const [id, h] of hex) {
+    const buf = Buffer.from(h.join(""), "hex");
+    out.set(id, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+  }
+  return out;
+}

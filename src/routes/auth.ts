@@ -75,13 +75,15 @@ auth.post("/api/auth/magic-link", async (c) => {
 });
 
 // GET /api/auth/verify?token= → session (cookie + redirect, or JSON)
+const verifyQuery = z.object({ token: z.string().min(20).max(200) });
+
 auth.get("/api/auth/verify", async (c) => {
   const env = c.env;
   const json = wantsJson(c.req.header("accept"));
   const bad = (code: "invalid_link" | "invite_required", message: string) =>
     json ? fail(c, code, message) : c.redirect(`${env.APP_ORIGIN}/?signed_in=0&error=${code}`, 302);
 
-  const parsed = z.string().min(20).max(200).safeParse(c.req.query("token"));
+  const parsed = verifyQuery.safeParse(c.req.query());
   if (!parsed.success) return bad("invalid_link", "This sign-in link is not valid.");
   const now = nowIso();
 
@@ -91,7 +93,7 @@ auth.get("/api/auth/verify", async (c) => {
       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
       RETURNING email, invite_code`,
   )
-    .bind(now, now, await tokenHash(env, "ml", parsed.data), now)
+    .bind(now, now, await tokenHash(env, "ml", parsed.data.token), now)
     .first<{ email: string; invite_code: string | null }>();
   if (!link) return bad("invalid_link", "This sign-in link has expired or was already used. Ask for a new one.");
 

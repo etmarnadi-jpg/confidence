@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { hmacHex } from "../lib/crypto";
-import { blobToBytes, bytesToBase64, existingTables, USER_TABLES, userWhere } from "../lib/db";
+import { bytesToBase64, existingTables, USER_TABLES, userWhere } from "../lib/db";
 import { sendEmail } from "../lib/email";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
-import { checkImage, decodeBase64Image, MAX_PHOTO_BYTES } from "../lib/photos";
+import { blobSql, checkImage, decodeBase64Image, MAX_PHOTO_BYTES, readPhotoBytes, readPhotosBytes } from "../lib/photos";
 import { clearSessionCookie } from "../lib/session";
 import { GOALS, isValidTimezone, loadProfile } from "../lib/users";
 import { body } from "../lib/validate";
@@ -138,10 +138,11 @@ users.put("/api/profile/avatar", async (c) => {
   const old = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id = ?")
     .bind(userId)
     .first<{ avatar_key: string | null }>();
+  const blob = blobSql(bytes);
   const stmts = [
     env.DB.prepare(
-      "INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, 'avatar', ?, ?, ?, ?)",
-    ).bind(id, userId, mime, bytes, now, now),
+      `INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, 'avatar', ?, ${blob.sql}, ?, ?)`,
+    ).bind(id, userId, mime, ...blob.args, now, now),
     env.DB.prepare("UPDATE profiles SET avatar_key = ?, updated_at = ? WHERE user_id = ?").bind(id, now, userId),
   ];
   if (old?.avatar_key) {
@@ -153,13 +154,13 @@ users.put("/api/profile/avatar", async (c) => {
 
 users.get("/api/profile/avatar", async (c) => {
   const row = await c.env.DB.prepare(
-    `SELECT ph.mime, ph.bytes FROM profiles p JOIN photos ph ON ph.id = p.avatar_key AND ph.user_id = p.user_id
+    `SELECT ph.id, ph.mime FROM profiles p JOIN photos ph ON ph.id = p.avatar_key AND ph.user_id = p.user_id
       WHERE p.user_id = ?`,
   )
     .bind(c.get("userId"))
-    .first<{ mime: string; bytes: unknown }>();
-  if (!row) return fail(c, "not_found", "No avatar yet.");
-  const bytes = blobToBytes(row.bytes);
+    .first<{ id: string; mime: string }>();
+  const bytes = row ? await readPhotoBytes(c.env.DB, row.id, c.get("userId")) : null;
+  if (!row || !bytes) return fail(c, "not_found", "No avatar yet.");
   return new Response(bytes, {
     headers: { "content-type": row.mime, "cache-control": "private, max-age=300", "content-length": String(bytes.length) },
   });
@@ -193,30 +194,39 @@ users.get("/api/export", async (c) => {
         controller.enqueue(
           enc.encode(`{"exported_at":${JSON.stringify(nowIso())},"user_id":${JSON.stringify(user.id)},"tables":{`),
         );
+        // First page of every table in ONE D1 batch (Phase 6: ~40 separate queries cost ~20 ms CPU).
+        const selectPage = (t: (typeof tables)[number], offset: number) =>
+          env.DB.prepare(`SELECT ${t.select ?? "*"} FROM ${t.table} WHERE ${userWhere(t, false)} ORDER BY rowid LIMIT ?2 OFFSET ?3`).bind(
+            t.by === "email" ? user.email : user.id,
+            t.page ?? 200,
+            offset,
+          );
+        const first = await env.DB.batch<Record<string, unknown>>(tables.map((t) => selectPage(t, 0)));
         let firstTable = true;
-        for (const t of tables) {
+        for (const [ti, t] of tables.entries()) {
           controller.enqueue(enc.encode(`${firstTable ? "" : ","}${JSON.stringify(t.table)}:[`));
           firstTable = false;
-          const key = t.by === "email" ? user.email : user.id;
           const page = t.page ?? 200;
           let offset = 0;
           let firstRow = true;
+          let rows = first[ti]!.results;
           for (;;) {
-            const rows = await env.DB.prepare(
-              `SELECT * FROM ${t.table} WHERE ${userWhere(t, false)} ORDER BY rowid LIMIT ?2 OFFSET ?3`,
-            )
-              .bind(key, page, offset)
-              .all<Record<string, unknown>>();
-            for (const row of rows.results) {
+            // Photo bytes: read as hex chunks, one query per page (a BLOB comes back as a number
+            // array: ~90 ms CPU per 1.5 MB) and spliced in as base64, which needs no JSON escaping.
+            const photoBytes = t.photoBytes ? await readPhotosBytes(env.DB, rows.map((r) => String(r.id)), user.id) : null;
+            for (const row of rows) {
               for (const col of t.omit ?? []) delete row[col];
-              for (const col of t.blobs ?? []) {
-                if (col in row) row[col] = bytesToBase64(blobToBytes(row[col]));
+              let text = JSON.stringify(row);
+              if (photoBytes) {
+                const b = photoBytes.get(String(row.id));
+                text = text.replace('"bytes":null', `"bytes":${b ? `"${bytesToBase64(b)}"` : "null"}`);
               }
-              controller.enqueue(enc.encode(`${firstRow ? "" : ","}${JSON.stringify(row)}`));
+              controller.enqueue(enc.encode(`${firstRow ? "" : ","}${text}`));
               firstRow = false;
             }
-            if (rows.results.length < page) break;
+            if (rows.length < page) break;
             offset += page;
+            rows = (await selectPage(t, offset).all<Record<string, unknown>>()).results;
           }
           controller.enqueue(enc.encode("]"));
         }

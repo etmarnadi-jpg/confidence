@@ -247,6 +247,8 @@ export interface StreamCall {
   system: string;
   messages: ChatMessage[];
   max_tokens: number;
+  /** As TextCall.prefill_reasoning: fewer thinking tokens = a faster reply and fewer chunks to read (CPU). */
+  prefill_reasoning?: string;
 }
 
 export interface StreamEnd {
@@ -280,7 +282,9 @@ export async function streamText(env: Env, call: StreamCall, hooks: StreamHooks)
     await logCall(env, { userId: call.userId, purpose: call.purpose, model, ms: 0, ok: false, error: "no_base_url", pt: null, ct: null });
     throw offlineError("no_base_url");
   }
-  const body = JSON.stringify(chatBody("text", { messages: [{ role: "system", content: call.system }, ...call.messages], max_tokens: call.max_tokens, stream: true }));
+  const messages: ChatMessage[] = [{ role: "system", content: call.system }, ...call.messages];
+  if (call.prefill_reasoning) messages.push({ role: "assistant", content: "", reasoning_content: call.prefill_reasoning });
+  const body = JSON.stringify(chatBody("text", { messages, max_tokens: call.max_tokens, stream: true }));
 
   let upstream: Response | null = null;
   let slot = "";
@@ -344,10 +348,11 @@ export async function streamText(env: Env, call: StreamCall, hooks: StreamHooks)
         buf += dec.decode(value, { stream: true });
         // One delta event per upstream read (not per token) keeps CPU low on the free plan.
         let pieces = "";
-        let nl: number;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
+        // Split once per read (not a slice per line: that copied the rest of the buffer every line).
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const raw of lines) {
+          const line = raw.trim();
           if (!line.startsWith("data:")) continue;
           const payload = line.slice(5).trim();
           if (payload === "[DONE]") continue;

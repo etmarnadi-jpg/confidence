@@ -7,15 +7,14 @@ import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { addDays, isDate, mondayOf } from "../lib/dates";
-import { body } from "../lib/validate";
+import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx } from "../lib/plans";
 import { advanceQuests, awardXp, checkBadges, ensureQuests, xpTotal } from "../lib/progress";
 import { rankFor, XP } from "../lib/xp";
 import { rankOut } from "../lib/tasks";
 import { EQUIPMENT, EXERCISE_BY_KEY, EXERCISES, MUSCLE_GROUPS } from "../lib/seed";
 import { prSets, previousBests, round1, totals, type SetLike } from "../lib/workout-math";
-import { checkImage, decodeBase64Image } from "../lib/photos";
-import { blobToBytes } from "../lib/db";
+import { blobSql, checkImage, decodeBase64Image, readPhotoBytes } from "../lib/photos";
 import { checkPhotoLink, signPhotoLink, SIGNED_PHOTO_PATH } from "../lib/signed";
 
 export const workouts = new Hono<AppEnv>();
@@ -27,23 +26,20 @@ const idStr = z.string().min(1).max(40);
 const exerciseKey = z.string().refine((k) => EXERCISE_BY_KEY.has(k), "Unknown exercise_key (see GET /api/exercises).");
 const nameOf = (k: string) => EXERCISE_BY_KEY.get(k)?.name ?? k;
 
-function limitParam(c: C, def: number, max: number): number {
-  const raw = c.req.query("limit");
-  if (raw === undefined) return def;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1 || n > max) throw new ApiError("validation_failed", `limit must be 1–${max}.`);
-  return n;
-}
 
 // ------------------------------------------------------------------ exercises (seeded, bundled)
 
 workouts.get("/api/exercises", (c) => {
-  const q = (c.req.query("q") ?? "").trim().toLowerCase();
-  const muscle = c.req.query("muscle");
-  const equipment = c.req.query("equipment");
-  if (q.length > 60) return fail(c, "validation_failed", "q is at most 60 characters.");
-  if (muscle !== undefined && !MUSCLE_GROUPS.includes(muscle)) return fail(c, "validation_failed", `muscle must be one of ${MUSCLE_GROUPS.join(", ")}.`);
-  if (equipment !== undefined && !(EQUIPMENT as readonly string[]).includes(equipment)) return fail(c, "validation_failed", `equipment must be one of ${EQUIPMENT.join(", ")}.`);
+  const input = query(
+    c,
+    z.object({
+      q: z.string().max(60, "q is at most 60 characters.").optional(),
+      muscle: z.string().refine((m) => MUSCLE_GROUPS.includes(m), `muscle must be one of ${MUSCLE_GROUPS.join(", ")}.`).optional(),
+      equipment: z.string().refine((e) => (EQUIPMENT as readonly string[]).includes(e), `equipment must be one of ${EQUIPMENT.join(", ")}.`).optional(),
+    }),
+  );
+  const q = (input.q ?? "").trim().toLowerCase();
+  const { muscle, equipment } = input;
   const items = EXERCISES.filter(
     (e) =>
       (!muscle || e.muscle_group === muscle || e.secondary_muscles.includes(muscle)) &&
@@ -389,8 +385,7 @@ workouts.delete("/api/workouts/:id", async (c) => {
 
 // GET /api/workouts?limit=&cursor= → newest first
 workouts.get("/api/workouts", async (c) => {
-  const limit = limitParam(c, 20, 100);
-  const cursor = c.req.query("cursor");
+  const { limit, cursor } = query(c, z.object({ limit: q.limit(20, 100), cursor: q.cursor() }));
   const r = await c.env.DB.prepare(
     `SELECT ${W_COLS} FROM workouts WHERE user_id = ? ${cursor ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
   )
@@ -403,8 +398,7 @@ workouts.get("/api/workouts", async (c) => {
 // GET /api/workouts/calendar?month=YYYY-MM → finished workouts per day
 workouts.get("/api/workouts/calendar", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
-  const month = c.req.query("month") ?? todayFor(u).slice(0, 7);
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail(c, "validation_failed", "month must look like 2026-09.");
+  const month = query(c, z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "month must look like 2026-09.").optional() })).month ?? todayFor(u).slice(0, 7);
   const r = await c.env.DB.prepare(
     `SELECT date, COUNT(*) AS workouts, COALESCE(SUM(total_volume_kg), 0) AS volume_kg, COALESCE(SUM(total_sets), 0) AS sets
        FROM workouts WHERE user_id = ? AND ended_at IS NOT NULL AND date BETWEEN ? AND ? GROUP BY date ORDER BY date`,
@@ -472,9 +466,10 @@ workouts.get("/api/workouts/:id", async (c) => {
 workouts.get("/api/bodyweight", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const today = todayFor(u);
-  const from = c.req.query("from") ?? addDays(today, -90);
-  const to = c.req.query("to") ?? today;
-  if (!isDate(from) || !isDate(to) || from > to) return fail(c, "validation_failed", "from and to must be dates, from ≤ to.");
+  const qs = query(c, z.object({ from: q.date("from and to must be dates, from ≤ to."), to: q.date("from and to must be dates, from ≤ to.") }));
+  const from = qs.from ?? addDays(today, -90);
+  const to = qs.to ?? today;
+  if (from > to) return fail(c, "validation_failed", "from and to must be dates, from ≤ to.");
   const r = await c.env.DB.prepare("SELECT id, date, weight_kg FROM bodyweight_log WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date LIMIT 1000")
     .bind(u.id, from, to)
     .all<{ id: string; date: string; weight_kg: number }>();
@@ -533,8 +528,9 @@ workouts.post("/api/progress-photos", async (c) => {
   const id = ulid();
   const photoId = ulid();
   const now = nowIso();
+  const blob = blobSql(bytes);
   await c.env.DB.batch([
-    c.env.DB.prepare("INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(photoId, u.id, input.kind, mime, bytes, now, now),
+    c.env.DB.prepare(`INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ${blob.sql}, ?, ?)`).bind(photoId, u.id, input.kind, mime, ...blob.args, now, now),
     c.env.DB.prepare(
       "INSERT INTO progress_photos (id, user_id, photo_id, kind, taken_on, note, scan_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
     ).bind(id, u.id, photoId, input.kind, input.taken_on, input.note ?? null, now, now),
@@ -543,8 +539,7 @@ workouts.post("/api/progress-photos", async (c) => {
 });
 
 workouts.get("/api/progress-photos", async (c) => {
-  const kind = c.req.query("kind");
-  if (kind !== undefined && !(PHOTO_KINDS as readonly string[]).includes(kind)) return fail(c, "validation_failed", `kind must be one of ${PHOTO_KINDS.join(", ")}.`);
+  const { kind } = query(c, z.object({ kind: z.enum(PHOTO_KINDS, { errorMap: () => ({ message: `kind must be one of ${PHOTO_KINDS.join(", ")}.` }) }).optional() }));
   const r = await c.env.DB.prepare(`${P_SELECT} WHERE pp.user_id = ? ${kind ? "AND pp.kind = ?" : ""} ORDER BY pp.taken_on DESC, pp.id DESC LIMIT 200`)
     .bind(...(kind ? [c.get("userId"), kind] : [c.get("userId")]))
     .all<ProgressRow>();
@@ -564,19 +559,22 @@ workouts.delete("/api/progress-photos/:id", async (c) => {
 });
 
 // GET /api/signed/progress-photos/:id?exp=&sig= → the bytes. No session: the HMAC link is the pass (1 h).
-workouts.get(`${SIGNED_PHOTO_PATH}/:id`, async (c) => {
+// (The literal path is SIGNED_PHOTO_PATH; written out so ops/route-table.ts can read it.)
+const signedQuery = z.object({ exp: z.string().regex(/^\d{1,12}$/), sig: z.string().regex(/^[0-9a-f]{64}$/) });
+workouts.get("/api/signed/progress-photos/:id", async (c) => {
   const id = c.req.param("id");
-  const verdict = await checkPhotoLink(c.env.SESSION_SECRET, id, c.req.query("exp"), c.req.query("sig"));
+  const sq = signedQuery.safeParse(c.req.query());
+  const verdict = sq.success ? await checkPhotoLink(c.env.SESSION_SECRET, id, sq.data.exp, sq.data.sig) : "bad";
   if (verdict === "expired") return fail(c, "link_expired", "This photo link has expired. Ask for the list again.");
   if (verdict === "bad") return fail(c, "bad_link", "This photo link is not valid.");
   const p = await c.env.DB.prepare(
-    "SELECT ph.mime, ph.bytes FROM progress_photos pp JOIN photos ph ON ph.id = pp.photo_id AND ph.user_id = pp.user_id WHERE pp.id = ?",
+    "SELECT ph.id, ph.user_id, ph.mime FROM progress_photos pp JOIN photos ph ON ph.id = pp.photo_id AND ph.user_id = pp.user_id WHERE pp.id = ?",
   )
     .bind(id)
-    .first<{ mime: string; bytes: unknown }>();
-  if (!p) return fail(c, "not_found", "No such photo.");
-  const bytes = blobToBytes(p.bytes);
-  const left = Math.max(0, Number(c.req.query("exp")) - Math.floor(Date.now() / 1000));
+    .first<{ id: string; user_id: string; mime: string }>();
+  const bytes = p ? await readPhotoBytes(c.env.DB, p.id, p.user_id) : null;
+  if (!p || !bytes) return fail(c, "not_found", "No such photo.");
+  const left = Math.max(0, Number(sq.success ? sq.data.exp : 0) - Math.floor(Date.now() / 1000));
   return new Response(bytes, { headers: { "content-type": p.mime, "cache-control": `private, max-age=${left}`, "x-content-type-options": "nosniff" } });
 });
 

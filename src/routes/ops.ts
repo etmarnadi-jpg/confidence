@@ -1,6 +1,6 @@
 // POST /api/ops/cron/weekly and /api/ops/cron/hourly (added) — runs the weekly cron's function on demand,
 // so the suite can prove it without waiting for Monday. Admin token only.
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { fail } from "../lib/errors";
@@ -12,12 +12,14 @@ import { runHourly } from "../hourly";
 
 export const ops = new Hono<AppEnv>();
 
-ops.use("/api/ops/*", async (c, next) => {
+/** ADMIN_TOKEN only (no admin session): these run the crons on demand. */
+const requireAdminToken: MiddlewareHandler<AppEnv> = async (c, next) => {
   const auth = c.req.header("authorization") ?? "";
   const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
   if (!c.env.ADMIN_TOKEN || !token || !safeEqual(token, c.env.ADMIN_TOKEN)) return fail(c, "forbidden", "Admin only.");
   await next();
-});
+};
+ops.use("/api/ops/*", requireAdminToken);
 
 ops.post("/api/ops/cron/weekly", async (c) => {
   const input = await body(

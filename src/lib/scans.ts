@@ -6,6 +6,7 @@ import { advanceQuests, checkBadges } from "./progress";
 import { mondayOf } from "./dates";
 import { XP } from "./xp";
 import type { ScanImage } from "./scan-images";
+import { blobSql } from "./photos";
 
 export type ScanKind = "physique" | "food" | "posture" | "outfit";
 export const SCAN_KINDS: ScanKind[] = ["physique", "food", "posture", "outfit"];
@@ -31,12 +32,13 @@ export async function storeScan(env: Env, userId: string, today: string, s: Stor
   // The only place a scan photo is ever written, and only when asked.
   if (s.save) {
     s.images.forEach((img, i) => {
+      const blob = blobSql(img.bytes);
       stmts.push(
-        env.DB.prepare("INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, 'scan', ?, ?, ?, ?)").bind(
+        env.DB.prepare(`INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, 'scan', ?, ${blob.sql}, ?, ?)`).bind(
           photoIds[i],
           userId,
           img.mime,
-          img.bytes,
+          ...blob.args,
           now,
           now,
         ),

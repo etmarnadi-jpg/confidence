@@ -15,7 +15,8 @@ import {
   type Recurrence,
 } from "./plan-shape";
 import { LIBRARY, PROGRAM_BY_SLUG } from "./seed";
-import { PLAN_MAX_TOKENS, PLAN_SYSTEM, planJsonSchema, planUserMessage, validatePlan, type PlanContext } from "../prompts/plan";
+import { PREFILL } from "../prompts/common";
+import { mergePlanParts, PLAN_MAX_TOKENS, PLAN_PARTS, PLAN_SYSTEM, planJsonSchema, planUserMessage, validatePlan, type PlanContext } from "../prompts/plan";
 import { DEFAULT_TIMEZONE } from "./users";
 import { barForGoal, weeklyBars, scoreFromBars, type Bars } from "./score";
 
@@ -232,15 +233,30 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
         custom_tasks: groupCustoms(customs),
         library: LIBRARY,
       };
-      const res = await callText(env, {
-        purpose: "plan",
-        userId: u.id,
-        system: PLAN_SYSTEM,
-        messages: [{ role: "user", content: planUserMessage(ctx) }],
-        json_schema: { name: "weekly_plan", schema: planJsonSchema(LIBRARY.map((t) => t.key)) },
-        validate: validatePlan,
-        max_tokens: PLAN_MAX_TOKENS,
-      });
+      // Two calls at once (days 1-4, 5-7), each with the whole context: see PLAN_PARTS.
+      const keys = LIBRARY.map((t) => t.key);
+      const parts = await Promise.all(
+        PLAN_PARTS.map(([from, to]) => {
+          const ds = dates.slice(from, to);
+          const part: PlanContext = {
+            ...ctx,
+            dates: ds,
+            program: ctx.program ? { ...ctx.program, days: ctx.program.days.filter((d) => ds.includes(d.date)) } : null,
+            custom_tasks: ctx.custom_tasks.map((t) => ({ ...t, dates: t.dates.filter((d) => ds.includes(d)) })).filter((t) => t.dates.length > 0),
+          };
+          return callText(env, {
+            purpose: "plan",
+            userId: u.id,
+            system: PLAN_SYSTEM,
+            messages: [{ role: "user", content: planUserMessage(part) }],
+            json_schema: { name: "weekly_plan", schema: planJsonSchema(keys, ds.length) },
+            validate: (v) => validatePlan(v, ds.length),
+            max_tokens: PLAN_MAX_TOKENS,
+            prefill_reasoning: PREFILL,
+          });
+        }),
+      );
+      const res = { value: mergePlanParts(parts.map((p) => p.value)), content: parts.map((p) => p.content).join("\n"), ms: Math.max(...parts.map((p) => p.ms)) };
       const n = normalizeModelPlan(res.value, dates, LIBRARY, u.goals, u.minutes_per_day, fixedMinutes);
       rows = n.rows;
       focus_label = n.focus_label;

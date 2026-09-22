@@ -1,23 +1,25 @@
 {
   "name": "confidence-api",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev",
+    "deploy:test": "wrangler deploy --env test",
     "migrate": "wrangler d1 migrations apply confidence --remote",
-    "logs": "wrangler tail",
-    "typecheck": "tsc --noEmit",
+    "migrate:test": "wrangler d1 migrations apply confidence-test --remote --env test",
     "test": "node test/run.mjs",
     "test:unit": "node --test test/unit/*.test.ts",
     "test:api": "node test/api.test.ts --url https://confidence-test.etmarnadi.workers.dev",
     "test:seed": "wrangler d1 execute confidence-test --remote --env test --file test/seed-test.sql",
-    "deploy:test": "wrangler deploy --env test",
-    "migrate:test": "wrangler d1 migrations apply confidence-test --remote --env test",
+    "logs": "wrangler tail",
+    "logs:test": "wrangler tail --env test",
+    "seed": "wrangler d1 execute confidence --remote --file migrations/0004_seed.sql && wrangler d1 execute confidence --remote --file migrations/0006_voice_prompts.sql && wrangler d1 execute confidence --remote --file migrations/0008_exercises.sql",
+    "seed:test": "wrangler d1 execute confidence-test --remote --env test --file migrations/0004_seed.sql && wrangler d1 execute confidence-test --remote --env test --file migrations/0006_voice_prompts.sql && wrangler d1 execute confidence-test --remote --env test --file migrations/0008_exercises.sql",
     "seed:build": "node ops/build-seed.ts",
-    "seed": "wrangler d1 execute confidence --remote --file migrations/0004_seed.sql",
-    "seed:test": "wrangler d1 execute confidence-test --remote --env test --file migrations/0004_seed.sql"
+    "api:docs": "node ops/gen-api.ts",
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "hono": "^4.6.14",

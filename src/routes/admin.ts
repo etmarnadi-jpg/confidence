@@ -9,7 +9,7 @@ import { adminEmails, deleteSetting, inviteOnly, setSetting } from "../lib/setti
 import { allLimits, METRICS } from "../lib/limits";
 import { pingModel } from "../lib/llm";
 import { nowIso, ulid } from "../lib/ids";
-import { body, check } from "../lib/validate";
+import { body, check, q as qp, query } from "../lib/validate";
 import { rankFor } from "../lib/xp";
 import { newInviteCode } from "./friends";
 import { deliver } from "../lib/notify";
@@ -130,8 +130,9 @@ admin.put("/api/admin/limits", async (c) => {
 
 // GET /api/admin/users?q= → id, email, username, created, last_seen, xp
 admin.get("/api/admin/users", async (c) => {
-  const q = (c.req.query("q") ?? "").trim().toLowerCase().slice(0, 100);
-  const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50) || 50));
+  const input = query(c, z.object({ q: z.string().max(100).optional(), limit: qp.limit(50, 200) }));
+  const q = (input.q ?? "").trim().toLowerCase();
+  const limit = input.limit;
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   const r = await c.env.DB.prepare(
     `SELECT u.id, u.email, u.username, u.created_at, u.last_seen_at, u.is_admin,

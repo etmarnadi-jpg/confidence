@@ -3,8 +3,8 @@
 // last week's confidence recomputed (§6.1), this week's quests handed out.
 //
 // FREE PLAN LIMITS: one invocation may make 50 D1 queries and 50 subrequests
-// and gets 10 ms CPU. A plan costs ~12 D1 queries + 1–2 model calls, so one run
-// handles at most WEEKLY_BATCH users. Users past that get an instant plan from
+// and gets 10 ms CPU. A plan costs ~15 D1 queries + 2–4 model calls (Phase 6: the
+// week is written in two parts at once), so one run handles at most WEEKLY_BATCH users. Users past that get an instant plan from
 // their program the first time they open the app; the hourly cron (Phase 5)
 // calls this same function to work through the rest.
 import type { Env } from "./env";
@@ -12,7 +12,7 @@ import { localDate, mondayOf } from "./lib/dates";
 import { generatePlan, recomputeConfidence, userCtx } from "./lib/plans";
 import { ensureQuests } from "./lib/progress";
 
-export const WEEKLY_BATCH = 3;
+export const WEEKLY_BATCH = 2;
 
 export interface WeeklyResult {
   week_start: string;

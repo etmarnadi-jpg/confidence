@@ -6,7 +6,7 @@ import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { addDays, mondayOf } from "../lib/dates";
-import { body } from "../lib/validate";
+import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx, type UserCtx } from "../lib/plans";
 import { advanceQuests, awardXp, checkBadges, ensureQuests, xpTotal } from "../lib/progress";
 import { rankFor, XP } from "../lib/xp";
@@ -277,9 +277,7 @@ focus.post("/api/focus/sessions/:id/breaks", async (c) => {
 
 // GET /api/focus/sessions?limit= → newest first (added)
 focus.get("/api/focus/sessions", async (c) => {
-  const raw = c.req.query("limit");
-  const limit = raw === undefined ? 20 : Number(raw);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return fail(c, "validation_failed", "limit must be 1–100.");
+  const { limit } = query(c, z.object({ limit: q.limit(20, 100) }));
   const r = await c.env.DB.prepare(`SELECT ${COLS} FROM focus_sessions WHERE user_id = ? ORDER BY id DESC LIMIT ?`).bind(c.get("userId"), limit).all<SessionRow>();
   const now = Date.now();
   return c.json({ items: r.results.map((s) => sessionOut(s, now)) });
@@ -382,9 +380,7 @@ focus.post("/api/breathing/sessions", async (c) => {
 
 // GET /api/breathing/sessions?limit= (added)
 focus.get("/api/breathing/sessions", async (c) => {
-  const raw = c.req.query("limit");
-  const limit = raw === undefined ? 20 : Number(raw);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return fail(c, "validation_failed", "limit must be 1–100.");
+  const { limit } = query(c, z.object({ limit: q.limit(20, 100) }));
   const r = await c.env.DB.prepare(
     "SELECT id, pattern, minutes, date, started_at, ended_at, plan_task_id, xp_awarded FROM breathing_sessions WHERE user_id = ? ORDER BY id DESC LIMIT ?",
   )

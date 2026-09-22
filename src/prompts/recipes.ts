@@ -1,7 +1,7 @@
 // §5.5 Recipes (text model): 3 recipes with macros, within the goal. A photo
 // of ingredients is first turned into a list by the vision model.
 import { z } from "zod";
-import { clip, js, round1, text } from "./common.ts";
+import { clip, js, PREFILL, round1, text } from "./common.ts";
 
 // Kept small on purpose: the 20b server is shared and ran at ~19 tokens/s under load
 // (measured 22 Sep 2026: the old prompt wrote 1,621 tokens in 86 s, over the 60 s
@@ -12,7 +12,7 @@ import { clip, js, round1, text } from "./common.ts";
 // the thinking pre-filled, so each takes 7-18 s and the slowest sets the time.
 export const RECIPES_MAX_TOKENS = 900;
 /** Pre-filled thinking for each recipe call (see TextCall.prefill_reasoning). */
-export const RECIPES_PREFILL = "Simple. Write it now.";
+export const RECIPES_PREFILL = PREFILL;
 /** Per attempt: the calls take 7-18 s, so two attempts still end inside a minute. */
 export const RECIPES_TIMEOUT_MS = 30_000;
 export const INGREDIENTS_MAX_TOKENS = 200;

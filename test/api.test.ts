@@ -9,8 +9,8 @@
 // Plain Node 22 (type stripping). No dependencies.
 
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { createHash, createHmac } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ import { checkVapid, decryptPush, newBrowserKeys, type FakeBrowser } from "./pus
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 5;
+const PHASE = 6;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -162,7 +162,64 @@ async function callOnce(method: string, path: string, o: Opts = {}): Promise<Res
   } catch {
     json = null;
   }
+  record(method, path, o, res.status, res.headers.get("content-type") ?? "", json, text);
   return { status: res.status, headers: res.headers, json, text, bytes, cookies: res.headers.getSetCookie() };
+}
+
+// ------------------------------------------------------------------ API.md examples
+// The first two successful calls of each method + path are kept (redacted: no
+// tokens, signatures, keys, real-looking emails or photo bytes) in
+// log/api-examples.json; ops/gen-api.ts turns them into API.md's examples.
+
+const examples: Record<string, { method: string; path: string; status: number; request?: unknown; response?: unknown; content_type: string }[]> = {};
+const ID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+function redact(v: unknown, key = ""): unknown {
+  if (typeof v === "string") {
+    if (/token|secret|sig$|^auth$|authorization|p256dh|vapid|public_key|^key$/i.test(key) && v.length >= 16) return `<${key}>`;
+    let t = v.replace(/[\w.+-]+@test\.invalid/g, "you@example.com").replace(/([?&](token|sig)=)[^&\s"]+/g, "$1<$2>").replace(BASE, "https://<worker>");
+    if (t.length > 200 && /^[A-Za-z0-9+/=_:;,.-]+$/.test(t.slice(0, 200))) t = `<base64, ${t.length} chars>`;
+    else if (t.length > 400) t = t.slice(0, 400) + "…";
+    return t;
+  }
+  if (Array.isArray(v)) {
+    const head = v.slice(0, 3).map((x) => redact(x, key));
+    return v.length > 3 ? [...head, `… ${v.length - 3} more`] : head;
+  }
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) out[k] = redact(x, k);
+    return out;
+  }
+  return v;
+}
+
+function record(method: string, path: string, o: Opts, status: number, contentType: string, json: unknown, text: string) {
+  if (status < 200 || status >= 300) return;
+  const bare = path.split("?")[0]!;
+  const key = `${method} ${bare.split("/").map((s) => (ID_RE.test(s) ? ":id" : s)).join("/")}`;
+  const list = (examples[key] ??= []);
+  if (list.length >= 2) return;
+  let request: unknown;
+  if (o.body !== undefined) {
+    try {
+      request = redact(typeof o.body === "string" ? JSON.parse(o.body) : o.body);
+    } catch {
+      request = "<not JSON>";
+    }
+  } else if (o.raw !== undefined) request = "<multipart or raw body>";
+  const ct = contentType.split(";")[0] ?? "";
+  const response = json !== null ? redact(json) : ct.startsWith("text/") ? redact(text.slice(0, 600), "text") : ct ? `<${ct}, ${text.length} bytes>` : undefined;
+  list.push({ method, path: redact(path) as string, status, request, response, content_type: contentType.split(";")[0] ?? "" });
+}
+
+function writeExamples() {
+  const dir = join(APP_DIR, "log");
+  try {
+    writeFileSync(join(dir, "api-examples.json"), JSON.stringify({ written_at: new Date().toISOString(), base: "https://<worker>", examples }, null, 1));
+  } catch (err) {
+    console.log(`  ..    could not write log/api-examples.json: ${String(err).slice(0, 120)}`);
+  }
 }
 
 const isErr = (r: Res, status: number, code: string) =>
@@ -244,6 +301,12 @@ async function suite() {
     check("rate-limit headers on every response", h.headers.get("x-ratelimit-limit") === "120" && h.headers.get("x-ratelimit-remaining") !== null, Object.fromEntries(h.headers));
     const s = await call("GET", "/status");
     check("GET /status → 200 plain text", s.status === 200 && (s.headers.get("content-type") ?? "").startsWith("text/plain") && !s.text.includes("<"), s.text);
+    // §4.1 legal pages (added in Phase 6: the hardening audit found them missing).
+    for (const [path, title, must] of [["/api/legal/terms", "Terms of use", "18"], ["/api/legal/privacy", "Privacy", "save: true"]] as const) {
+      const lg = await call("GET", path);
+      check(`GET ${path} → { title, updated, markdown }, no auth`, lg.status === 200 && lg.json?.title === title && /^\d{4}-\d{2}-\d{2}$/.test(lg.json?.updated ?? "") && typeof lg.json?.markdown === "string" && lg.json.markdown.includes(must) && Object.keys(lg.json).length === 3, lg.json);
+      check(`${path}: no prices, no HTML`, !/[$€£]\s?\d|\bprice\b|<[a-z]/i.test(lg.text), lg.text.slice(0, 80));
+    }
     const nf = await call("GET", "/api/nope");
     check("unknown route → 404 not_found (error shape)", isErr(nf, 404, "not_found"), nf.json);
     const bad = await call("POST", "/api/auth/magic-link", { body: "{not json" });
@@ -830,6 +893,8 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("DELETE it again → 404", isErr(r, 404, "not_found"), r.json);
     r = await call("POST", "/api/tasks", { ...A, body: { ...base, title: "Weekday walk", slot: "afternoon", recurrence: "weekdays" } });
     const wk = r.json?.tasks ?? [];
+    let bs = await call("DELETE", `/api/tasks/${wk[0]?.id}?scope=everything`, A);
+    check("DELETE /api/tasks/:id?scope=everything → 400 (Phase 6: was read as scope=one)", isErr(bs, 400, "validation_failed"), bs.json);
     r = await call("DELETE", `/api/tasks/${wk[0]?.id}?scope=series`, A);
     check("DELETE ?scope=series removes every copy from that day on", r.status === 200 && r.json?.deleted === wk.length, { deleted: r.json?.deleted, had: wk.length });
 
@@ -888,6 +953,11 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("GET", "/api/xp/events?limit=2", A);
     const page1 = r.json?.items ?? [];
     check("GET /api/xp/events?limit=2 → 2 items and a next_cursor", r.status === 200 && page1.length === 2 && typeof r.json?.next_cursor === "string", r.json);
+    // Phase 6 hardening: the query string is zod-validated too.
+    let bad = await call("GET", "/api/xp/events?limit=500", A);
+    check("GET /api/xp/events?limit=500 → 400 validation_failed (was silently clamped)", isErr(bad, 400, "validation_failed") && bad.json?.error?.fields?.includes("limit"), bad.json);
+    bad = await call("GET", "/api/xp/events?cursor=not-an-id", A);
+    check("GET /api/xp/events?cursor=not-an-id → 400 validation_failed", isErr(bad, 400, "validation_failed"), bad.json);
     const r2 = await call("GET", `/api/xp/events?limit=200&cursor=${r.json?.next_cursor}`, A);
     const allEvents = [...page1, ...(r2.json?.items ?? [])];
     check("events add up to the XP total, no duplicates", allEvents.reduce((s: number, e: any) => s + e.amount, 0) === xpAfter && new Set(allEvents.map((e: any) => e.id)).size === allEvents.length, { sum: allEvents.reduce((s: number, e: any) => s + e.amount, 0), xpAfter });
@@ -2634,6 +2704,53 @@ async function cleanup() {
   }
 }
 
+// ------------------------------------------------------------------ green runs in a row (Phase 6)
+// A recorded run counts toward the streak only if every check passed AND the
+// code is byte-for-byte the code of the previous green run (a hash of src/,
+// test/, migrations/ and the config files; PROGRESS.md, API.md, README.md and
+// log/ are left out because runs and docs write them) AND the check count is
+// the same. Anything else starts the count again. Kept in log/green-streak.json.
+
+const STREAK_NEEDED = 3;
+const STREAK_FILE = join(APP_DIR, "log", "green-streak.json");
+
+function codeFingerprint(): string {
+  const h = createHash("sha256");
+  const files: string[] = [];
+  const walk = (rel: string) => {
+    const abs = join(APP_DIR, rel);
+    if (!existsSync(abs)) return;
+    if (statSync(abs).isDirectory()) for (const f of readdirSync(abs).sort()) walk(join(rel, f));
+    else files.push(rel);
+  };
+  for (const r of ["src", "test", "migrations", "ops", "wrangler.toml", "package.json", "package-lock.json", "limits.json", "admin.json", "tsconfig.json"]) walk(r);
+  for (const f of files) h.update(f).update("\0").update(readFileSync(join(APP_DIR, f))).update("\0");
+  return h.digest("hex");
+}
+
+function countStreak(green: boolean, checks: number, at: string): { count: number; fingerprint: string; note?: string } {
+  const fingerprint = codeFingerprint();
+  let prev: { fingerprint?: string; count?: number; checks?: number } = {};
+  try {
+    prev = JSON.parse(readFileSync(STREAK_FILE, "utf8"));
+  } catch {
+    prev = {};
+  }
+  let count = 0;
+  let note: string | undefined;
+  if (green) {
+    const same = prev.fingerprint === fingerprint && prev.checks === checks && (prev.count ?? 0) > 0;
+    count = same ? (prev.count ?? 0) + 1 : 1;
+    if (!same && (prev.count ?? 0) > 0) note = prev.fingerprint !== fingerprint ? "code changed since the last green run, count starts again" : "check count changed, count starts again";
+  } else note = "this run was not green";
+  try {
+    writeFileSync(STREAK_FILE, JSON.stringify({ fingerprint, count, checks, at }, null, 1));
+  } catch {
+    note = "could not write log/green-streak.json";
+  }
+  return { count, fingerprint, note };
+}
+
 // ------------------------------------------------------------------ main
 
 async function main() {
@@ -2649,18 +2766,22 @@ async function main() {
   const line = `Phase ${PHASE}: ${passed} checks passed, ${failed} failed, ${skipped} skipped`;
   console.log(`\n${line}   (${Math.round((Date.now() - started) / 1000)} s)`);
   if (failures.length) console.log(`failed: ${failures.join(" | ")}`);
+  writeExamples();
 
   if (WRITE) {
     const stamp = new Date().toISOString();
-    appendFileSync(join(APP_DIR, "PROGRESS.md"), `\n- ${stamp} test run against ${new URL(BASE).host}: ${line}\n`);
+    const streak = countStreak(failed === 0 && skipped === 0 && passed > 0, passed, stamp);
+    const statusLine = streak.count >= STREAK_NEEDED ? `Phase ${PHASE}: all checks passed (${passed} checks, ${streak.count} runs in a row)` : streak.count > 0 ? `${line} (green run ${streak.count} of ${STREAK_NEEDED} in a row)` : line;
+    console.log(`green runs in a row with this code: ${streak.count}${streak.note ? ` (${streak.note})` : ""}`);
+    appendFileSync(join(APP_DIR, "PROGRESS.md"), `\n- ${stamp} test run against ${new URL(BASE).host}: ${line} — green run ${streak.count} in a row (code ${streak.fingerprint.slice(0, 12)})\n`);
     console.log("wrote the line to PROGRESS.md");
-    const sql = `INSERT INTO settings (key, value, updated_at) VALUES ('status_line', '${line}', '${stamp}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+    const sql = `INSERT INTO settings (key, value, updated_at) VALUES ('status_line', '${statusLine}', '${stamp}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
     try {
       d1Query(LIVE_DB, sql, false);
       d1Query(TEST_DB, sql, true);
       const s = await fetch(LIVE_URL + "/status").then((r) => r.text());
       console.log(`live /status now says: ${s.trim()}`);
-      if (s.trim() !== line) {
+      if (s.trim() !== statusLine) {
         console.log("live /status does NOT show this run's line");
         process.exitCode = 1;
       }

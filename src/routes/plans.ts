@@ -5,7 +5,7 @@ import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { addDays, isDate, isoWeekday, mondayOf, weekDates } from "../lib/dates";
-import { body } from "../lib/validate";
+import { body, q, query } from "../lib/validate";
 import {
   donePct,
   ensurePlan,
@@ -81,11 +81,11 @@ plans.get("/api/plan/today", async (c) => {
 plans.get("/api/plan/week", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const thisWeek = mondayOf(todayFor(u));
-  const q = c.req.query("week_start");
-  if (q !== undefined && (!isDate(q) || isoWeekday(q) !== 1)) {
-    return fail(c, "validation_failed", "week_start must be a Monday, like 2026-09-21.");
-  }
-  const weekStart = q ?? thisWeek;
+  const { week_start } = query(
+    c,
+    z.object({ week_start: z.string().refine((s) => isDate(s) && isoWeekday(s) === 1, "week_start must be a Monday, like 2026-09-21.").optional() }),
+  );
+  const weekStart = week_start ?? thisWeek;
   const { plan, days } = await weekView(c, u, weekStart, weekStart === thisWeek);
   return c.json({ week_start: weekStart, plan: plan ? planOut(plan) : null, days });
 });
@@ -213,7 +213,7 @@ plans.patch("/api/tasks/:id", async (c) => {
 plans.delete("/api/tasks/:id", async (c) => {
   const userId = c.get("userId");
   const t = await loadTask(c, userId, c.req.param("id"));
-  const scope = c.req.query("scope") === "series" ? "series" : "one";
+  const { scope } = query(c, z.object({ scope: z.enum(["one", "series"]).default("one") }));
   if (scope === "series" && t.series_id) {
     const r = await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM plan_tasks WHERE user_id = ? AND series_id = ? AND date >= ?").bind(userId, t.series_id, t.date),
@@ -292,9 +292,10 @@ plans.post("/api/tasks/:id/skip", async (c) => {
 plans.get("/api/journal", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const today = todayFor(u);
-  const from = c.req.query("from") ?? addDays(today, -30);
-  const to = c.req.query("to") ?? today;
-  if (!isDate(from) || !isDate(to) || from > to) return fail(c, "validation_failed", "from and to must be dates, from ≤ to.");
+  const qs = query(c, z.object({ from: q.date("from and to must be dates, from ≤ to."), to: q.date("from and to must be dates, from ≤ to.") }));
+  const from = qs.from ?? addDays(today, -30);
+  const to = qs.to ?? today;
+  if (from > to) return fail(c, "validation_failed", "from and to must be dates, from ≤ to.");
   const r = await c.env.DB.prepare(
     `SELECT j.id, j.date, j.body, j.plan_task_id, pt.title, j.created_at, j.updated_at
        FROM journal_entries j LEFT JOIN plan_tasks pt ON pt.id = j.plan_task_id

@@ -257,14 +257,15 @@ const weekQuery = z
   .string()
   .refine((s) => isDate(s) && isoWeekday(s) === 1, "A Monday, like 2026-09-21.")
   .optional();
+const leaderboardQuery = z.object({ week_start: z.preprocess((s) => s || undefined, weekQuery) });
 
 // GET /api/leaderboard/friends?week_start= → me + friends by that week's XP
 friends.get("/api/leaderboard/friends", async (c) => {
   const env = c.env;
-  const q = weekQuery.safeParse(c.req.query("week_start") || undefined);
+  const q = leaderboardQuery.safeParse(c.req.query());
   if (!q.success) return fail(c, "validation_failed", q.error.issues[0]?.message ?? "Bad week_start.", { fields: ["week_start"] });
   const u = await userCtx(env, c.get("userId"));
-  const weekStart = q.data ?? mondayOf(todayFor(u));
+  const weekStart = q.data.week_start ?? mondayOf(todayFor(u));
   const r = await env.DB.prepare(
     `SELECT us.id, us.username FROM users us WHERE us.id = ?1
      UNION ALL

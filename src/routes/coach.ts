@@ -8,14 +8,15 @@ import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
-import { body } from "../lib/validate";
+import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx, type UserCtx } from "../lib/plans";
 import { allLimits, METRICS, refundQuota, takeQuota, type Metric } from "../lib/limits";
 import { callText, callVision, streamText, type ChatMessage } from "../lib/llm";
 import { moderate } from "../lib/moderation";
 import { readImage, type ScanImage } from "../lib/scan-images";
 import { SCAN_COLS, SCAN_KINDS, scanOut, storeScan, type ScanKind, type ScanRow } from "../lib/scans";
-import { blobToBytes } from "../lib/db";
+import { readPhotoBytes } from "../lib/photos";
+import { PREFILL } from "../prompts/common";
 import { coachContext } from "../lib/coach-context";
 import { VOICE_PROMPTS } from "../lib/seed";
 import { countFillers, paceWpm } from "../lib/voice-metrics";
@@ -146,6 +147,8 @@ coach.post("/api/coach/scan/food", async (c) => {
       json_schema: { name: "food_scan", schema: foodJsonSchema },
       validate: zv(foodModelSchema),
       max_tokens: FOOD_MAX_TOKENS + 800,
+      // Measured Phase 6: 19-21 s → 7 s (335-428 → 117-122 tokens), 6/6 valid.
+      prefill_reasoning: PREFILL,
     });
   });
   const result = foodFinalize(res.value);
@@ -196,23 +199,11 @@ coach.post("/api/coach/scan/outfit", async (c) => {
   return finishScan(c, u, "outfit", input.occasion, result, outfitSummary(result), res.model, res.ms, input.save === true, imgs);
 });
 
-const limitQ = (c: C, def = 20, max = 50) => {
-  const n = Number(c.req.query("limit") ?? def);
-  if (!Number.isInteger(n) || n < 1 || n > max) throw new ApiError("validation_failed", `limit must be 1–${max}.`);
-  return n;
-};
-const cursorQ = (c: C) => {
-  const cur = c.req.query("cursor");
-  if (cur !== undefined && !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(cur)) throw new ApiError("validation_failed", "Bad cursor.");
-  return cur ?? null;
-};
+const scanKind = z.string().refine((k) => SCAN_KINDS.includes(k as ScanKind), "kind must be physique, food, posture or outfit.");
 
 // GET /api/coach/scans?kind=&limit=&cursor= → saved ones + the last 30 days
 coach.get("/api/coach/scans", async (c) => {
-  const kind = c.req.query("kind");
-  if (kind !== undefined && !SCAN_KINDS.includes(kind as ScanKind)) return fail(c, "validation_failed", "kind must be physique, food, posture or outfit.");
-  const limit = limitQ(c);
-  const cursor = cursorQ(c);
+  const { kind, limit, cursor = null } = query(c, z.object({ kind: scanKind.optional(), limit: q.limit(20, 50), cursor: q.cursor() }));
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const r = await c.env.DB.prepare(
     `SELECT ${SCAN_COLS} FROM scans
@@ -241,9 +232,10 @@ coach.get("/api/coach/scans/:id/photos/:photoId", async (c) => {
   const scan = scanOut(await ownScan(c));
   const pid = c.req.param("photoId");
   if (!scan.photos.some((p) => p.id === pid)) return fail(c, "not_found", "No such photo.");
-  const ph = await c.env.DB.prepare("SELECT mime, bytes FROM photos WHERE id = ? AND user_id = ?").bind(pid, c.get("userId")).first<{ mime: string; bytes: unknown }>();
-  if (!ph) return fail(c, "not_found", "No such photo.");
-  return new Response(blobToBytes(ph.bytes), { headers: { "content-type": ph.mime, "cache-control": "private, max-age=3600" } });
+  const ph = await c.env.DB.prepare("SELECT mime FROM photos WHERE id = ? AND user_id = ?").bind(pid, c.get("userId")).first<{ mime: string }>();
+  const bytes = ph ? await readPhotoBytes(c.env.DB, pid, c.get("userId")) : null;
+  if (!ph || !bytes) return fail(c, "not_found", "No such photo.");
+  return new Response(bytes, { headers: { "content-type": ph.mime, "cache-control": "private, max-age=3600" } });
 });
 
 // DELETE /api/coach/scans/:id → the scan and its photos are gone
@@ -299,6 +291,8 @@ coach.post("/api/coach/voice", async (c) => {
       json_schema: { name: "voice_feedback", schema: voiceJsonSchema },
       validate: zv(voiceModelSchema),
       max_tokens: VOICE_MAX_TOKENS,
+      // Measured Phase 6: 5-12 s → 3.5-6.7 s, 6/6 valid.
+      prefill_reasoning: PREFILL,
     }),
   );
   const result = voiceFinalize(res.value, v);
@@ -314,8 +308,7 @@ coach.post("/api/coach/voice", async (c) => {
 });
 
 coach.get("/api/coach/voice", async (c) => {
-  const limit = limitQ(c);
-  const cursor = cursorQ(c);
+  const { limit, cursor = null } = query(c, z.object({ limit: q.limit(20, 50), cursor: q.cursor() }));
   const r = await c.env.DB.prepare(
     `SELECT id, prompt_key, prompt_text, transcript, duration_s, result, model, created_at FROM voice_sessions
       WHERE user_id = ?1 AND (?2 IS NULL OR id < ?2) ORDER BY id DESC LIMIT ?3`,
@@ -353,7 +346,7 @@ coach.post("/api/coach/threads", async (c) => {
 });
 
 coach.get("/api/coach/threads", async (c) => {
-  const limit = limitQ(c);
+  const { limit } = query(c, z.object({ limit: q.limit(20, 50) }));
   const r = await c.env.DB.prepare(
     "SELECT id, title, last_message_at, created_at FROM coach_threads WHERE user_id = ? ORDER BY COALESCE(last_message_at, created_at) DESC LIMIT ?",
   )
@@ -373,8 +366,7 @@ async function ownThread(c: C): Promise<ThreadRow> {
 // GET /api/coach/threads/:id/messages?limit=&cursor= → oldest first; cursor pages forward
 coach.get("/api/coach/threads/:id/messages", async (c) => {
   const t = await ownThread(c);
-  const limit = limitQ(c, 50, 200);
-  const cursor = cursorQ(c);
+  const { limit, cursor = null } = query(c, z.object({ limit: q.limit(50, 200), cursor: q.cursor() }));
   const r = await c.env.DB.prepare(
     "SELECT id, role, content, tokens, created_at FROM coach_messages WHERE thread_id = ?1 AND (?2 IS NULL OR id > ?2) ORDER BY id ASC LIMIT ?3",
   )
@@ -416,7 +408,7 @@ coach.post("/api/coach/threads/:id/messages", async (c) => {
   try {
     return await streamText(
       env,
-      { purpose: "chat", userId: u.id, system: coachSystem(ctx), messages, max_tokens: CHAT_MAX_TOKENS },
+      { purpose: "chat", userId: u.id, system: coachSystem(ctx), messages, max_tokens: CHAT_MAX_TOKENS, prefill_reasoning: PREFILL },
       {
         waitUntil: (p) => c.executionCtx.waitUntil(p),
         onEnd: async (end) => {
@@ -518,10 +510,10 @@ coach.post("/api/coach/recipes/:id/save", async (c) => {
 });
 
 coach.get("/api/coach/recipes", async (c) => {
-  const savedQ = c.req.query("saved");
-  if (savedQ !== undefined && savedQ !== "1" && savedQ !== "0") return fail(c, "validation_failed", "saved must be 1 or 0.");
-  const limit = limitQ(c);
-  const cursor = cursorQ(c);
+  const { saved: savedQ, limit, cursor = null } = query(
+    c,
+    z.object({ saved: z.enum(["1", "0"], { errorMap: () => ({ message: "saved must be 1 or 0." }) }).optional(), limit: q.limit(20, 50), cursor: q.cursor() }),
+  );
   const r = await c.env.DB.prepare(
     `SELECT id, ingredients, goal, result, saved, created_at FROM recipes
       WHERE user_id = ?1 AND (?2 IS NULL OR saved = ?2) AND (?3 IS NULL OR id < ?3) ORDER BY id DESC LIMIT ?4`,

@@ -14,8 +14,10 @@ export interface UserTable {
   by: "user_id" | "email";
   /** Columns never exported (secrets). */
   omit?: string[];
-  /** Columns holding BLOBs, exported as base64. */
-  blobs?: string[];
+  /** Column list for the export's SELECT (default `*`). */
+  select?: string;
+  /** The `photos` table: `bytes` is read separately as hex chunks and exported as base64. */
+  photoBytes?: boolean;
   /** Rows per page when streaming the export. */
   page?: number;
   /** More columns that also hold the user's id (a row about two people). */
@@ -70,7 +72,7 @@ export const USER_TABLES: UserTable[] = [
   { table: "usage_counters", column: "user_id", by: "user_id" },
   { table: "model_calls", column: "user_id", by: "user_id" },
   // Phase 1
-  { table: "photos", column: "user_id", by: "user_id", blobs: ["bytes"], page: 4 },
+  { table: "photos", column: "user_id", by: "user_id", select: "id, user_id, kind, mime, NULL AS bytes, created_at, updated_at", photoBytes: true, page: 2 },
   { table: "invite_codes", column: "owner_user_id", by: "user_id" },
   { table: "profiles", column: "user_id", by: "user_id" },
   { table: "sessions", column: "user_id", by: "user_id", omit: ["token_hash"] },

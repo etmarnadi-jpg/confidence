@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { z } from "zod";
+import { q, query } from "../lib/validate";
 import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { fail } from "../lib/errors";
@@ -26,8 +28,7 @@ xp.get("/api/xp", async (c) => {
 
 // GET /api/xp/events?limit=50&cursor=<id> → { items, next_cursor }, newest first
 xp.get("/api/xp/events", async (c) => {
-  const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50) || 50));
-  const cursor = c.req.query("cursor");
+  const { limit, cursor } = query(c, z.object({ limit: q.limit(50, 200), cursor: q.cursor() }));
   const r = await c.env.DB.prepare(
     `SELECT id, amount, kind, ref_id, created_at FROM xp_events WHERE user_id = ? ${cursor ? "AND id < ?" : ""}
       ORDER BY id DESC LIMIT ?`,
