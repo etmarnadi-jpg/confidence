@@ -548,3 +548,10 @@ now removes 2 photos: avatar + progress photo).
 - CPU per request for the new routes was not measured with `wrangler tail` this phase.
 
 - 2026-09-22T05:09:11.065Z test run against confidence-test.etmarnadi.workers.dev: Phase 4: 474 checks passed, 0 failed, 0 skipped
+
+- 2026-09-22T05:19:11.523Z test run against confidence-test.etmarnadi.workers.dev: Phase 4: 474 checks passed, 0 failed, 0 skipped
+- Manager check 22 September 2026: suite re-run by the manager (Phase 4:
+  474/0/0), live health both models online, no Mac user name in the repo.
+  Ruling on the progress-photo deviation: uploading a progress photo IS the
+  user's explicit save, so no extra save flag is needed; the save: true rule
+  stays for scans. Phase 4 GREEN. Starting Phase 5.
