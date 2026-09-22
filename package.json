@@ -1,6 +1,6 @@
 {
   "name": "confidence-api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,12 @@
     "migrate": "wrangler d1 migrations apply confidence --remote",
     "logs": "wrangler tail",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/"
+    "test": "node test/run.mjs",
+    "test:unit": "node --test test/unit/*.test.ts",
+    "test:api": "node test/api.test.ts --url https://confidence-test.etmarnadi.workers.dev",
+    "test:seed": "wrangler d1 execute confidence-test --remote --env test --file test/seed-test.sql",
+    "deploy:test": "wrangler deploy --env test",
+    "migrate:test": "wrangler d1 migrations apply confidence-test --remote --env test"
   },
   "dependencies": {
     "hono": "^4.6.14",

@@ -22,8 +22,26 @@ database_name = "confidence"
 database_id = "ed3bfadb-4c02-47ef-ba3e-74dc221510a4"
 migrations_dir = "migrations"
 
-# R2 is not switched on for this Cloudflare account yet. When Ethan turns it
-# on in the dashboard, uncomment this block and redeploy.
-# [[r2_buckets]]
-# binding = "PHOTOS"
-# bucket_name = "confidence-photos"
+# No R2, ever (Ethan, 22 Sep 2026): it needs a card. Photos live in D1.
+
+# ---------------------------------------------------------------------------
+# Test Worker: `confidence-test`, its own D1 `confidence-test`. It is the only
+# Worker that has TEST_MAGIC_BYPASS, and it has NO RESEND_API_KEY, so it can
+# never send real mail. Deploy: wrangler deploy --env test
+[env.test]
+name = "confidence-test"
+workers_dev = true
+
+[env.test.observability]
+enabled = true
+
+[env.test.vars]
+LLM_BASE_URL = ""
+APP_ORIGIN = "https://confidence-test.etmarnadi.workers.dev"
+FROM_EMAIL = "Confidence <onboarding@resend.dev>"
+
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "confidence-test"
+database_id = "fc52a0c0-d30f-49e7-8b37-88daad7ae8df"
+migrations_dir = "migrations"

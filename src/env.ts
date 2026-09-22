@@ -1,6 +1,6 @@
 export interface Env {
   DB: D1Database;
-  // PHOTOS: R2Bucket;   // switched on once R2 is enabled on the account
+  // No R2, ever (Ethan, 22 Sep 2026): photos live in the D1 `photos` table.
 
   // vars
   LLM_BASE_URL: string;
@@ -10,9 +10,31 @@ export interface Env {
   // secrets
   LLM_API_KEY: string;
   SESSION_SECRET: string;
-  ADMIN_TOKEN: string;
-  RESEND_API_KEY: string;
+  ADMIN_TOKEN?: string;
+  /** Absent on the test Worker on purpose: it can never send real mail. */
+  RESEND_API_KEY?: string;
+  /** Test Worker only. Never set on the live Worker. */
   TEST_MAGIC_BYPASS?: string;
 }
 
-export const VERSION = "0.1.0";
+export interface SessionUser {
+  id: string;
+  email: string;
+  username: string | null;
+  age_confirmed_at: string | null;
+  is_admin: number;
+  timezone: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+}
+
+export type AppEnv = {
+  Bindings: Env;
+  Variables: {
+    user: SessionUser;
+    sessionId: string;
+    userId: string;
+  };
+};
+
+export const VERSION = "0.2.0";

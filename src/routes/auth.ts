@@ -1,0 +1,187 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AppEnv } from "../env";
+import { requireAuth } from "../lib/auth";
+import { hashPassword, randomToken, safeEqual, verifyPassword } from "../lib/crypto";
+import { sendEmail } from "../lib/email";
+import { ApiError, fail } from "../lib/errors";
+import { nowIso, ulid } from "../lib/ids";
+import { clearSessionCookie, createSession, tokenHash } from "../lib/session";
+import { inviteOnly } from "../lib/settings";
+import { createUser, loadProfile, publicUser, userById } from "../lib/users";
+import { body } from "../lib/validate";
+
+export const auth = new Hono<AppEnv>();
+
+const MAGIC_LINK_MINUTES = 15;
+
+const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254);
+const inviteCode = z
+  .string()
+  .trim()
+  .max(64)
+  .transform((s) => s.toUpperCase())
+  .optional();
+
+/** A code that can still be used: exists, not switched off, not expired, not used up. */
+const VALID_CODE_SQL = `code = ? AND disabled = 0 AND (max_uses IS NULL OR uses < max_uses)
+                        AND (expires_at IS NULL OR expires_at > ?)`;
+
+function wantsJson(accept: string | undefined): boolean {
+  return (accept ?? "").toLowerCase().includes("application/json");
+}
+
+// POST /api/auth/magic-link { email, invite_code? } → { sent: true }
+auth.post("/api/auth/magic-link", async (c) => {
+  const input = await body(c, z.object({ email, invite_code: inviteCode }).strict());
+  const env = c.env;
+  const now = nowIso();
+  const code = input.invite_code || null;
+
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(input.email).first();
+  if (!existing && (await inviteOnly(env))) {
+    const ok = code
+      ? await env.DB.prepare(`SELECT id FROM invite_codes WHERE ${VALID_CODE_SQL}`).bind(code, now).first()
+      : null;
+    if (!ok) return fail(c, "invite_required", "Sign-up needs a valid invite code right now.");
+  }
+
+  const token = randomToken();
+  const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60_000).toISOString();
+  await env.DB.prepare(
+    `INSERT INTO magic_links (id, email, token_hash, expires_at, used_at, invite_code, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
+  )
+    .bind(ulid(), input.email, await tokenHash(env, "ml", token), expires, code, now, now)
+    .run();
+
+  const verifyUrl = `${env.APP_ORIGIN}/api/auth/verify?token=${token}`;
+
+  // Test Worker only: the link comes back in the body instead of by email.
+  const bypass = c.req.header("x-test-bypass");
+  if (env.TEST_MAGIC_BYPASS && bypass && safeEqual(bypass, env.TEST_MAGIC_BYPASS)) {
+    return c.json({ sent: true, verify_url: verifyUrl });
+  }
+
+  const sent = await sendEmail(
+    env,
+    input.email,
+    "Your sign-in link",
+    `Tap this link to sign in to Confidence. It works once and expires in ${MAGIC_LINK_MINUTES} minutes.\n\n${verifyUrl}\n\nIf you did not ask for this, ignore this email.`,
+  );
+  if (!sent.ok && !sent.skipped) return fail(c, "email_failed", "Could not send the email. Try again in a minute.");
+  return c.json({ sent: true });
+});
+
+// GET /api/auth/verify?token= → session (cookie + redirect, or JSON)
+auth.get("/api/auth/verify", async (c) => {
+  const env = c.env;
+  const json = wantsJson(c.req.header("accept"));
+  const bad = (code: "invalid_link" | "invite_required", message: string) =>
+    json ? fail(c, code, message) : c.redirect(`${env.APP_ORIGIN}/?signed_in=0&error=${code}`, 302);
+
+  const parsed = z.string().min(20).max(200).safeParse(c.req.query("token"));
+  if (!parsed.success) return bad("invalid_link", "This sign-in link is not valid.");
+  const now = nowIso();
+
+  // Single use: the UPDATE only matches an unused, unexpired link.
+  const link = await env.DB.prepare(
+    `UPDATE magic_links SET used_at = ?, updated_at = ?
+      WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+      RETURNING email, invite_code`,
+  )
+    .bind(now, now, await tokenHash(env, "ml", parsed.data), now)
+    .first<{ email: string; invite_code: string | null }>();
+  if (!link) return bad("invalid_link", "This sign-in link has expired or was already used. Ask for a new one.");
+
+  let user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(link.email).first<{ id: string }>();
+  if (!user) {
+    let used: string | null = null;
+    if (link.invite_code) {
+      const r = await env.DB.prepare(
+        `UPDATE invite_codes SET uses = uses + 1, updated_at = ? WHERE ${VALID_CODE_SQL} RETURNING code`,
+      )
+        .bind(now, link.invite_code, now)
+        .first<{ code: string }>();
+      used = r?.code ?? null;
+    }
+    if (!used && (await inviteOnly(env))) {
+      return bad("invite_required", "That invite code is no longer valid. Ask for a new one.");
+    }
+    user = { id: await createUser(env, link.email, used) };
+  }
+
+  const token = await createSession(c, user.id);
+  if (!json) return c.redirect(`${env.APP_ORIGIN}/?signed_in=1`, 302);
+  const u = await userById(env, user.id);
+  return c.json({ session_token: token, user: publicUser(u!) });
+});
+
+// POST /api/auth/login { email, password } → session
+const DUMMY_HASH = "pbkdf2-sha256$100000$00000000000000000000000000000000$" + "0".repeat(64);
+
+auth.post("/api/auth/login", async (c) => {
+  const input = await body(c, z.object({ email, password: z.string().min(1).max(200) }).strict());
+  const row = await c.env.DB.prepare(
+    "SELECT id, password_hash FROM users WHERE email = ? AND deleted_at IS NULL",
+  )
+    .bind(input.email)
+    .first<{ id: string; password_hash: string | null }>();
+  // Same work whether or not the account exists.
+  const ok = await verifyPassword(input.password, row?.password_hash ?? DUMMY_HASH);
+  if (!row || !row.password_hash || !ok) return fail(c, "invalid_login", "Email or password is wrong.");
+  const token = await createSession(c, row.id);
+  const u = await userById(c.env, row.id);
+  return c.json({ session_token: token, user: publicUser(u!) });
+});
+
+// Everything below needs a session.
+auth.use("/api/auth/password", requireAuth);
+auth.use("/api/auth/logout", requireAuth);
+auth.use("/api/auth/logout-all", requireAuth);
+auth.use("/api/auth/me", requireAuth);
+auth.use("/api/auth/confirm-age", requireAuth);
+
+// POST /api/auth/password { password }
+auth.post("/api/auth/password", async (c) => {
+  const input = await body(
+    c,
+    z.object({ password: z.string().min(8, "Use at least 8 characters.").max(200) }).strict(),
+  );
+  const hash = await hashPassword(input.password);
+  await c.env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+    .bind(hash, nowIso(), c.get("userId"))
+    .run();
+  return c.json({ ok: true });
+});
+
+auth.post("/api/auth/logout", async (c) => {
+  await c.env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(c.get("sessionId")).run();
+  clearSessionCookie(c);
+  return c.json({ ok: true });
+});
+
+auth.post("/api/auth/logout-all", async (c) => {
+  const r = await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(c.get("userId")).run();
+  clearSessionCookie(c);
+  return c.json({ ok: true, sessions_ended: r.meta.changes ?? 0 });
+});
+
+auth.get("/api/auth/me", async (c) => {
+  const profile = await loadProfile(c.env, c.get("userId"));
+  return c.json({ user: publicUser(c.get("user")), profile });
+});
+
+auth.post("/api/auth/confirm-age", async (c) => {
+  await body(c, z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict());
+  const now = nowIso();
+  const r = await c.env.DB.prepare(
+    `UPDATE users SET age_confirmed_at = COALESCE(age_confirmed_at, ?), updated_at = ? WHERE id = ?
+     RETURNING age_confirmed_at`,
+  )
+    .bind(now, now, c.get("userId"))
+    .first<{ age_confirmed_at: string }>();
+  if (!r) throw new ApiError("not_found", "No such user.");
+  return c.json({ age_confirmed: true, age_confirmed_at: r.age_confirmed_at });
+});
+

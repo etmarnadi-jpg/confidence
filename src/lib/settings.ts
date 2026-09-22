@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import adminConfig from "../../admin.json";
 
 /** Values that change without a deploy. Cached for 30 s per isolate. */
 const cache = new Map<string, { value: string | null; at: number }>();
@@ -30,4 +31,15 @@ export async function setSetting(env: Env, key: string, value: string): Promise<
 export async function llmBaseUrl(env: Env): Promise<string> {
   const stored = await getSetting(env, "llm_base_url");
   return (stored ?? env.LLM_BASE_URL ?? "").replace(/\/+$/, "");
+}
+
+/** D1 `settings.invite_only` ("1"/"0") overrides admin.json. On by default. */
+export async function inviteOnly(env: Env): Promise<boolean> {
+  const stored = await getSetting(env, "invite_only");
+  if (stored === "1" || stored === "0") return stored === "1";
+  return adminConfig.invite_only !== false;
+}
+
+export function adminEmails(): string[] {
+  return (adminConfig.admin_emails as string[]).map((e) => e.toLowerCase());
 }

@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import type { Env } from "../env";
+import type { AppEnv } from "../env";
 import { VERSION } from "../env";
 import { pingModel } from "../lib/llm";
-import { getSetting } from "../lib/settings";
+import { inviteOnly } from "../lib/settings";
 
-export const health = new Hono<{ Bindings: Env }>();
+export const health = new Hono<AppEnv>();
 
 health.get("/api/health", async (c) => {
   const env = c.env;
@@ -16,19 +16,11 @@ health.get("/api/health", async (c) => {
     db = "error";
   }
 
-  // R2 is not switched on for this Cloudflare account yet.
-  const photos = (env as unknown as { PHOTOS?: R2Bucket }).PHOTOS;
-  let r2: string = photos ? "ok" : "not_enabled";
-  if (photos) {
-    try {
-      await photos.head("__health__");
-    } catch {
-      r2 = "error";
-    }
-  }
+  // No R2, ever (Ethan, 22 Sep 2026): photos live in the D1 `photos` table.
+  const r2 = "not_used";
 
   const [text, vision] = await Promise.all([pingModel(env, "text"), pingModel(env, "vision")]);
-  const inviteOnly = (await getSetting(env, "invite_only")) ?? "1";
+  const invite = await inviteOnly(env);
 
   return c.json({
     ok: db === "ok" && text && vision,
@@ -37,12 +29,14 @@ health.get("/api/health", async (c) => {
     r2,
     text_model: text ? "online" : "offline",
     vision_model: vision ? "online" : "offline",
-    invite_only: inviteOnly === "1",
+    invite_only: invite,
   });
 });
 
 /** Plain text. The last line the test suite wrote. No HTML, ever. */
 health.get("/status", async (c) => {
-  const line = (await getSetting(c.env, "status_line")) ?? "no test run yet";
+  // Read fresh (no 30 s cache) so a finished test run shows at once.
+  const row = await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'status_line'").first<{ value: string }>();
+  const line = row?.value ?? "no test run yet";
   return c.text(line + "\n");
 });

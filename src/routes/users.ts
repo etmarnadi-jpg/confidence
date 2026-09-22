@@ -1,0 +1,300 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AppEnv } from "../env";
+import { requireAuth } from "../lib/auth";
+import { hmacHex } from "../lib/crypto";
+import { blobToBytes, bytesToBase64, existingTables, USER_TABLES } from "../lib/db";
+import { sendEmail } from "../lib/email";
+import { ApiError, fail } from "../lib/errors";
+import { nowIso, ulid } from "../lib/ids";
+import { checkImage, decodeBase64Image, MAX_PHOTO_BYTES } from "../lib/photos";
+import { clearSessionCookie } from "../lib/session";
+import { GOALS, isValidTimezone, loadProfile } from "../lib/users";
+import { body } from "../lib/validate";
+
+export const users = new Hono<AppEnv>();
+
+users.use("/api/profile", requireAuth);
+users.use("/api/profile/*", requireAuth);
+users.use("/api/export", requireAuth);
+users.use("/api/account", requireAuth);
+
+// ---------------------------------------------------------------- profile
+
+users.get("/api/profile", async (c) => {
+  return c.json({ profile: await loadProfile(c.env, c.get("userId")) });
+});
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM, 24-hour.");
+
+const profilePatch = z
+  .object({
+    name: z.string().trim().min(1).max(60).nullable(),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_]{3,20}$/, "3–20 letters, numbers or underscores."),
+    goals: z.array(z.enum(GOALS)).max(4),
+    units: z.enum(["metric", "imperial"]),
+    height_cm: z.number().min(50).max(260).nullable(),
+    weight_kg: z.number().min(20).max(400).nullable(),
+    timezone: z.string().min(1).max(64).refine(isValidTimezone, "Unknown timezone."),
+    notify_morning: hhmm,
+    notify_evening: hhmm,
+    muted: z.boolean(),
+    minutes_per_day: z.number().int().min(5).max(240).nullable(),
+  })
+  .partial()
+  .strict();
+
+users.patch("/api/profile", async (c) => {
+  const input = await body(c, profilePatch);
+  const env = c.env;
+  const userId = c.get("userId");
+  const now = nowIso();
+
+  if (input.username !== undefined) {
+    const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? AND id != ?")
+      .bind(input.username, userId)
+      .first();
+    if (taken) return fail(c, "username_taken", "That username is taken.");
+  }
+
+  const userSets: string[] = [];
+  const userArgs: unknown[] = [];
+  if (input.username !== undefined) (userSets.push("username = ?"), userArgs.push(input.username));
+  if (input.timezone !== undefined) (userSets.push("timezone = ?"), userArgs.push(input.timezone));
+
+  const profSets: string[] = [];
+  const profArgs: unknown[] = [];
+  const plain = ["name", "units", "height_cm", "weight_kg", "notify_morning", "notify_evening", "minutes_per_day"] as const;
+  for (const k of plain) {
+    if (input[k] !== undefined) (profSets.push(`${k} = ?`), profArgs.push(input[k]));
+  }
+  if (input.goals !== undefined) (profSets.push("goals = ?"), profArgs.push(JSON.stringify([...new Set(input.goals)])));
+  if (input.muted !== undefined) (profSets.push("muted = ?"), profArgs.push(input.muted ? 1 : 0));
+
+  const stmts: D1PreparedStatement[] = [];
+  if (userSets.length) {
+    stmts.push(
+      env.DB.prepare(`UPDATE users SET ${userSets.join(", ")}, updated_at = ? WHERE id = ?`).bind(
+        ...userArgs,
+        now,
+        userId,
+      ),
+    );
+  }
+  if (profSets.length) {
+    stmts.push(
+      env.DB.prepare(`UPDATE profiles SET ${profSets.join(", ")}, updated_at = ? WHERE user_id = ?`).bind(
+        ...profArgs,
+        now,
+        userId,
+      ),
+    );
+  }
+  if (stmts.length) {
+    try {
+      await env.DB.batch(stmts);
+    } catch (err) {
+      if (String(err).includes("UNIQUE")) return fail(c, "username_taken", "That username is taken.");
+      throw err;
+    }
+  }
+  return c.json({ profile: await loadProfile(env, userId) });
+});
+
+// ---------------------------------------------------------------- avatar (stored in D1 `photos`)
+
+users.put("/api/profile/avatar", async (c) => {
+  const env = c.env;
+  const userId = c.get("userId");
+  const length = Number(c.req.header("content-length") ?? "0");
+  // base64 inflates by 4/3; allow some slack for JSON or multipart framing.
+  if (length > Math.ceil(MAX_PHOTO_BYTES * 1.4) + 4096) {
+    throw new ApiError("photo_too_large", "The photo is over 1.5 MB. Send a smaller one (1024 px JPEG).", {
+      max_bytes: MAX_PHOTO_BYTES,
+    });
+  }
+
+  let bytes: Uint8Array;
+  const type = (c.req.header("content-type") ?? "").toLowerCase();
+  if (type.startsWith("multipart/form-data")) {
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("image") ?? form?.get("avatar");
+    if (!file || typeof file === "string") {
+      throw new ApiError("validation_failed", "Send the photo in a form field named `image`.");
+    }
+    bytes = new Uint8Array(await (file as File).arrayBuffer());
+  } else {
+    const input = await body(c, z.object({ image: z.string().min(8) }).strict());
+    bytes = decodeBase64Image(input.image);
+  }
+  const mime = checkImage(bytes);
+
+  const id = ulid();
+  const now = nowIso();
+  const old = await env.DB.prepare("SELECT avatar_key FROM profiles WHERE user_id = ?")
+    .bind(userId)
+    .first<{ avatar_key: string | null }>();
+  const stmts = [
+    env.DB.prepare(
+      "INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES (?, ?, 'avatar', ?, ?, ?, ?)",
+    ).bind(id, userId, mime, bytes, now, now),
+    env.DB.prepare("UPDATE profiles SET avatar_key = ?, updated_at = ? WHERE user_id = ?").bind(id, now, userId),
+  ];
+  if (old?.avatar_key) {
+    stmts.push(env.DB.prepare("DELETE FROM photos WHERE id = ? AND user_id = ?").bind(old.avatar_key, userId));
+  }
+  await env.DB.batch(stmts);
+  return c.json({ avatar_key: id, avatar_url: `/api/profile/avatar?v=${id}`, mime, bytes: bytes.length });
+});
+
+users.get("/api/profile/avatar", async (c) => {
+  const row = await c.env.DB.prepare(
+    `SELECT ph.mime, ph.bytes FROM profiles p JOIN photos ph ON ph.id = p.avatar_key AND ph.user_id = p.user_id
+      WHERE p.user_id = ?`,
+  )
+    .bind(c.get("userId"))
+    .first<{ mime: string; bytes: unknown }>();
+  if (!row) return fail(c, "not_found", "No avatar yet.");
+  const bytes = blobToBytes(row.bytes);
+  return new Response(bytes, {
+    headers: { "content-type": row.mime, "cache-control": "private, max-age=300", "content-length": String(bytes.length) },
+  });
+});
+
+users.delete("/api/profile/avatar", async (c) => {
+  const env = c.env;
+  const userId = c.get("userId");
+  const now = nowIso();
+  const r = await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM photos WHERE user_id = ? AND id = (SELECT avatar_key FROM profiles WHERE user_id = ?)",
+    ).bind(userId, userId),
+    env.DB.prepare("UPDATE profiles SET avatar_key = NULL, updated_at = ? WHERE user_id = ?").bind(now, userId),
+  ]);
+  return c.json({ deleted: (r[0]?.meta.changes ?? 0) > 0 });
+});
+
+// ---------------------------------------------------------------- export (streamed JSON)
+
+users.get("/api/export", async (c) => {
+  const env = c.env;
+  const user = c.get("user");
+  const present = await existingTables(env.DB);
+  const tables = USER_TABLES.filter((t) => present.has(t.table)).reverse(); // users first
+  const enc = new TextEncoder();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        controller.enqueue(
+          enc.encode(`{"exported_at":${JSON.stringify(nowIso())},"user_id":${JSON.stringify(user.id)},"tables":{`),
+        );
+        let firstTable = true;
+        for (const t of tables) {
+          controller.enqueue(enc.encode(`${firstTable ? "" : ","}${JSON.stringify(t.table)}:[`));
+          firstTable = false;
+          const key = t.by === "email" ? user.email : user.id;
+          const page = t.page ?? 200;
+          let offset = 0;
+          let firstRow = true;
+          for (;;) {
+            const rows = await env.DB.prepare(
+              `SELECT * FROM ${t.table} WHERE ${t.column} = ? ORDER BY rowid LIMIT ? OFFSET ?`,
+            )
+              .bind(key, page, offset)
+              .all<Record<string, unknown>>();
+            for (const row of rows.results) {
+              for (const col of t.omit ?? []) delete row[col];
+              for (const col of t.blobs ?? []) {
+                if (col in row) row[col] = bytesToBase64(blobToBytes(row[col]));
+              }
+              controller.enqueue(enc.encode(`${firstRow ? "" : ","}${JSON.stringify(row)}`));
+              firstRow = false;
+            }
+            if (rows.results.length < page) break;
+            offset += page;
+          }
+          controller.enqueue(enc.encode("]"));
+        }
+        controller.enqueue(enc.encode("}}"));
+        controller.close();
+      } catch (err) {
+        console.log(JSON.stringify({ export_error: String(err instanceof Error ? err.message : err) }));
+        controller.error(err);
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename="confidence-export-${nowIso().slice(0, 10)}.json"`,
+      "cache-control": "no-store",
+    },
+  });
+});
+
+// ---------------------------------------------------------------- delete account
+
+users.delete("/api/account", async (c) => {
+  await body(
+    c,
+    z.object({ confirm: z.literal("DELETE", { errorMap: () => ({ message: 'Send { "confirm": "DELETE" }.' }) }) }).strict(),
+  );
+  const env = c.env;
+  const user = c.get("user");
+  const requestedAt = nowIso();
+  const present = await existingTables(env.DB);
+  const tables = USER_TABLES.filter((t) => present.has(t.table)); // children first, users last
+
+  const deletes = tables.map((t) =>
+    env.DB.prepare(`DELETE FROM ${t.table} WHERE ${t.column} = ?`).bind(t.by === "email" ? user.email : user.id),
+  );
+  // One transaction: every row goes, or none does.
+  const results = await env.DB.batch(deletes);
+  let rows = 0;
+  let photos = 0;
+  results.forEach((r, i) => {
+    const n = r.meta.changes ?? 0;
+    rows += n;
+    if (tables[i]!.table === "photos") photos = n;
+  });
+
+  const completedAt = nowIso();
+  await env.DB.prepare(
+    `INSERT INTO deletions (id, user_id_hash, email_hash, requested_at, completed_at, rows_deleted, photos_deleted, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      ulid(),
+      await hmacHex(env.SESSION_SECRET, `deleted-user:${user.id}`),
+      await hmacHex(env.SESSION_SECRET, `deleted-email:${user.email.toLowerCase()}`),
+      requestedAt,
+      completedAt,
+      rows,
+      photos,
+      completedAt,
+      completedAt,
+    )
+    .run();
+
+  const mail = sendEmail(
+    env,
+    user.email,
+    "Your Confidence account is deleted",
+    "Your Confidence account and everything in it (profile, photos, sessions) has been deleted. " +
+      "Nothing is kept. If you did not ask for this, reply to this email.",
+  );
+  try {
+    c.executionCtx.waitUntil(mail);
+  } catch {
+    await mail;
+  }
+
+  clearSessionCookie(c);
+  return c.json({ deleted: true, rows_deleted: rows, photos_deleted: photos });
+});

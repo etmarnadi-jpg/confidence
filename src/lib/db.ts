@@ -1,0 +1,47 @@
+import { Buffer } from "node:buffer";
+
+/**
+ * Every table that holds a user's rows, for export (§4.3 GET /api/export) and
+ * account delete (§4.3 DELETE /api/account). Later phases add their tables
+ * here; a table that does not exist yet in D1 is skipped.
+ *
+ * Order matters for delete: children first, `users` last.
+ */
+export interface UserTable {
+  table: string;
+  /** Column holding the user's id (or email, for `magic_links`). */
+  column: string;
+  by: "user_id" | "email";
+  /** Columns never exported (secrets). */
+  omit?: string[];
+  /** Columns holding BLOBs, exported as base64. */
+  blobs?: string[];
+  /** Rows per page when streaming the export. */
+  page?: number;
+}
+
+export const USER_TABLES: UserTable[] = [
+  { table: "photos", column: "user_id", by: "user_id", blobs: ["bytes"], page: 4 },
+  { table: "invite_codes", column: "owner_user_id", by: "user_id" },
+  { table: "profiles", column: "user_id", by: "user_id" },
+  { table: "sessions", column: "user_id", by: "user_id", omit: ["token_hash"] },
+  { table: "magic_links", column: "email", by: "email", omit: ["token_hash"] },
+  { table: "users", column: "id", by: "user_id", omit: ["password_hash"] },
+];
+
+export async function existingTables(db: D1Database): Promise<Set<string>> {
+  const rows = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
+  return new Set(rows.results.map((r) => r.name));
+}
+
+export function blobToBytes(v: unknown): Uint8Array {
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (Array.isArray(v)) return Uint8Array.from(v as number[]);
+  return new Uint8Array(0);
+}
+
+/** Native base64 (nodejs_compat Buffer): a JS loop costs ~200 ms CPU on a 1.5 MB photo. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+}

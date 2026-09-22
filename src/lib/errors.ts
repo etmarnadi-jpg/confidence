@@ -1,30 +1,41 @@
 import type { Context } from "hono";
 
-export type ErrorCode =
-  | "bad_request"
-  | "unauthorized"
-  | "forbidden"
-  | "not_found"
-  | "conflict"
-  | "rate_limited"
-  | "coach_offline"
-  | "coach_bad_output"
-  | "busy"
-  | "server_error";
-
-const STATUS: Record<ErrorCode, number> = {
+/** Every error code the API can return, with its HTTP status (§2). */
+const STATUS = {
   bad_request: 400,
+  validation_failed: 400,
+  invalid_link: 400,
+  bad_photo: 400,
   unauthorized: 401,
+  invalid_login: 401,
   forbidden: 403,
+  invite_required: 403,
+  age_required: 403,
   not_found: 404,
   conflict: 409,
+  username_taken: 409,
+  photo_too_large: 413,
   rate_limited: 429,
-  coach_offline: 503,
-  coach_bad_output: 503,
   busy: 429,
   server_error: 500,
-};
+  email_failed: 503,
+  coach_offline: 503,
+  coach_bad_output: 503,
+} as const;
+
+export type ErrorCode = keyof typeof STATUS;
 
 export function fail(c: Context, code: ErrorCode, message: string, extra?: Record<string, unknown>) {
-  return c.json({ error: { code, message, ...(extra ?? {}) } }, STATUS[code] as 400);
+  return c.json({ error: { code, message, ...(extra ?? {}) } }, STATUS[code]);
+}
+
+/** Thrown from helpers; turned into the §2 shape by the app's onError. */
+export class ApiError extends Error {
+  constructor(
+    public code: ErrorCode,
+    message: string,
+    public extra?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
 }

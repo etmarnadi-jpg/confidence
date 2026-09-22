@@ -127,3 +127,91 @@ at 2 MB). Read back through an authenticated route; "signed URLs" become a
 short-lived signed token on that route. Deleting the user or the scan deletes
 the rows. `/api/health` reports `r2` as `"not_used"` → photos live in D1.
 The rule "never store a photo unless save: true" is unchanged.
+
+---
+
+## Phase 1: auth, users, profile, export, delete — DONE 22 September 2026
+
+### Routes done (all zod-validated, all rate-limited, one JSON log line each)
+| Route | Auth | Verified by |
+|---|---|---|
+| `POST /api/auth/magic-link` `{ email, invite_code? }` | none | API suite: bad email/unknown field 400, no/disabled/used-up/expired/unknown code 403 `invite_required`, bypass returns `verify_url`, wrong bypass value returns plain `{ sent: true }`, existing user needs no code |
+| `GET /api/auth/verify?token=` | none | JSON mode → `{ session_token, user }`; browser mode → 302 `APP_ORIGIN/?signed_in=1` + `sid` cookie (HttpOnly, Secure, SameSite=Lax, 30 days); unknown token 400 / 302 `signed_in=0`; second use 400 (single use) |
+| `POST /api/auth/password` `{ password }` | session | <8 chars 400, no session 401, set → `{ ok: true }` |
+| `POST /api/auth/login` `{ email, password }` | none | no password yet / wrong / unknown email all 401 `invalid_login`; right → session + cookie |
+| `POST /api/auth/logout`, `POST /api/auth/logout-all` | session | logged-out token 401, other sessions survive logout; logout-all ends ≥2 sessions, both dead |
+| `GET /api/auth/me` | session | exact user keys `id,email,username,age_confirmed,is_admin,created_at` + profile; Bearer and cookie both work |
+| `POST /api/auth/confirm-age` `{ confirmed: true }` | session | false → 400, sets `age_confirmed_at`, second call keeps the first timestamp |
+| `GET /api/profile`, `PATCH /api/profile` | session | defaults; every §4.3 field saved and read back; 8 bad inputs → 400; username clash (any case) → 409 `username_taken` |
+| `PUT /api/profile/avatar` (base64, data: URL, or multipart `image`) | session | JPEG and PNG stored in D1 `photos`, old one removed on replace, not-an-image / broken base64 → 400 `bad_photo`, 1.6 MB → 413 `photo_too_large`, 1.45 MB stored and read back byte-for-byte |
+| `GET /api/profile/avatar`, `DELETE /api/profile/avatar` (added) | session | bytes + content type back; B cannot reach A's photo; delete → 404 afterwards |
+| `GET /api/export` | session | streamed JSON attachment: users (no password_hash), sessions (no token_hash), profiles, photos (base64), magic_links (no token_hash), invite_codes; no other user's rows |
+| `DELETE /api/account` `{ confirm: "DELETE" }` | session | wrong/missing confirm 400; deletes every row in one D1 batch; `deletions` row with HMAC hashes only; confirmation email (skipped on the test Worker, which has no Resend key); session, password and email all dead afterwards |
+
+`requireAge` middleware (403 `age_required`) is written in `src/lib/auth.ts`; no
+Phase 1 route uses it (§4.2 exempts profile/delete). Phase 2 routes mount it.
+
+### Rate limits and logging
+- D1 `rate_limits`, fixed 60 s windows per IP. **auth** bucket = the three
+  routes usable without a session (`magic-link`, `verify`, `login`): 10/min.
+  Everything else (including `/api/auth/me`, logout, etc.): 120/min. Every
+  response carries `X-RateLimit-Limit/Remaining/Reset`; 429 carries
+  `retry_after_seconds` and `Retry-After`. Verified: 10 logins answered, the
+  11th 429; `/api/health` in the same second still 200.
+- One `console.log` JSON line per request: `route, method, status, ms, user_id`.
+  Seen in `wrangler tail`: `{"route":"/api/profile","method":"GET","status":401,"ms":68,"user_id":null}`.
+  No bodies, no query strings (so no tokens), no IPs, no photos.
+
+### Test Worker and harness
+- Test Worker `confidence-test` (`wrangler.toml [env.test]`) →
+  https://confidence-test.etmarnadi.workers.dev, its own D1 `confidence-test`
+  (id `fc52a0c0-d30f-49e7-8b37-88daad7ae8df`). Secrets there: `TEST_MAGIC_BYPASS`,
+  `SESSION_SECRET` (its own, `secrets/test-session-secret`), `LLM_API_KEY`.
+  **No `RESEND_API_KEY` on the test Worker**, so it cannot send any mail.
+- The live Worker has **no** `TEST_MAGIC_BYPASS` (the suite checks this with
+  `wrangler secret list` every run).
+- Test invite codes (`TEST-OPEN` unlimited, `TEST-OFF` disabled, `TEST-FULL`
+  used up, `TEST-OLD` expired) exist only in the test D1: `npm run test:seed`.
+- `npm test` → unit tests (8, `test/unit/`). `npm test -- --url <test worker>`
+  → unit tests, then `test/api.test.ts`. The suite refuses the live URL, paces
+  itself to the auth limit (waits for the window), deletes both users, then
+  checks the test D1 has 0 users/links/photos/sessions/profiles left from the
+  run, and writes its line to this file and to `/status` on the **live** Worker
+  (D1 `settings.status_line` via `wrangler d1 execute`). About 2.5 minutes.
+
+### Deviations from the spec, and why
+- **Passwords: PBKDF2-SHA256, 100 000 iterations** (Web Crypto, native), not
+  argon2id/scrypt. Pure-JS argon2/scrypt would be far over the free plan's CPU
+  budget; 100 000 is the most Workers allows. Measured in `wrangler tail`: a
+  login costs ~30 ms CPU (free plan nominal limit 10 ms), outcome `ok` every
+  time. **Risk:** if Cloudflare starts enforcing 10 ms strictly, password login
+  fails with a 1102 error; magic links are unaffected. Fix then: lower
+  `PBKDF2_ITERATIONS` (hashes carry their iteration count, so old ones still verify).
+- CPU per request, measured with `wrangler tail` over a full suite run (106
+  requests, every outcome `ok`): avatar upload of 1.45 MB up to 80 ms, export
+  with that photo up to 71 ms, login up to 49 ms, everything else under 30 ms,
+  most under 10 ms. Base64 uses the native `Buffer` (nodejs_compat); the first
+  plain-JS version cost 222 ms on export. Same free-plan risk as above.
+- Photos in D1 `photos` (Ethan's decision), refused over 1.5 MB, not 2 MB.
+  `deletions.r2_deleted` is named `photos_deleted`.
+- Avatar read-back is `GET /api/profile/avatar` (session) instead of a signed
+  R2 URL; added `DELETE /api/profile/avatar`.
+- Magic-link returns 503 `email_failed` (not `sent: true`) if Resend refuses —
+  saying "sent" when it was not would strand the user.
+- New users get `units: "imperial"` (default timezone is Los Angeles); the
+  spec gives no default.
+- `/status` reads D1 uncached so a finished run shows at once.
+
+### Not done / not verified
+- Real email delivery through Resend (magic link, deletion confirmation) is
+  not tested: the onboarding sender only delivers to the Resend account
+  owner, and the suite must not mail made-up addresses.
+- The test Worker's D1 has no `llm_base_url`, so its `/api/health` says both
+  models offline. Phase 2 needs the Spark's address copied there (the
+  announce timer only writes the live D1; it was not touched).
+
+### Test runs
+
+- 2026-09-22T02:07:10.769Z test run against confidence-test.etmarnadi.workers.dev: Phase 1: 115 checks passed, 0 failed, 0 skipped
+
+- 2026-09-22T02:12:09.831Z test run against confidence-test.etmarnadi.workers.dev: Phase 1: 115 checks passed, 0 failed, 0 skipped
