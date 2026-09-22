@@ -20,9 +20,10 @@ import {
   type TaskRow,
   type UserCtx,
 } from "../lib/plans";
-import { isEveningReview, recurrenceDates, RECURRENCES, SLOTS, type PlanRow } from "../lib/plan-shape";
-import { advanceQuests, awardXp, checkBadges, ensureQuests, loadStreak, markActiveDay, xpTotal } from "../lib/progress";
-import { currentStreak, rankFor, TASK_XP_MAX, TASK_XP_MIN } from "../lib/xp";
+import { recurrenceDates, RECURRENCES, SLOTS, type PlanRow } from "../lib/plan-shape";
+import { loadStreak, xpTotal } from "../lib/progress";
+import { currentStreak, TASK_XP_MAX, TASK_XP_MIN } from "../lib/xp";
+import { checkTaskDate, completeTask, loadTask as loadTaskRow, rankOut } from "../lib/tasks";
 import { refundQuota, takeQuota } from "../lib/limits";
 import { currentProgram } from "./programs";
 
@@ -30,11 +31,6 @@ export const plans = new Hono<AppEnv>();
 gate(plans, "/api/plan", "/api/tasks", "/api/journal");
 
 const dateStr = z.string().refine(isDate, "Use a date like 2026-09-21.");
-const rankOut = (total: number) => {
-  const r = rankFor(total);
-  return { level: r.level, rank_name: r.rank_name, motto: r.motto, xp_total: r.total, next_rank: r.next_rank, xp_to_next: r.xp_to_next, pct: r.pct };
-};
-
 // ------------------------------------------------------------------ plan views
 
 async function weekView(c: { env: AppEnv["Bindings"] }, u: UserCtx, weekStart: string, create: boolean) {
@@ -140,20 +136,7 @@ const newTask = z
   })
   .strict();
 
-async function loadTask(c: { env: AppEnv["Bindings"] }, userId: string, id: string): Promise<TaskRow> {
-  const t = await c.env.DB.prepare(
-    `SELECT pt.id, pt.plan_id, pt.date, pt.slot, pt.position, pt.title, pt.one_line, pt.why, pt.minutes, pt.xp, pt.icon, pt.kind,
-            pt.goal, pt.task_key, pt.custom, pt.recurrence, pt.series_id, tc.status, j.body AS journal
-       FROM plan_tasks pt
-       LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
-       LEFT JOIN journal_entries j ON j.plan_task_id = pt.id AND j.date = pt.date
-      WHERE pt.id = ? AND pt.user_id = ?`,
-  )
-    .bind(id, userId)
-    .first<TaskRow>();
-  if (!t) throw new ApiError("not_found", "No such task.");
-  return t;
-}
+const loadTask = (c: { env: AppEnv["Bindings"] }, userId: string, id: string) => loadTaskRow(c.env, userId, id);
 
 // POST /api/tasks → a custom task, expanded for its recurrence within that week
 plans.post("/api/tasks", async (c) => {
@@ -268,86 +251,20 @@ plans.put("/api/tasks/reorder", async (c) => {
 
 const completeBody = z.object({ date: dateStr.optional(), journal: z.string().trim().min(1).max(5000).optional() }).strict();
 
-function checkDate(t: TaskRow, date: string | undefined, today: string) {
-  if (date !== undefined && date !== t.date) throw new ApiError("validation_failed", `This task is for ${t.date}.`, { fields: ["date"] });
-  if (t.date > today) throw new ApiError("validation_failed", "That task is for a day that has not come yet.", { fields: ["date"] });
-  if (t.date < addDays(today, -7)) throw new ApiError("validation_failed", "Tasks older than a week are closed.", { fields: ["date"] });
-}
-
-/** Quest metrics a done task moves (§6.3). */
-function metricsFor(t: TaskRow): string[] {
-  const m = ["tasks"];
-  if (t.kind === "social") m.push("conversations");
-  if (isEveningReview(t)) m.push("evening_reviews");
-  if (t.kind === "breathing") m.push("breathing");
-  return m;
-}
-
 plans.post("/api/tasks/:id/complete", async (c) => {
   const input = await body(c, completeBody);
-  const env = c.env;
-  const u = await userCtx(env, c.get("userId"));
+  const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));
   const today = todayFor(u);
-  checkDate(t, input.date, today);
-  const now = nowIso();
-
-  const before = await xpTotal(env, u.id);
-  const stmts: D1PreparedStatement[] = [
-    env.DB.prepare(
-      `INSERT INTO task_completions (id, plan_task_id, user_id, date, status, completed_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'done', ?, ?, ?)
-       ON CONFLICT(plan_task_id, date) DO UPDATE SET status = 'done', completed_at = COALESCE(task_completions.completed_at, excluded.completed_at), updated_at = excluded.updated_at
-       RETURNING id`,
-    ).bind(ulid(), t.id, u.id, t.date, now, now, now),
-  ];
-  if (input.journal) {
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO journal_entries (id, user_id, plan_task_id, date, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(plan_task_id, date) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
-      ).bind(ulid(), u.id, t.id, t.date, input.journal, now, now),
-    );
-  }
-  const res = await env.DB.batch(stmts);
-  const completionId = (res[0]?.results?.[0] as { id: string } | undefined)?.id;
-  if (!completionId) throw new ApiError("server_error", "Could not save the completion.");
-
-  // XP once per completion (UNIQUE key); streak, quests and badges only on that first award.
-  const taskXp = await awardXp(env, u.id, "task", completionId, t.xp);
-  let streakXp = 0;
-  let quests: Awaited<ReturnType<typeof advanceQuests>> = [];
-  let badges: Awaited<ReturnType<typeof checkBadges>> = [];
-  let streak = await loadStreak(env, u.id);
-  if (taskXp > 0) {
-    const s = await markActiveDay(env, u.id, t.date);
-    streakXp = s.xp;
-    streak = s.streak;
-    const week = mondayOf(t.date);
-    await ensureQuests(env, u.id, week, u.goals);
-    quests = await advanceQuests(env, u.id, week, metricsFor(t));
-    badges = await checkBadges(env, u.id);
-  }
-  const awarded = taskXp + streakXp + quests.reduce((s, q) => s + q.xp_awarded, 0) + badges.reduce((s, b) => s + b.xp_awarded, 0);
-  const after = before + awarded;
-  return c.json({
-    task: taskOut({ ...t, status: "done", journal: input.journal ?? t.journal }),
-    xp_awarded: awarded,
-    xp_breakdown: { task: taskXp, streak: streakXp, quests: quests.reduce((s, q) => s + q.xp_awarded, 0), badges: badges.reduce((s, b) => s + b.xp_awarded, 0) },
-    xp_total: after,
-    rank: rankOut(after),
-    streak: currentStreak(streak, today),
-    quests_advanced: quests,
-    badges_earned: badges,
-    level_up: rankFor(after).level > rankFor(before).level,
-  });
+  checkTaskDate(t, input.date, today);
+  return c.json(await completeTask(c.env, u, t, today, { journal: input.journal }));
 });
 
 // POST /api/tasks/:id/uncomplete → back to todo; the XP event stays (XP is never removed)
 plans.post("/api/tasks/:id/uncomplete", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));
-  checkDate(t, undefined, todayFor(u));
+  checkTaskDate(t, undefined, todayFor(u));
   await c.env.DB.prepare("UPDATE task_completions SET status = 'removed', updated_at = ? WHERE plan_task_id = ? AND date = ? AND user_id = ?")
     .bind(nowIso(), t.id, t.date, u.id)
     .run();
@@ -358,7 +275,7 @@ plans.post("/api/tasks/:id/uncomplete", async (c) => {
 plans.post("/api/tasks/:id/skip", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));
-  checkDate(t, undefined, todayFor(u));
+  checkTaskDate(t, undefined, todayFor(u));
   const now = nowIso();
   await c.env.DB.prepare(
     `INSERT INTO task_completions (id, plan_task_id, user_id, date, status, completed_at, created_at, updated_at)

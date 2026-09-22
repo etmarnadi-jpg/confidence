@@ -21,6 +21,17 @@ export interface UserTable {
 }
 
 export const USER_TABLES: UserTable[] = [
+  // Phase 4 (children before parents; progress_photos before photos)
+  { table: "workout_sets", column: "user_id", by: "user_id" },
+  { table: "workouts", column: "user_id", by: "user_id" },
+  { table: "routine_exercises", column: "user_id", by: "user_id" },
+  { table: "routines", column: "user_id", by: "user_id" },
+  { table: "bodyweight_log", column: "user_id", by: "user_id" },
+  { table: "progress_photos", column: "user_id", by: "user_id" },
+  { table: "focus_breaks", column: "user_id", by: "user_id" },
+  { table: "focus_sessions", column: "user_id", by: "user_id" },
+  { table: "focus_settings", column: "user_id", by: "user_id" },
+  { table: "breathing_sessions", column: "user_id", by: "user_id" },
   // Phase 3 (messages before threads)
   { table: "coach_messages", column: "user_id", by: "user_id" },
   { table: "coach_threads", column: "user_id", by: "user_id" },

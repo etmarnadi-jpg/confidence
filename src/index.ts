@@ -11,6 +11,9 @@ import { quests } from "./routes/quests";
 import { ops } from "./routes/ops";
 import { coach } from "./routes/coach";
 import { meals } from "./routes/meals";
+import { workouts } from "./routes/workouts";
+import { focus } from "./routes/focus";
+import { stats } from "./routes/stats";
 import { runWeekly } from "./cron";
 import { ApiError, fail } from "./lib/errors";
 import { rateLimit } from "./lib/ratelimit";
@@ -51,6 +54,9 @@ app.route("/", quests);
 app.route("/", ops);
 app.route("/", coach);
 app.route("/", meals);
+app.route("/", workouts);
+app.route("/", focus);
+app.route("/", stats);
 
 app.notFound((c) => fail(c, "not_found", "No such route."));
 

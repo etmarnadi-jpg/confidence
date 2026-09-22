@@ -1,7 +1,7 @@
 // API suite for BACKEND-SPEC.md §7. Runs against a deployed TEST Worker:
 //   npm test -- --url https://confidence-test.etmarnadi.workers.dev
 // It needs the test Worker's TEST_MAGIC_BYPASS (read from the secrets folder,
-// never printed). It creates two users (and a third for the age gate), walks every Phase 1, 2 and 3 route, deletes
+// never printed). It creates two users (and short-lived C and D for the age gates), walks every Phase 1–4 route, deletes
 // both accounts, checks nothing was left behind, then prints
 //   "Phase N: <passed> checks passed, <failed> failed, <skipped> skipped"
 // and writes that line to PROGRESS.md and to /status on the LIVE Worker.
@@ -9,6 +9,7 @@
 // Plain Node 22 (type stripping). No dependencies.
 
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,7 +19,7 @@ import * as voiceMetrics from "../src/lib/voice-metrics.ts";
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 3;
+const PHASE = 4;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -122,6 +123,18 @@ interface Opts {
 }
 
 async function call(method: string, path: string, o: Opts = {}): Promise<Res> {
+  const r = await callOnce(method, path, o);
+  // A 429 we did not ask for (e.g. a previous run's logins still fill this minute's window): wait it out, retry once.
+  if (!o.noPace && r.status === 429 && r.json?.error?.code === "rate_limited") {
+    const ms = (Number(r.json?.error?.retry_after_seconds) || 60) * 1000 + 1500;
+    console.log(`  ..    rate-limited by an earlier window; waiting ${Math.ceil(ms / 1000)} s and retrying`);
+    await sleep(ms);
+    return callOnce(method, path, o);
+  }
+  return r;
+}
+
+async function callOnce(method: string, path: string, o: Opts = {}): Promise<Res> {
   const b = bucket(method, path);
   if (!o.noPace) await pace(b);
   const headers: Record<string, string> = { accept: "application/json", ...(o.headers ?? {}) };
@@ -483,6 +496,9 @@ async function suite() {
   // ================================================================== PHASE 3
   await phase3(tokenA, cookieB, userA);
 
+  // ================================================================== PHASE 4
+  await phase4(tokenA, cookieB, userA);
+
   section("delete account");
   {
     let r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "delete" } });
@@ -492,7 +508,7 @@ async function suite() {
     r = await call("DELETE", "/api/account", { body: { confirm: "DELETE" } });
     check("DELETE /api/account without session → 401", isErr(r, 401, "unauthorized"), r.json);
     r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "DELETE" } });
-    check("DELETE /api/account A → 200 { deleted, rows_deleted, photos_deleted: 1 }", r.status === 200 && r.json?.deleted === true && r.json?.rows_deleted >= 5 && r.json?.photos_deleted === 1, r.json);
+    check("DELETE /api/account A → 200 { deleted, rows_deleted, photos_deleted: 2 (avatar + progress photo) }", r.status === 200 && r.json?.deleted === true && r.json?.rows_deleted >= 5 && r.json?.photos_deleted === 2, r.json);
     if (r.status === 200) live[0]!.token = undefined;
     r = await call("GET", "/api/auth/me", { token: tokenA });
     check("A's session is gone → 401", isErr(r, 401, "unauthorized"), r.json);
@@ -534,9 +550,9 @@ async function suite() {
     const c = rows[0] ?? {};
     check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
     const ids = `'${userA?.id ?? "-"}','${userB?.id ?? "-"}'`;
-    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions"];
+    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions", "workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
     const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
-    check("test D1: 0 rows left in every Phase 2 and Phase 3 table", p2.every((t) => left[t] === 0), left);
+    check("test D1: 0 rows left in every Phase 2, 3 and 4 table", p2.every((t) => left[t] === 0), left);
     const del = d1Query(TEST_DB, "SELECT COUNT(*) AS n FROM deletions WHERE completed_at > datetime('now','-1 hour')", true);
     check("test D1: deletions log has the two deletes (hashes only)", (del[0]?.n ?? 0) >= 2, del);
   } catch (err) {
@@ -1336,6 +1352,577 @@ async function phase3(tokenA: string, cookieB: string, userA: any) {
     const t = r.json?.tables ?? {};
     const want = ["scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions"];
     check("export has scans, meals, recipes, coach_threads, coach_messages, voice_sessions (A's rows)", want.every((k) => Array.isArray(t[k]) && t[k].length > 0 && t[k].every((x: any) => x.user_id === userA?.id)), Object.fromEntries(want.map((k) => [k, t[k]?.length])));
+  }
+}
+
+// ------------------------------------------------------------------ Phase 4 (§4.9 workout, §4.10 focus + breathing, §4.13 stats)
+
+const EMAIL_D = `p1-${RUN}-d@test.invalid`;
+const TEST_SESSION_SECRET = secret("test-session-secret");
+const hmac = (text: string) => createHmac("sha256", TEST_SESSION_SECRET).update(text).digest("hex");
+const nowMinus = (s: number) => `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${s} seconds')`;
+const allTasks = (j: any) => [...(j?.slots?.morning ?? []), ...(j?.slots?.afternoon ?? []), ...(j?.slots?.evening ?? [])];
+
+async function phase4(tokenA: string, cookieB: string, userA: any) {
+  const A = { token: tokenA };
+  const B = { cookie: cookieB };
+  const idA = String(userA?.id ?? "-").replace(/[^A-Z0-9]/g, "");
+  const q1 = (sql: string) => d1Query(TEST_DB, sql, true)[0] ?? {};
+
+  section("phase 4: every §4.9, §4.10, §4.13 route needs a session and 18+ (age_required)");
+  {
+    const X = "01M00000000000000000000000";
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/api/exercises"], ["GET", "/api/routines"], ["POST", "/api/routines", {}], ["GET", `/api/routines/${X}`], ["PATCH", `/api/routines/${X}`, { name: "x" }], ["DELETE", `/api/routines/${X}`],
+      ["POST", "/api/workouts", {}], ["POST", `/api/workouts/${X}/sets`, {}], ["DELETE", `/api/workouts/${X}/sets/${X}`], ["POST", `/api/workouts/${X}/finish`, {}], ["DELETE", `/api/workouts/${X}`],
+      ["GET", "/api/workouts"], ["GET", `/api/workouts/${X}`], ["GET", "/api/workouts/calendar"], ["GET", "/api/workouts/stats"],
+      ["GET", "/api/bodyweight"], ["POST", "/api/bodyweight", {}], ["POST", "/api/progress-photos", {}], ["GET", "/api/progress-photos"], ["DELETE", `/api/progress-photos/${X}`],
+      ["GET", "/api/focus/settings"], ["PATCH", "/api/focus/settings", {}], ["GET", "/api/focus/journey"], ["POST", "/api/focus/sessions", {}], ["GET", "/api/focus/sessions"],
+      ["POST", `/api/focus/sessions/${X}/heartbeat`, { visible: true }], ["POST", `/api/focus/sessions/${X}/finish`], ["POST", `/api/focus/sessions/${X}/abandon`], ["POST", `/api/focus/sessions/${X}/breaks`, {}],
+      ["POST", "/api/breathing/sessions", {}], ["GET", "/api/breathing/sessions"], ["GET", "/api/stats/overview"],
+    ];
+    const d = await signIn(EMAIL_D, "TEST-OPEN");
+    if (d) live.push({ email: EMAIL_D, token: d.token });
+    let noSession = 0;
+    let gated = 0;
+    const bad: string[] = [];
+    for (const [m, p, b] of routes) {
+      const r1 = await call(m, p, { body: b });
+      if (isErr(r1, 401, "unauthorized")) noSession++;
+      else bad.push(`${m} ${p} no session → ${r1.status}`);
+      const r2 = await call(m, p, { token: d?.token, body: b });
+      if (isErr(r2, 403, "age_required")) gated++;
+      else bad.push(`${m} ${p} under-18 → ${r2.status}`);
+    }
+    check(`all ${routes.length} phase 4 routes → 401 without a session`, noSession === routes.length, bad);
+    check(`all ${routes.length} phase 4 routes → 403 age_required before confirm-age (user D)`, gated === routes.length, bad);
+    if (d) {
+      const del = await call("DELETE", "/api/account", { token: d.token, body: { confirm: "DELETE" } });
+      check("user D deleted", del.status === 200, del.json);
+      if (del.status === 200) live[live.length - 1]!.token = undefined;
+    }
+  }
+
+  section("phase 4: exercises (§4.9, 200 seeded)");
+  {
+    let r = await call("GET", "/api/exercises", A);
+    const items = r.json?.items ?? [];
+    check("GET /api/exercises → all 200", r.status === 200 && items.length === 200 && r.json?.total === 200, { status: r.status, n: items.length });
+    check("exercise shape { key, name, muscle_group, secondary_muscles[], equipment, kind, bodyweight }", items.every((e: any) => e.key && e.name && e.muscle_group && Array.isArray(e.secondary_muscles) && e.equipment && ["reps", "time", "distance"].includes(e.kind) && typeof e.bodyweight === "boolean"), items[0]);
+    r = await call("GET", "/api/exercises?muscle=chest", A);
+    check("?muscle=chest → only chest work (main or secondary)", r.status === 200 && r.json.items.length >= 10 && r.json.items.every((e: any) => e.muscle_group === "chest" || e.secondary_muscles.includes("chest")), r.json?.items?.length);
+    r = await call("GET", "/api/exercises?equipment=kettlebell", A);
+    check("?equipment=kettlebell → only kettlebell", r.status === 200 && r.json.items.length >= 5 && r.json.items.every((e: any) => e.equipment === "kettlebell"), r.json?.items?.length);
+    r = await call("GET", "/api/exercises?q=squat&equipment=barbell", A);
+    check("?q=squat&equipment=barbell → barbell squats only", r.status === 200 && r.json.items.length >= 2 && r.json.items.every((e: any) => /squat/i.test(e.name) && e.equipment === "barbell"), r.json?.items?.map((e: any) => e.name));
+    r = await call("GET", "/api/exercises?muscle=wings", A);
+    check("?muscle=wings → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", "/api/exercises?equipment=spoon", A);
+    check("?equipment=spoon → 400", isErr(r, 400, "validation_failed"), r.json);
+    try {
+      const t = q1("SELECT COUNT(*) AS n, COUNT(DISTINCT key) AS k FROM exercises");
+      check("test D1: exercises table seeded by the migration, 200 unique keys", t.n === 200 && t.k === 200, t);
+      const l = d1Query(LIVE_DB, "SELECT COUNT(*) AS n FROM exercises", false)[0] ?? {};
+      check("live D1: exercises table seeded, 200 (read only)", l.n === 200, l);
+    } catch (err) {
+      check("exercise count queries ran", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("phase 4: routines (§4.9)");
+  let routine: any = null;
+  {
+    let r = await call("POST", "/api/routines", { ...A, body: { name: "Bad", exercises: [{ exercise_key: "moon_lift", target_sets: 3, target_reps: 8 }] } });
+    check("routine with an unknown exercise_key → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/routines", { ...A, body: { name: "Empty", exercises: [] } });
+    check("routine with no exercises → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/routines", { ...A, body: { name: "Push day", exercises: [{ exercise_key: "barbell_bench_press", target_sets: 3, target_reps: 8, target_weight_kg: 60 }, { exercise_key: "push_up", target_sets: 3, target_reps: 15 }] } });
+    routine = r.json?.routine;
+    check("POST /api/routines → 201 with its exercises in order, rest 90 by default", r.status === 201 && routine?.name === "Push day" && routine?.exercises?.length === 2 && routine.exercises[0].exercise_key === "barbell_bench_press" && routine.exercises[0].target_weight_kg === 60 && routine.exercises[0].name === "Barbell Bench Press" && routine.exercises[1].position === 1 && routine.exercises.every((x: any) => x.rest_seconds === 90), r.json);
+    r = await call("GET", "/api/routines", A);
+    check("GET /api/routines → lists it", r.status === 200 && r.json?.items?.some((x: any) => x.id === routine?.id && x.exercises.length === 2), r.json?.items?.length);
+    r = await call("PATCH", `/api/routines/${routine?.id}`, { ...A, body: { name: "Push day A", exercises: [{ exercise_key: "overhead_press", target_sets: 3, target_reps: 5, target_weight_kg: 40, rest_seconds: 120 }, { exercise_key: "barbell_bench_press", target_sets: 3, target_reps: 8, target_weight_kg: 60 }, { exercise_key: "tricep_dip", target_sets: 2, target_reps: 10 }] } });
+    check("PATCH name + exercises → replaced, new order", r.status === 200 && r.json?.routine?.name === "Push day A" && r.json.routine.exercises.map((x: any) => x.exercise_key).join() === "overhead_press,barbell_bench_press,tricep_dip" && r.json.routine.exercises[0].rest_seconds === 120, r.json);
+    r = await call("PATCH", `/api/routines/${routine?.id}`, { ...A, body: {} });
+    check("PATCH with nothing → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", `/api/routines/${routine?.id}`, A);
+    check("GET /api/routines/:id → the edited routine", r.status === 200 && r.json?.routine?.exercises?.length === 3, r.json);
+    const [bg, bp, bd] = [await call("GET", `/api/routines/${routine?.id}`, B), await call("PATCH", `/api/routines/${routine?.id}`, { ...B, body: { name: "mine" } }), await call("DELETE", `/api/routines/${routine?.id}`, B)];
+    check("B cannot read, edit or delete A's routine → 404 ×3", isErr(bg, 404, "not_found") && isErr(bp, 404, "not_found") && isErr(bd, 404, "not_found"), [bg.status, bp.status, bd.status]);
+    r = await call("POST", "/api/routines", { ...A, body: { name: "Legs", notes: "Slow reps", exercises: [{ exercise_key: "back_squat", target_sets: 5, target_reps: 5, target_weight_kg: 100 }] } });
+    const legs = r.json?.routine;
+    r = await call("DELETE", `/api/routines/${legs?.id}`, A);
+    check("DELETE /api/routines/:id → deleted", r.status === 200 && r.json?.deleted === true, r.json);
+    r = await call("GET", `/api/routines/${legs?.id}`, A);
+    check("the deleted routine → 404", isErr(r, 404, "not_found"), r.json);
+  }
+
+  section("phase 4: quests set up for workouts, focus sessions and breathing");
+  const qBefore: Record<string, { key: string; progress: number; target: number }[]> = {};
+  {
+    const want: Record<string, string> = { workouts: "workouts_2", focus_sessions: "focus_sessions_2", breathing: "breathing_2" };
+    let r = await call("GET", "/api/quests", A);
+    let items: any[] = r.json?.items ?? [];
+    const need = Object.keys(want).filter((m) => !items.some((q: any) => q.metric === m));
+    for (const q of items.filter((q: any) => !(q.metric in want))) {
+      if (items.length + need.length <= 6) break;
+      await call("DELETE", `/api/quests/${q.key}`, A);
+      items = items.filter((x: any) => x.key !== q.key);
+    }
+    for (const m of need) await call("POST", "/api/quests", { ...A, body: { quest_key: want[m] } });
+    r = await call("GET", "/api/quests", A);
+    items = r.json?.items ?? [];
+    for (const m of Object.keys(want)) qBefore[m] = items.filter((q: any) => q.metric === m).map((q: any) => ({ key: q.key, progress: q.progress, target: q.target }));
+    check("A has an active quest for workouts, focus_sessions and breathing", Object.keys(want).every((m) => qBefore[m]!.length > 0), items.map((q: any) => `${q.key}:${q.progress}/${q.target}`));
+  }
+
+  section("phase 4: workouts, sets, finish, PRs, XP 40, quest, badges (§4.9)");
+  let today = "";
+  const w: string[] = [];
+  {
+    let r = await call("POST", "/api/workouts", { ...A, body: { routine_id: "01NOSUCHROUTINE00000000000" } });
+    check("start with an unknown routine → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", "/api/workouts", { ...A, body: { routine_id: routine?.id } });
+    const w1 = r.json?.workout;
+    today = w1?.date ?? "";
+    w.push(w1?.id);
+    check("POST /api/workouts { routine_id } → 201 open, with the routine's targets", r.status === 201 && w1?.status === "open" && w1?.routine_id === routine?.id && r.json?.routine?.exercises?.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(today), r.json);
+    r = await call("POST", "/api/workouts", { ...A, body: {} });
+    check("a second open workout → 409 with the open one's id", isErr(r, 409, "conflict") && r.json?.error?.workout_id === w1?.id, r.json);
+    r = await call("GET", `/api/routines/${routine?.id}`, A);
+    check("starting from the routine stamps its last_used_at", typeof r.json?.routine?.last_used_at === "string", r.json?.routine?.last_used_at);
+
+    const set = (b: unknown, who: any = A) => call("POST", `/api/workouts/${w1?.id}/sets`, { ...who, body: b });
+    const s1 = await set({ exercise_key: "barbell_bench_press", set_number: 1, reps: 8, weight_kg: 60 });
+    const s2 = await set({ exercise_key: "barbell_bench_press", set_number: 2, reps: 8, weight_kg: 62.5 });
+    const s3 = await set({ exercise_key: "push_up", set_number: 1, reps: 15 });
+    check("POST …/sets ×3 → 201 each (push-ups without weight = 0 kg)", s1.status === 201 && s2.status === 201 && s3.status === 201 && s3.json?.set?.weight_kg === 0 && s1.json?.set?.name === "Barbell Bench Press", [s1.status, s2.status, s3.status, s3.json]);
+    r = await set({ exercise_key: "barbell_bench_press", set_number: 2, reps: 8, weight_kg: 65 });
+    check("same exercise + set number again → upsert (same id, 65 kg now)", r.status === 201 && r.json?.set?.id === s2.json?.set?.id && r.json?.set?.weight_kg === 65, r.json);
+    const bads: [string, unknown][] = [
+      ["unknown exercise", { exercise_key: "moon_lift", set_number: 1, reps: 5 }],
+      ["no reps and no seconds", { exercise_key: "push_up", set_number: 2, reps: 0 }],
+      ["negative weight", { exercise_key: "barbell_bench_press", set_number: 3, reps: 5, weight_kg: -5 }],
+      ["set_number 0", { exercise_key: "barbell_bench_press", set_number: 0, reps: 5 }],
+      ["unknown field", { exercise_key: "push_up", set_number: 2, reps: 5, rpe: 8 }],
+    ];
+    for (const [label, b] of bads) {
+      r = await set(b);
+      check(`set with ${label} → 400`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    r = await set({ exercise_key: "push_up", set_number: 2, reps: 5 }, B);
+    check("B cannot log a set on A's workout → 404", isErr(r, 404, "not_found"), r.json);
+    const extra = await set({ exercise_key: "barbell_bench_press", set_number: 3, reps: 5, weight_kg: 50 });
+    r = await call("DELETE", `/api/workouts/${w1?.id}/sets/${extra.json?.set?.id}`, A);
+    check("DELETE a set → deleted", r.status === 200 && r.json?.deleted === true, r.json);
+    r = await call("DELETE", `/api/workouts/${w1?.id}/sets/${extra.json?.set?.id}`, A);
+    check("DELETE it again → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("GET", `/api/workouts/${w1?.id}`, A);
+    check("GET /api/workouts/:id → 3 sets, open", r.status === 200 && r.json?.sets?.length === 3 && r.json?.workout?.status === "open", r.json?.sets?.length);
+
+    r = await call("POST", `/api/workouts/${w1?.id}/finish`, { ...A, body: { notes: "Felt strong" } });
+    let j = r.json ?? {};
+    check("finish → 200 totals { volume 1000 kg, 3 sets, 2 exercises }, finished, notes kept", r.status === 200 && j.totals?.volume_kg === 1000 && j.totals?.sets === 3 && j.totals?.exercises === 2 && j.workout?.status === "finished" && j.workout?.notes === "Felt strong" && j.workout?.total_volume_kg === 1000 && j.workout?.total_sets === 3, j);
+    check("finish pays workout XP 40", j.xp_breakdown?.workout === 40, j.xp_breakdown);
+    check("first workout: no PRs yet (nothing to beat)", Array.isArray(j.prs) && j.prs.length === 0, j.prs);
+    check("…and earns the 'First Workout' badge (+50)", (j.badges_earned ?? []).some((b: any) => b.key === "first_workout" && b.xp_awarded === 50), j.badges_earned);
+    check("…and moves every active 'workouts' quest by one", qBefore.workouts!.every((q) => (j.quests_advanced ?? []).some((a: any) => a.key === q.key && a.progress === q.progress + 1)), j.quests_advanced);
+    check("finish response has xp_total, rank, level_up", typeof j.xp_total === "number" && j.rank?.rank_name && typeof j.level_up === "boolean", j);
+    r = await call("POST", `/api/workouts/${w1?.id}/finish`, { ...A, body: {} });
+    check("finish again → 200, same totals, xp_awarded 0", r.status === 200 && r.json?.xp_awarded === 0 && r.json?.totals?.volume_kg === 1000, r.json);
+    r = await set({ exercise_key: "push_up", set_number: 2, reps: 5 });
+    check("a set on a finished workout → 409", isErr(r, 409, "conflict"), r.json);
+    try {
+      const x = q1(`SELECT COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE user_id = '${idA}' AND kind = 'workout' AND ref_id = '${String(w1?.id).replace(/[^A-Z0-9]/g, "")}'`);
+      check("test D1: one xp_event 'workout' of 40 for this workout", x.n === 1 && x.xp === 40, x);
+    } catch (err) {
+      check("xp query ran", false, String(err).slice(0, 200));
+    }
+
+    // Ten workouts: 8 placeholder workout events (0 XP) in the TEST D1, then a real one → count 10.
+    try {
+      const now = new Date().toISOString();
+      d1Query(TEST_DB, `INSERT INTO xp_events (id, user_id, amount, kind, ref_id, created_at, updated_at) VALUES ${Array.from({ length: 8 }, (_, i) => `('TESTWX${RUN}A${i}', '${idA}', 0, 'workout', 'TESTFAKE${RUN}A${i}', '${now}', '${now}')`).join(", ")}`, true);
+    } catch (err) {
+      check("placeholder workout events written", false, String(err).slice(0, 200));
+    }
+    r = await call("POST", "/api/workouts", { ...A, body: {} });
+    const w2 = r.json?.workout;
+    w.push(w2?.id);
+    check("start a workout without a routine → 201", r.status === 201 && w2?.routine_id === null, r.json);
+    await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "barbell_bench_press", set_number: 1, reps: 8, weight_kg: 70 } });
+    await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "push_up", set_number: 1, reps: 20 } });
+    await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "plank", set_number: 1, reps: 0, seconds: 60 } });
+    r = await call("POST", `/api/workouts/${w2?.id}/finish`, { ...A, body: {} });
+    j = r.json ?? {};
+    const prKeys = (j.prs ?? []).map((p: any) => p.exercise_key).sort().join();
+    check("second workout: PRs on bench (70 > 65 kg) and push-ups (20 > 15 reps), not on the first plank", r.status === 200 && prKeys === "barbell_bench_press,push_up" && j.prs.find((p: any) => p.exercise_key === "barbell_bench_press")?.previous?.weight_kg === 65, j.prs);
+    check("…and the 10th workout earns 'Ten Workouts'", (j.badges_earned ?? []).some((b: any) => b.key === "workouts_10"), j.badges_earned);
+    r = await call("GET", `/api/workouts/${w2?.id}`, A);
+    check("GET the workout → is_pr set on the PR sets only", r.status === 200 && r.json.sets.filter((s: any) => s.is_pr).map((s: any) => s.exercise_key).sort().join() === "barbell_bench_press,push_up", r.json?.sets);
+
+    // Fifty: 39 more placeholders (0 XP), then a real one.
+    try {
+      const now = new Date().toISOString();
+      d1Query(TEST_DB, `INSERT INTO xp_events (id, user_id, amount, kind, ref_id, created_at, updated_at) VALUES ${Array.from({ length: 39 }, (_, i) => `('TESTWX${RUN}B${i}', '${idA}', 0, 'workout', 'TESTFAKE${RUN}B${i}', '${now}', '${now}')`).join(", ")}`, true);
+    } catch (err) {
+      check("placeholder workout events written", false, String(err).slice(0, 200));
+    }
+    r = await call("POST", "/api/workouts", { ...A, body: {} });
+    const w3 = r.json?.workout;
+    w.push(w3?.id);
+    await call("POST", `/api/workouts/${w3?.id}/sets`, { ...A, body: { exercise_key: "back_squat", set_number: 1, reps: 5, weight_kg: 100 } });
+    r = await call("POST", `/api/workouts/${w3?.id}/finish`, { ...A, body: {} });
+    check("the 50th workout earns 'Fifty Workouts'", r.status === 200 && (r.json?.badges_earned ?? []).some((b: any) => b.key === "workouts_50") && r.json?.totals?.volume_kg === 500, r.json?.badges_earned);
+    r = await call("GET", "/api/badges", A);
+    const earned = new Set((r.json?.items ?? []).filter((b: any) => b.earned_at).map((b: any) => b.key));
+    check("GET /api/badges: all three workout badges earned", ["first_workout", "workouts_10", "workouts_50"].every((k) => earned.has(k)), [...earned]);
+
+    // Delete a workout; an empty one cannot be finished.
+    r = await call("POST", "/api/workouts", { ...A, body: {} });
+    const w4 = r.json?.workout;
+    r = await call("POST", `/api/workouts/${w4?.id}/finish`, { ...A, body: {} });
+    check("finish a workout with no sets → 400", isErr(r, 400, "validation_failed"), r.json);
+    await call("POST", `/api/workouts/${w4?.id}/sets`, { ...A, body: { exercise_key: "push_up", set_number: 1, reps: 10 } });
+    r = await call("DELETE", `/api/workouts/${w4?.id}`, B);
+    check("B cannot delete A's workout → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("DELETE", `/api/workouts/${w4?.id}`, A);
+    check("DELETE /api/workouts/:id → deleted", r.status === 200 && r.json?.deleted === true, r.json);
+    r = await call("GET", `/api/workouts/${w4?.id}`, A);
+    check("the deleted workout → 404 (and its sets are gone)", isErr(r, 404, "not_found") && Number(q1(`SELECT COUNT(*) AS n FROM workout_sets WHERE workout_id = '${String(w4?.id).replace(/[^A-Z0-9]/g, "")}'`).n) === 0, r.json);
+
+    r = await call("GET", "/api/workouts?limit=2", A);
+    const p1 = r.json?.items ?? [];
+    check("GET /api/workouts?limit=2 → newest first + next_cursor", r.status === 200 && p1.length === 2 && p1[0].id === w3?.id && p1[1].id === w2?.id && typeof r.json?.next_cursor === "string", p1.map((x: any) => x.id));
+    r = await call("GET", `/api/workouts?limit=2&cursor=${r.json?.next_cursor}`, A);
+    check("next page → the first workout, no more pages", r.status === 200 && r.json?.items?.length === 1 && r.json.items[0].id === w1?.id && r.json?.next_cursor === null, r.json);
+    r = await call("GET", "/api/workouts?limit=500", A);
+    check("limit 500 → 400", isErr(r, 400, "validation_failed"), r.json);
+
+    r = await call("GET", "/api/workouts/calendar", A);
+    const day = (r.json?.days ?? []).find((d: any) => d.date === today);
+    check("GET /api/workouts/calendar → today: 3 workouts, 2060 kg", r.status === 200 && r.json?.month === today.slice(0, 7) && day?.workouts === 3 && day?.volume_kg === 2060, r.json);
+    r = await call("GET", "/api/workouts/calendar?month=2026-13", A);
+    check("calendar?month=2026-13 → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", "/api/workouts/stats", A);
+    const st = r.json ?? {};
+    const lastWeek = st.weekly_volume?.[11];
+    check("GET /api/workouts/stats → 12 weeks, this week last: 2060 kg, 3 workouts, 7 sets", r.status === 200 && st.weekly_volume?.length === 12 && lastWeek?.volume_kg === 2060 && lastWeek?.workouts === 3 && lastWeek?.sets === 7, st.weekly_volume?.slice(-2));
+    check("stats by_muscle: chest 5 sets, quads 1, abs 1", st.by_muscle?.chest?.sets === 5 && st.by_muscle?.quads?.sets === 1 && st.by_muscle?.abs?.sets === 1, st.by_muscle);
+    check("stats bests: bench 70 kg × 8, squat 100 kg × 5", st.bests?.some((b: any) => b.exercise_key === "barbell_bench_press" && b.weight_kg === 70 && b.reps === 8) && st.bests?.some((b: any) => b.exercise_key === "back_squat" && b.weight_kg === 100 && b.reps === 5), st.bests);
+  }
+
+  section("phase 4: bodyweight (§4.9)");
+  {
+    let r = await call("POST", "/api/bodyweight", { ...A, body: { date: today, weight_kg: 75.2 } });
+    const id1 = r.json?.entry?.id;
+    check("POST /api/bodyweight → 201 entry", r.status === 201 && r.json?.entry?.weight_kg === 75.2 && r.json?.entry?.date === today, r.json);
+    r = await call("POST", "/api/bodyweight", { ...A, body: { date: today, weight_kg: 75 } });
+    check("same day again → upsert (same id, 75 kg)", r.status === 201 && r.json?.entry?.id === id1 && r.json?.entry?.weight_kg === 75, r.json);
+    await call("POST", "/api/bodyweight", { ...A, body: { date: addDaysT(today, -1), weight_kg: 75.6 } });
+    r = await call("POST", "/api/bodyweight", { ...A, body: { date: addDaysT(today, 1), weight_kg: 75 } });
+    check("a day that has not come → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/bodyweight", { ...A, body: { date: today, weight_kg: 5 } });
+    check("5 kg → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("GET", "/api/bodyweight", A);
+    check("GET /api/bodyweight → 2 entries oldest first, latest 75", r.status === 200 && r.json?.items?.length === 2 && r.json.items[0].weight_kg === 75.6 && r.json?.latest?.weight_kg === 75, r.json);
+    r = await call("GET", "/api/bodyweight", B);
+    check("B sees none of A's entries", r.status === 200 && r.json?.items?.length === 0, r.json);
+  }
+
+  section("phase 4: progress photos in D1, signed links for 1 h (§4.9, no R2)");
+  {
+    const img = fxBytes("physique-1.jpg");
+    let r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "physique", taken_on: today, note: "Week 1", image: b64(img) } });
+    const p1 = r.json?.item;
+    const exp1 = Number(new URL(p1?.url ?? "/x", BASE).searchParams.get("exp"));
+    check("POST /api/progress-photos (drawn figure) → 201 { id, kind, taken_on, url, expires_at }", r.status === 201 && p1?.kind === "physique" && p1?.note === "Week 1" && p1?.bytes === img.length && typeof p1?.url === "string" && p1.url.startsWith("/api/signed/progress-photos/"), r.json);
+    check("the link expires in 1 h", Math.abs(exp1 * 1000 - (Date.now() + 3600_000)) < 120_000 && Math.abs(Date.parse(p1?.expires_at) - exp1 * 1000) < 1000, { exp1, expires_at: p1?.expires_at });
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "physique", taken_on: today, image: b64(fakeJpeg(1_600_000)) } });
+    check("1.6 MB → 413 photo_too_large (limit 1.5 MB)", isErr(r, 413, "photo_too_large"), r.json);
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "selfie", taken_on: today, image: b64(img) } });
+    check("kind 'selfie' → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "posture", taken_on: today, image: b64(new TextEncoder().encode("not a photo")) } });
+    check("not an image → 400 bad_photo", isErr(r, 400, "bad_photo"), r.json);
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "posture", taken_on: addDaysT(today, 2), image: b64(img) } });
+    check("taken_on in the future → 400", isErr(r, 400, "validation_failed"), r.json);
+    const img2 = fxBytes("posture-1.jpg");
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "posture", taken_on: addDaysT(today, -3), image: `data:image/jpeg;base64,${b64(img2)}` } });
+    const p2 = r.json?.item;
+    check("POST a posture photo as a data: URL → 201", r.status === 201 && p2?.kind === "posture", r.json);
+
+    r = await call("GET", "/api/progress-photos?kind=physique", A);
+    check("GET ?kind=physique → just that one", r.status === 200 && r.json?.items?.length === 1 && r.json.items[0].id === p1?.id, r.json?.items);
+    r = await call("GET", "/api/progress-photos", A);
+    const listed = r.json?.items ?? [];
+    check("GET /api/progress-photos → both, newest taken_on first, each with a fresh link", r.status === 200 && listed.length === 2 && listed[0].id === p1?.id && listed.every((x: any) => x.url && x.expires_at), listed.map((x: any) => x.kind));
+    r = await call("GET", "/api/progress-photos?kind=selfie", A);
+    check("GET ?kind=selfie → 400", isErr(r, 400, "validation_failed"), r.json);
+
+    r = await call("GET", p1?.url ?? "/x");
+    check("the signed link works with no session → the same bytes, image/jpeg", r.status === 200 && r.headers.get("content-type") === "image/jpeg" && sameBytes(r.bytes, img), { status: r.status, type: r.headers.get("content-type"), len: r.bytes.length });
+    const u1 = new URL(p1?.url ?? "/x", BASE);
+    const sig = u1.searchParams.get("sig") ?? "";
+    const flipped = sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0");
+    r = await call("GET", `${u1.pathname}?exp=${exp1}&sig=${flipped}`);
+    check("tampered signature → 403 bad_link", isErr(r, 403, "bad_link"), r.json);
+    r = await call("GET", `${u1.pathname}?exp=${exp1 + 86400}&sig=${sig}`);
+    check("stretched expiry with the old signature → 403 bad_link", isErr(r, 403, "bad_link"), r.json);
+    r = await call("GET", `/api/signed/progress-photos/${p2?.id}?exp=${exp1}&sig=${sig}`);
+    check("photo 1's signature on photo 2 → 403 bad_link", isErr(r, 403, "bad_link"), r.json);
+    r = await call("GET", u1.pathname);
+    check("no signature at all → 403 bad_link", isErr(r, 403, "bad_link"), r.json);
+    const past = Math.floor(Date.now() / 1000) - 10;
+    r = await call("GET", `${u1.pathname}?exp=${past}&sig=${hmac(`progress-photo:${p1?.id}:${past}`)}`);
+    check("a correctly signed link that expired 10 s ago → 403 link_expired", isErr(r, 403, "link_expired"), r.json);
+    const soon = Math.floor(Date.now() / 1000) + 600;
+    r = await call("GET", `${u1.pathname}?exp=${soon}&sig=${hmac(`progress-photo:${p1?.id}:${soon}`)}`);
+    check("…and the same scheme with a future expiry → 200 (so expiry, not the signature, refused it)", r.status === 200 && sameBytes(r.bytes, img), r.status);
+
+    try {
+      const ph = d1Query(TEST_DB, `SELECT kind, COUNT(*) AS n, MAX(length(bytes)) AS len FROM photos WHERE user_id = '${idA}' AND kind IN ('physique','posture','outfit') GROUP BY kind ORDER BY kind`, true);
+      check("test D1 photos table: one physique and one posture row, bytes stored", ph.length === 2 && ph[0].kind === "physique" && ph[0].len === img.length && ph[1].kind === "posture" && ph[1].len === img2.length, ph);
+    } catch (err) {
+      check("photos query ran", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/progress-photos", B);
+    check("B lists none of A's photos", r.status === 200 && r.json?.items?.length === 0, r.json);
+    r = await call("DELETE", `/api/progress-photos/${p1?.id}`, B);
+    check("B cannot delete A's photo → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("DELETE", `/api/progress-photos/${p2?.id}`, A);
+    check("DELETE /api/progress-photos/:id → deleted", r.status === 200 && r.json?.deleted === true, r.json);
+    r = await call("GET", p2?.url ?? "/x");
+    check("its (still signed) link → 404, the bytes are gone", isErr(r, 404, "not_found"), r.json);
+    check("test D1: the posture photo row is gone", Number(q1(`SELECT COUNT(*) AS n FROM photos WHERE user_id = '${idA}' AND kind = 'posture'`).n) === 0);
+  }
+
+  section("phase 4: focus settings and sessions (§4.10)");
+  const focusIds: string[] = [];
+  {
+    let r = await call("GET", "/api/focus/settings", A);
+    check("GET /api/focus/settings → defaults 6 a day, 25 min", r.status === 200 && r.json?.settings?.daily_goal === 6 && r.json?.settings?.default_length === 25, r.json);
+    r = await call("PATCH", "/api/focus/settings", { ...A, body: { daily_goal: 4 } });
+    check("PATCH { daily_goal: 4 } → saved, length kept", r.status === 200 && r.json?.settings?.daily_goal === 4 && r.json?.settings?.default_length === 25, r.json);
+    r = await call("PATCH", "/api/focus/settings", { ...A, body: { default_length: 30 } });
+    check("PATCH default_length 30 (not 25|50|90) → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/focus/settings", { ...A, body: {} });
+    check("PATCH {} → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/focus/settings", { ...A, body: { default_length: 50 } });
+    r = await call("GET", "/api/focus/settings", A);
+    check("GET reads back { 4, 50 }", r.json?.settings?.daily_goal === 4 && r.json?.settings?.default_length === 50, r.json);
+
+    r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 30 } });
+    check("start with length 30 → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/focus/sessions", { ...A, body: {} });
+    const s1 = r.json?.session;
+    check("POST /api/focus/sessions {} → 201 running, the default 50 min", r.status === 201 && s1?.status === "running" && s1?.length_min === 50 && s1?.visible_seconds === 0, r.json);
+    r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 25 } });
+    check("a second one while running → 409 with the running id", isErr(r, 409, "conflict") && r.json?.error?.session_id === s1?.id, r.json);
+    await sleep(3200);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/heartbeat`, { ...A, body: { visible: true } });
+    const v1 = r.json?.session?.visible_seconds;
+    check("heartbeat { visible: true } after ~3 s → counts those seconds", r.status === 200 && r.json?.counted_seconds >= 2 && r.json?.counted_seconds <= 10 && v1 === r.json?.counted_seconds, r.json);
+    await sleep(2200);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/heartbeat`, { ...A, body: { visible: false } });
+    check("heartbeat { visible: false } → counts nothing", r.status === 200 && r.json?.counted_seconds === 0 && r.json?.session?.visible_seconds === v1, r.json);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/heartbeat`, { ...A, body: { visible: "yes" } });
+    check("heartbeat with a bad body → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/heartbeat`, { ...B, body: { visible: true } });
+    check("B cannot heartbeat A's session → 404", isErr(r, 404, "not_found"), r.json);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/finish`, A);
+    check("finish after ~6 s of 50 min → failed (too_short), xp 0", r.status === 200 && r.json?.result === "failed" && r.json?.reason === "too_short" && r.json?.xp_awarded === 0 && r.json?.session?.status === "failed", r.json);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/finish`, A);
+    check("finish again → same answer, xp 0", r.status === 200 && r.json?.result === "failed" && r.json?.xp_awarded === 0, r.json);
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/heartbeat`, { ...A, body: { visible: true } });
+    check("heartbeat on a finished session → 409", isErr(r, 409, "conflict"), r.json);
+
+    // The finish rule without waiting 25 minutes: move started_at back in the TEST D1 only.
+    const cases: { label: string; back: number; visible: number; hb: number; lastVisible: 0 | 1; want: "done" | "failed"; reason: string | null; pct?: number }[] = [
+      { label: "25 min, 96 % visible → done", back: 1500, visible: 1440, hb: 5, lastVisible: 0, want: "done", reason: null, pct: 96 },
+      { label: "25 min, 80 % visible → failed (not_visible)", back: 1500, visible: 1200, hb: 5, lastVisible: 0, want: "failed", reason: "not_visible", pct: 80 },
+      { label: "length − 55 s, all visible → done (inside the 60 s grace)", back: 1445, visible: 1445, hb: 5, lastVisible: 0, want: "done", reason: null },
+      { label: "length − 90 s, all visible → failed (too_short)", back: 1410, visible: 1410, hb: 5, lastVisible: 0, want: "failed", reason: "too_short" },
+      { label: "88 % + the last 30 s since a visible heartbeat → 90 % → done", back: 1500, visible: 1320, hb: 30, lastVisible: 1, want: "done", reason: null },
+      { label: "88 % and the last heartbeat said hidden → failed", back: 1500, visible: 1320, hb: 30, lastVisible: 0, want: "failed", reason: "not_visible" },
+    ];
+    let focusXp = 0;
+    let doneCount = 0;
+    for (const k of cases) {
+      r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 25 } });
+      const s = r.json?.session;
+      focusIds.push(s?.id);
+      try {
+        d1Query(TEST_DB, `UPDATE focus_sessions SET started_at = ${nowMinus(k.back)}, last_heartbeat_at = ${nowMinus(k.hb)}, visible_seconds = ${k.visible}, last_visible = ${k.lastVisible} WHERE id = '${String(s?.id).replace(/[^A-Z0-9]/g, "")}' AND user_id = '${idA}'`, true);
+      } catch (err) {
+        check("test D1 focus time shift written", false, String(err).slice(0, 200));
+      }
+      r = await call("POST", `/api/focus/sessions/${s?.id}/finish`, A);
+      const j = r.json ?? {};
+      const ok = r.status === 200 && j.result === k.want && j.reason === k.reason && j.session?.status === k.want && (k.pct === undefined || j.session?.visible_pct === k.pct) && (k.want === "done" ? j.xp_breakdown?.focus === 30 : j.xp_awarded === 0);
+      check(`focus rule: ${k.label}${k.want === "done" ? ", xp 30" : ", xp 0"}`, ok, { result: j.result, reason: j.reason, pct: j.session?.visible_pct, elapsed: j.session?.elapsed_seconds, vis: j.session?.visible_seconds, xp: j.xp_breakdown });
+      if (k.want === "done") {
+        focusXp += j.xp_breakdown?.focus ?? 0;
+        if (doneCount === 0) {
+          check("…the first done session earns 'Locked In' (first_focus)", (j.badges_earned ?? []).some((b: any) => b.key === "first_focus"), j.badges_earned);
+          check("…and moves every active 'focus_sessions' quest by one", qBefore.focus_sessions!.every((q) => (j.quests_advanced ?? []).some((a: any) => a.key === q.key && a.progress === q.progress + 1)), j.quests_advanced);
+        }
+        doneCount++;
+      }
+    }
+    check("three sessions done → 90 focus XP", focusXp === 90 && doneCount === 3, { focusXp, doneCount });
+
+    // A session left running for hours is closed as failed when the next one starts.
+    r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 25 } });
+    const stale = r.json?.session;
+    try {
+      d1Query(TEST_DB, `UPDATE focus_sessions SET started_at = ${nowMinus(3 * 3600)} WHERE id = '${String(stale?.id).replace(/[^A-Z0-9]/g, "")}' AND user_id = '${idA}'`, true);
+    } catch (err) {
+      check("test D1 stale shift written", false, String(err).slice(0, 200));
+    }
+    r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 25 } });
+    const s9 = r.json?.session;
+    check("a session left running 3 h is closed (failed) and a new one starts → 201", r.status === 201 && r.json?.closed_stale === stale?.id && s9?.status === "running", r.json);
+    r = await call("POST", `/api/focus/sessions/${s9?.id}/abandon`, A);
+    check("abandon → failed, no XP", r.status === 200 && r.json?.session?.status === "failed" && r.json?.session?.xp_awarded === 0, r.json);
+    r = await call("POST", `/api/focus/sessions/${s9?.id}/abandon`, A);
+    check("abandon again → 409", isErr(r, 409, "conflict"), r.json);
+
+    r = await call("POST", "/api/focus/sessions", { ...A, body: { length_min: 90 } });
+    const s10 = r.json?.session;
+    r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "pushups" } });
+    check("break { pushups } without reps → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "yoga", reps: 5 } });
+    check("break kind 'yoga' → 400", isErr(r, 400, "validation_failed"), r.json);
+    const t0 = Date.now();
+    r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "pushups", reps: 20 } });
+    const j = r.json ?? {};
+    check("POST …/breaks { pushups, 20 } → 201 break row, xp 10, session broken, exercises_done 1", r.status === 201 && j.break?.kind === "pushups" && j.break?.reps === 20 && j.break?.xp_awarded === 10 && j.session?.status === "broken" && j.session?.exercises_done === 1 && typeof j.session?.ended_at === "string", j);
+    check("…break_until = now + 15 min", Math.abs(Date.parse(j.break_until) - (t0 + 15 * 60_000)) < 60_000, j.break_until);
+    check("…a broken session counts for the 'focus_sessions' quest (4th: 3 done + this one)", qBefore.focus_sessions!.every((q) => q.progress + 3 >= q.target || (j.quests_advanced ?? []).some((a: any) => a.key === q.key && a.progress === q.progress + 4)), { advanced: j.quests_advanced, before: qBefore.focus_sessions });
+    r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "breathing", seconds: 60 } });
+    check("a second break on a broken session → 409", isErr(r, 409, "conflict"), r.json);
+    r = await call("GET", "/api/focus/sessions?limit=50", A);
+    const statuses = (r.json?.items ?? []).map((x: any) => x.status);
+    check("GET /api/focus/sessions → 10 sessions: 3 done, 1 broken, 6 failed", r.status === 200 && statuses.length === 10 && statuses.filter((s: string) => s === "done").length === 3 && statuses.filter((s: string) => s === "broken").length === 1 && statuses.filter((s: string) => s === "failed").length === 6, statuses);
+    try {
+      const x = d1Query(TEST_DB, `SELECT kind, COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE user_id = '${idA}' AND kind IN ('focus','focus_break') GROUP BY kind ORDER BY kind`, true);
+      check("test D1: xp_events focus 3 × 30, focus_break 1 × 10", x.length === 2 && x[0].kind === "focus" && x[0].n === 3 && x[0].xp === 90 && x[1].n === 1 && x[1].xp === 10, x);
+    } catch (err) {
+      check("focus xp query ran", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/focus/journey", A);
+    check("GET /api/focus/journey → today 1 exercise of goal 4, total 1, streak 1 day", r.status === 200 && r.json?.today_exercises === 1 && r.json?.goal === 4 && r.json?.total_exercises === 1 && r.json?.streak_days === 1 && typeof r.json?.last_exercise_at === "string" && r.json?.encouragement?.includes("3 more"), r.json);
+  }
+
+  section("phase 4: breathing (§4.10): XP 10, or completes a plan task and pays its XP");
+  {
+    let r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "square", minutes: 3 } });
+    check("pattern 'square' → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "box", minutes: 0 } });
+    check("0 minutes → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "box", minutes: 3 } });
+    check("POST /api/breathing/sessions { box, 3 } → 201, xp 10, no task", r.status === 201 && r.json?.session?.pattern === "box" && r.json?.session?.xp_awarded === 10 && r.json?.xp_breakdown?.breathing === 10 && r.json?.task === null, r.json);
+    check("…moves every active 'breathing' quest by one", qBefore.breathing!.every((q) => q.progress + 1 > q.target || (r.json?.quests_advanced ?? []).some((a: any) => a.key === q.key && a.progress === q.progress + 1)), r.json?.quests_advanced);
+
+    r = await call("POST", "/api/tasks", { ...A, body: { title: "Box breathing, 5 minutes", minutes: 5, slot: "morning", xp: 20, date: today, recurrence: "none" } });
+    const task = r.json?.task;
+    check("A adds a breathing task for today → 201", r.status === 201 && task?.id, r.json);
+    r = await call("POST", "/api/breathing/sessions", { ...B, body: { pattern: "478", minutes: 5, plan_task_id: task?.id } });
+    check("B cannot complete A's task with a breathing session → 404", isErr(r, 404, "not_found"), r.json);
+    const qb = (await call("GET", "/api/quests", A)).json?.items ?? [];
+    r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "478", minutes: 5, plan_task_id: task?.id } });
+    const j = r.json ?? {};
+    check("breathing with plan_task_id → 201, the task is done, XP = the task's 20 (no extra 10)", r.status === 201 && j.task?.id === task?.id && j.task?.status === "done" && j.xp_breakdown?.task === 20 && j.xp_breakdown?.breathing === 0 && j.session?.plan_task_id === task?.id, j);
+    const qa = (await call("GET", "/api/quests", A)).json?.items ?? [];
+    const moved = (m: string) => qa.filter((q: any) => q.metric === m).map((q: any) => q.progress - (qb.find((x: any) => x.key === q.key)?.progress ?? 0));
+    check("…the breathing quest moved exactly once, the tasks quest by the task", moved("breathing").every((d: number, i: number) => d === 1 || qa.filter((q: any) => q.metric === "breathing")[i].progress === qa.filter((q: any) => q.metric === "breathing")[i].target) && moved("tasks").every((d: number) => d <= 1), { breathing: moved("breathing"), tasks: moved("tasks") });
+    r = await call("GET", "/api/plan/today", A);
+    check("GET /api/plan/today shows the breathing task done", allTasks(r.json).find((t: any) => t.id === task?.id)?.status === "done");
+    r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "coherence", minutes: 2, plan_task_id: task?.id } });
+    check("again on the same (done) task → the task pays 0, the session pays 10", r.status === 201 && r.json?.xp_breakdown?.task === 0 && r.json?.xp_breakdown?.breathing === 10, r.json?.xp_breakdown);
+    r = await call("GET", "/api/breathing/sessions", A);
+    check("GET /api/breathing/sessions → 3, newest first", r.status === 200 && r.json?.items?.length === 3 && r.json.items[0].pattern === "coherence", r.json?.items?.map((x: any) => x.pattern));
+    r = await call("GET", "/api/focus/journey", A);
+    check("journey: breathing counts as a focus exercise → 4 today = goal hit", r.status === 200 && r.json?.today_exercises === 4 && r.json?.total_exercises === 4 && r.json?.encouragement?.startsWith("Goal hit"), r.json);
+  }
+
+  section("phase 4: quests after all of it (§6.3)");
+  {
+    const r = await call("GET", "/api/quests", A);
+    const items = r.json?.items ?? [];
+    const expect: Record<string, number> = { workouts: 3, focus_sessions: 4, breathing: 3 };
+    const got = Object.keys(expect).map((m) => ({ m, qs: items.filter((q: any) => q.metric === m).map((q: any) => ({ key: q.key, progress: q.progress, target: q.target, done: !!q.completed_at })) }));
+    const ok = got.every(({ m, qs }) => qs.every((q: any) => {
+      const before = qBefore[m]!.find((b) => b.key === q.key)?.progress ?? 0;
+      const want = Math.min(q.target, before + expect[m]!);
+      return q.progress === want && q.done === (want >= q.target);
+    }));
+    check("workouts +3, focus_sessions +4 (3 done + 1 broken), breathing +3; completed where the target was reached", ok, got);
+  }
+
+  section("phase 4: stats overview with real rows (§4.13: 12 weeks, 30 days)");
+  {
+    let r = await call("GET", "/api/stats/overview", A);
+    const weeks: string[] = r.json?.weeks ?? [];
+    const thisMonday = weeks[11] ?? "";
+    check("GET /api/stats/overview → 12 weeks, Mondays 7 days apart, this week last", r.status === 200 && weeks.length === 12 && r.json?.today === today && thisMonday <= today && addDaysT(thisMonday, 7) > today && weeks.every((w, i) => i === 0 || addDaysT(weeks[i - 1]!, 7) === w), weeks);
+    // Rows from earlier weeks, written straight into the TEST D1 for A.
+    const wk3 = addDaysT(thisMonday, -21 + 2);
+    const day10 = addDaysT(today, -10);
+    const wk4 = addDaysT(thisMonday, -28);
+    try {
+      d1Query(TEST_DB, [
+        `INSERT INTO workouts (id, user_id, routine_id, date, started_at, ended_at, notes, total_volume_kg, total_sets, created_at, updated_at) VALUES ('TESTSTATW${RUN}', '${idA}', NULL, '${wk3}', '${wk3}T12:00:00.000Z', '${wk3}T13:00:00.000Z', NULL, 500, 5, '${wk3}T12:00:00.000Z', '${wk3}T13:00:00.000Z')`,
+        `INSERT INTO xp_events (id, user_id, amount, kind, ref_id, created_at, updated_at) VALUES ('TESTSTATX${RUN}', '${idA}', 77, 'streak', 'TESTSTATX${RUN}', '${wk3}T12:00:00.000Z', '${wk3}T12:00:00.000Z')`,
+        `INSERT INTO meals (id, user_id, date, scan_id, name, calories, protein_g, carbs_g, fat_g, items, logged_at, created_at, updated_at) VALUES ('TESTSTATM${RUN}', '${idA}', '${day10}', NULL, 'Test meal', 640, 30, 60, 20, NULL, '${day10}T12:00:00.000Z', '${day10}T12:00:00.000Z', '${day10}T12:00:00.000Z')`,
+        `INSERT INTO confidence_history (id, user_id, week_start, score, social, fitness, mindset, completion_pct, created_at, updated_at) VALUES ('TESTSTATC${RUN}', '${idA}', '${wk4}', 55, 50, 60, 55, 40, '${wk4}T12:00:00.000Z', '${wk4}T12:00:00.000Z')`,
+      ].join("; "), true);
+    } catch (err) {
+      check("past rows written to the test D1", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/stats/overview", A);
+    const s = r.json ?? {};
+    const xpTotalNow = (await call("GET", "/api/xp", A)).json?.total;
+    const xpw = (s.xp_per_week ?? []).map((x: any) => x.xp);
+    check("xp_per_week: 12 weeks; 77 three weeks ago; this week = all the rest", s.xp_per_week?.length === 12 && xpw[8] === 77 && xpw[11] === xpTotalNow - 77 && xpw.reduce((a: number, b: number) => a + b, 0) === xpTotalNow && s.xp_per_week[11].week_start === thisMonday, { xpw, xpTotalNow });
+    const wpw = (s.workouts_per_week ?? []).map((x: any) => x.count);
+    check("workouts_per_week: 3 this week, 1 three weeks ago, 0 elsewhere", wpw.length === 12 && wpw[11] === 3 && wpw[8] === 1 && wpw.reduce((a: number, b: number) => a + b, 0) === 4, wpw);
+    const meals = (await call("GET", "/api/meals", A)).json?.totals?.calories ?? -1;
+    const cpd = s.calories_per_day ?? [];
+    check("calories_per_day: 30 days ending today; today = today's meals; 640 ten days ago", cpd.length === 30 && cpd[29]?.date === today && cpd[29]?.calories === meals && cpd[19]?.date === day10 && cpd[19]?.calories === 640 && cpd[0]?.date === addDaysT(today, -29), { first: cpd[0], d10: cpd[19], last: cpd[29], meals });
+    // This week's row was written by the quiz (the weekly cron already moved the profile's score on to next week).
+    let quizScore: unknown = null;
+    try {
+      quizScore = q1(`SELECT score FROM confidence_history WHERE user_id = '${idA}' AND week_start = '${thisMonday}'`).score;
+    } catch (err) {
+      check("confidence_history query ran", false, String(err).slice(0, 200));
+    }
+    const conf = s.confidence ?? [];
+    check("confidence: this week's stored score and the 55 four weeks ago, oldest first, nothing from next week", conf.length === 2 && conf[0].week_start === wk4 && conf[0].score === 55 && conf[1].week_start === thisMonday && conf[1].score === quizScore, { conf, quizScore });
+    const week = (await call("GET", "/api/plan/week", A)).json?.days ?? [];
+    const upTo = flat(week.filter((d: any) => d.date <= today));
+    const pct = upTo.length ? Math.round((upTo.filter((t: any) => t.status === "done").length / upTo.length) * 100) : null;
+    const cp = s.completion_pct ?? [];
+    check("completion_pct: this week = done / tasks up to today; weeks with no plan are null", cp.length === 12 && cp[11]?.pct === pct && cp.slice(0, 11).every((x: any) => x.pct === null), { this_week: cp[11], pct, earlier: cp.slice(0, 11).map((x: any) => x.pct) });
+    try {
+      const n = Number(q1(`SELECT COUNT(*) AS n FROM scans WHERE user_id = '${idA}' AND deleted_at IS NULL`).n);
+      check(`scans: A's ${n} scans of the last 30 days, each { id, kind, created_at, score }`, Array.isArray(s.scans) && s.scans.length === n && s.scans.every((x: any) => x.id && ["physique", "food", "posture", "outfit"].includes(x.kind) && x.created_at && (x.kind !== "physique" || (typeof x.score === "number" && x.score >= 1 && x.score <= 10))), s.scans);
+    } catch (err) {
+      check("scan count query ran", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/workouts/stats", A);
+    check("workouts/stats now shows the 500 kg three weeks ago too", r.json?.weekly_volume?.[8]?.volume_kg === 500 && r.json?.weekly_volume?.[8]?.workouts === 1, r.json?.weekly_volume?.[8]);
+    r = await call("GET", "/api/stats/overview", B);
+    check("B's overview has none of A's rows", r.status === 200 && r.json?.workouts_per_week?.every((x: any) => x.count === 0) && r.json?.calories_per_day?.every((x: any) => x.calories === 0) && r.json?.scans?.length === 0, r.json?.workouts_per_week);
+  }
+
+  section("phase 4: export covers the new tables");
+  {
+    const r = await call("GET", "/api/export", A);
+    const t = r.json?.tables ?? {};
+    const want = ["workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
+    check("export has workouts, sets, routines, bodyweight, progress photos, focus sessions/breaks/settings, breathing (A's rows)", want.every((k) => Array.isArray(t[k]) && t[k].length > 0 && t[k].every((x: any) => x.user_id === userA?.id)), Object.fromEntries(want.map((k) => [k, t[k]?.length])));
+    check("export photos include the progress photo's bytes", (t.photos ?? []).some((p: any) => p.kind === "physique" && typeof p.bytes === "string" && p.bytes.length > 1000), (t.photos ?? []).map((p: any) => p.kind));
   }
 }
 

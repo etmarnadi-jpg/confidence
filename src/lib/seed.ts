@@ -7,6 +7,7 @@ import questsJson from "../seed/quests.json";
 import badgesJson from "../seed/badges.json";
 import quizJson from "../seed/quiz.json";
 import voicePromptsJson from "../seed/prompts.json";
+import exercisesJson from "../seed/exercises.json";
 import type { LibraryTask, Program } from "./plan-shape";
 
 export interface QuestDef {
@@ -58,3 +59,17 @@ export interface VoicePrompt {
   category: string;
 }
 export const VOICE_PROMPTS = voicePromptsJson as VoicePrompt[];
+
+export interface ExerciseDef {
+  key: string;
+  name: string;
+  muscle_group: string;
+  secondary_muscles: string[];
+  equipment: "barbell" | "dumbbell" | "machine" | "cable" | "bodyweight" | "kettlebell" | "band";
+  kind: "reps" | "time" | "distance";
+  bodyweight: 0 | 1;
+}
+export const EXERCISES = exercisesJson as ExerciseDef[];
+export const EXERCISE_BY_KEY = new Map(EXERCISES.map((e) => [e.key, e]));
+export const MUSCLE_GROUPS = [...new Set(EXERCISES.map((e) => e.muscle_group))].sort();
+export const EQUIPMENT = ["barbell", "dumbbell", "machine", "cable", "bodyweight", "kettlebell", "band"] as const;

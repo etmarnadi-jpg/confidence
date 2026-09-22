@@ -13,6 +13,8 @@ const STATUS = {
   forbidden: 403,
   invite_required: 403,
   age_required: 403,
+  link_expired: 403,
+  bad_link: 403,
   not_found: 404,
   conflict: 409,
   no_freeze_left: 409,

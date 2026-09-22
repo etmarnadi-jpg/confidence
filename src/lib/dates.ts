@@ -67,3 +67,30 @@ export function secondsToLocalMidnight(tz: string, now: Date = new Date()): numb
   const elapsed = get("hour") * 3600 + get("minute") * 60 + get("second");
   return Math.max(1, 86_400 - elapsed);
 }
+
+/** Minutes `tz` is ahead of UTC at `instant` (e.g. -420 for Los Angeles in summer). */
+export function tzOffsetMinutes(tz: string, instant: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / 60_000);
+}
+
+/** The UTC instant (ISO string) of local midnight at the start of `date` in `tz`. */
+export function localMidnightUtc(tz: string, date: string): string {
+  const guess = Date.parse(`${date}T00:00:00Z`);
+  const off = tzOffsetMinutes(tz, new Date(guess));
+  let t = guess - off * 60_000;
+  const off2 = tzOffsetMinutes(tz, new Date(t));
+  if (off2 !== off) t = guess - off2 * 60_000;
+  return new Date(t).toISOString();
+}

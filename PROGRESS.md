@@ -468,3 +468,83 @@ outfit 15 ms, everything else ≤ 10 ms. Same free-plan 10 ms risk as Phases 1�
   user's name as git author (local repo, no remote). The repo's own git
   config is now "Confidence builder <noreply@anthropic.com>" so no new
   commit will. Rewriting the two old commits needs Ethan's OK.
+
+- 2026-09-22T04:59:11.445Z test run against confidence-test.etmarnadi.workers.dev: Phase 4: 473 checks passed, 1 failed, 0 skipped
+  (The one failure was the test harness, not the Worker: this run started less than a minute
+  after the previous run's 11-login rate-limit check, so its first magic-link got 429 from
+  that still-full window. Fixed: the suite now waits out and retries once any 429 it did not
+  ask for; the rate-limit check itself does not pace, so it still sees its 429.)
+
+---
+
+## Phase 4: workout, focus, breathing, stats — DONE 22 September 2026
+
+Check: live `/status` → the Phase 4 line below (every Phase 1–3 check still in the run).
+
+### Seed
+`src/seed/exercises.json`: 200 exercises (16 muscle groups, all 7 kinds of equipment,
+177 reps / 14 time / 9 distance). `npm run seed:build` writes `migrations/0008_exercises.sql`
+(200 rows); the tables are in `migrations/0007_workout_focus.sql`. Both applied to both D1s;
+live D1 `SELECT COUNT(*) FROM exercises` → 200 (the suite reads it every run, read-only).
+
+### Routes done (all: session + `age_required`, zod bodies, rate-limited, logged)
+| Route | Verified by (API suite) |
+|---|---|
+| gate on all 32 routes below | 401 without a session; 403 `age_required` for a fresh user D (then deleted) |
+| `GET /api/exercises?q=&muscle=&equipment=` | 200 items; chest / kettlebell / "squat"+barbell filters; unknown muscle or equipment → 400 |
+| `GET/POST /api/routines`, `GET/PATCH/DELETE /api/routines/:id` | unknown exercise / no exercises → 400; order, rest 90 default; PATCH replaces the list; B → 404 ×3; delete → 404 after |
+| `POST /api/workouts { routine_id? }` | 201 open with the routine's targets, stamps last_used_at; unknown routine 404; second open one → 409 with its id |
+| `POST /api/workouts/:id/sets` (upsert), `DELETE …/sets/:setId` | upsert keeps the id; 5 bad bodies → 400; B → 404; finished workout → 409 |
+| `POST /api/workouts/:id/finish { notes? }` | totals 1000 kg / 3 sets / 2 exercises; xp_event `workout` 40 (one row in the test D1); twice → 0; empty workout → 400; PRs on the 2nd workout (bench 70 > 65 kg, push-ups 20 > 15), not on a first-time exercise; `is_pr` on those sets only |
+| workout badges | First Workout (1st), Ten Workouts (10th), Fifty Workouts (50th) each fired by a real finish; the counts in between were made with 0-XP placeholder `workout` events in the TEST D1 |
+| quest `workouts` | +1 per finish (3), completes and pays at its target |
+| `DELETE /api/workouts/:id`, `GET /api/workouts?limit=&cursor=`, `GET /api/workouts/:id` | sets gone with it; paging newest first; limit 500 → 400 |
+| `GET /api/workouts/calendar?month=`, `GET /api/workouts/stats` | today 3 workouts 2060 kg; bad month 400; 12 weeks, by_muscle (chest 5 sets …), bests (bench 70×8, squat 100×5), a past-week row shows in week 8 |
+| `GET/POST /api/bodyweight` | upsert per day; future / 5 kg → 400; B sees none |
+| `POST/GET /api/progress-photos`, `DELETE /api/progress-photos/:id` | drawn fixture stored in D1 `photos` (kind physique / posture), bytes checked in the test D1; 1.6 MB → 413; bad kind / not an image / future date → 400; kind filter; B lists none, cannot delete |
+| `GET /api/signed/progress-photos/:id?exp=&sig=` (added, no session) | same bytes back; tampered signature, stretched expiry, another photo's signature, no signature → 403 `bad_link`; a correctly signed link 10 s past expiry → 403 `link_expired` (and the same scheme with a future expiry → 200); deleted photo → 404 |
+| `GET/PATCH /api/focus/settings` | defaults 6 / 25; saved; length 30 / empty → 400 |
+| `POST /api/focus/sessions`, `…/heartbeat`, `…/finish`, `…/abandon` | running; one at a time (409); visible heartbeats add the real seconds, hidden add 0; finish rule tested by moving `started_at` back in the TEST D1: 96 % → done 30 XP, 80 % → failed, length−55 s → done, length−90 s → failed, 88 % + a visible last heartbeat → 90 % done, 88 % + hidden → failed; first done → "Locked In" badge; a session left running 3 h is closed as failed by the next start; abandon → failed, again 409 |
+| `POST /api/focus/sessions/:id/breaks` | 201, xp 10, session broken, exercises_done 1, break_until = now + 15 min, counts for the focus_sessions quest; second break 409; bad kind / no reps → 400 |
+| `GET /api/focus/sessions`, `GET /api/breathing/sessions` (added) | history, newest first |
+| `GET /api/focus/journey` | today / goal / total / streak_days / encouragement / last_exercise_at; breathing counts as an exercise |
+| `POST /api/breathing/sessions { pattern, minutes, plan_task_id? }` | no task → 10 XP; with a task → the task is done and pays its own 20 (no extra 10), breathing quest +1 exactly once; again on the done task → 10; B with A's task → 404 |
+| `GET /api/stats/overview` | 12 weeks; with past rows written into the TEST D1 (a workout and 77 XP three weeks ago, a 640 kcal meal 10 days ago, a score of 55 four weeks ago): xp_per_week 77 in week 8 and the rest this week (sum = XP total); workouts_per_week 3 / 1; calories_per_day 30 days, today = today's meals, 640 on day −10; confidence rows oldest first, none from next week; completion_pct this week = done / tasks up to today, earlier weeks null; scans = A's scans; B sees none of it |
+
+Export and account delete cover all 10 new tables (0 rows left for both users; A's delete
+now removes 2 photos: avatar + progress photo).
+
+### Deviations from the spec, and why
+- **No R2 (Ethan).** Progress photos go in D1 `photos` with kind physique/posture/outfit;
+  `progress_photos.r2_key` is named `photo_id`. Refused over 1.5 MB (not 4 MB). "Signed
+  URLs, 1 h" = `GET /api/signed/progress-photos/:id?exp=&sig=`, HMAC-SHA256 with
+  SESSION_SECRET over the id and expiry, no session needed (so it works in an image tag).
+- The progress-photo upload stores the photo without a `save: true` flag: that route has
+  no other purpose, and §4.9 gives its body exactly (like the avatar in Phase 1). No
+  moderation call on it (this phase adds no model calls).
+- Added columns: `workouts.date`, `focus_sessions.date/visible_seconds/last_heartbeat_at/last_visible`,
+  `focus_breaks.date`, `breathing_sessions.date/xp_awarded`; UNIQUE (workout, exercise, set
+  number) so sets upsert. Added routes: signed photo read, focus and breathing history.
+- One open workout at a time (409 with its id), like focus sessions.
+- A PR = beating the best earlier set of that exercise (heavier, or as heavy with more reps,
+  or longer hold). An exercise's first time is not a PR (nothing to beat).
+- Heartbeats count at most 60 s each; the gap before finish counts only if the last
+  heartbeat said visible. Visible % is of the elapsed time, capped at the length.
+- A focus break pays 10 and the session no 30 (it ended early); a broken session still
+  counts for the focus_sessions quest (§6.3). Breathing without a task pays 10 as a
+  `focus_break` XP event (the §3 kinds have no `breathing`).
+- A running focus session more than 1 h past its length is closed as failed when the next
+  one starts, so a closed app cannot block focus forever.
+- Stats: completion is counted only up to today; weeks with no tasks are `null`. XP weeks
+  use the user's local midnight (`localMidnightUtc`, unit-tested incl. DST and +5:30).
+- Task completion moved from `routes/plans.ts` to `lib/tasks.ts` (shared with breathing);
+  behaviour unchanged, every Phase 2 check still passes.
+- No time override exists anywhere in the Worker: the finish rule and stale-session tests
+  write `started_at` straight into the TEST D1 with wrangler.
+
+### Not verified
+- Real 25/50/90-minute sessions in a browser (the rule was tested with shifted times).
+- Workouts 2–9 and 11–49 are 0-XP placeholder events in the test D1, not real workouts.
+- CPU per request for the new routes was not measured with `wrangler tail` this phase.
+
+- 2026-09-22T05:09:11.065Z test run against confidence-test.etmarnadi.workers.dev: Phase 4: 474 checks passed, 0 failed, 0 skipped
