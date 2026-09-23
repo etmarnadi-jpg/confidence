@@ -21,8 +21,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 | A backend additions and assets | GREEN (manager checked 23 Sep, 37/37 own checks, suite 686 ×3, commit 00f408a) |
 | B front-end foundation and marketing | GREEN (manager checked 23 Sep: home page pixel-matches the look file at 390/1440, sign-in link not swallowed by the offline cache, zero style/watermark hits; commit b8bc9b0) |
 | C onboarding, sign-in, Today, task sheet, Ranks | GREEN (manager checked 23 Sep: both e2e specs green in the manager's run; commits 49b0fd6, 5356c77) |
-| D Train, workout, Focus, Breathing | building |
-| E Coach, scans, voice, chat, recipes, Stats | not started |
+| D Train, workout, Focus, Breathing | GREEN (manager checked 23 Sep: suite 686/686 on the test Worker, no 1102; phase-d spec green (workout 40, XP +90 = xp_awarded, break +10, breathing task done); focus spec green (hidden user Left early 0 XP, visible user Done +30); commits effa499, 3ea31bf) |
+| E Coach, scans, voice, chat, recipes, Stats | building |
 | F You, Friends, Challenges, Settings, Admin, push | not started |
 | G-manager full check | not started |
 
@@ -1274,6 +1274,13 @@ Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase C, 
 
 ---
 
+## Phase D report for Ethan (manager checked, 23 September 2026)
+- Works (seen): making a workout routine, logging sets and finishing a workout, the focus timer (stay on the page and you get the points, leave it and you do not), breaks, breathing, weight log and progress photos.
+- Link: https://confidence.etmarnadi.workers.dev
+- Broken: nothing found. Two small layout fixes are noted for the final check (the phone menu bar covers the bottom of the breathing bar while it runs; the empty Train screen shows two green buttons).
+
+PROGRESS: Phase D verified by manager
+
 ## Phase D: Train, live workout, picker, Focus, focus live, Breathing
 
 Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase D, §1, §8 (8.5, 8.6,
@@ -1430,3 +1437,5 @@ ticked. +N XP.".
 - The Notifications-on "Done" state (no push subscription exists until Phase F).
 - The imperial/metric display of the Train key-values for a metric user (the e2e user was imperial;
   metric is only seen in sample mode).
+
+- 2026-09-23T22:13:14.638Z test run against confidence-test.etmarnadi.workers.dev: Phase D: 686 checks passed, 0 failed, 0 skipped — green run 4 in a row (code 1ee8335407d8)
