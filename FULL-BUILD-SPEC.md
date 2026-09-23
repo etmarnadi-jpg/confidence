@@ -548,3 +548,22 @@ real traffic.
      `text_model` and `vision_model` are "online", else OFFLINE.
 8.29 Today quests section sub-line (10.4): "<n> goals. 150 XP each."
      with n = the number of this week's quests.
+8.30 Today (10.4) quests and plan controls (parity rows 12 and 16;
+     manager decision, 23 Sep, during Phase C):
+     * Under the quests table, a Quiet "Add a quest" (hidden when 6 are
+       active) opens a sheet (6.20): mono label "THIS WEEK · 150 XP",
+       H2 "Add a quest", title input ("Quest"), metric as choice tiles
+       (Conversations, Workouts, Evening reviews, Focus sessions, Scans,
+       Tasks, Breathing → the API's `metric` values), target as the
+       number stepper (1–100, default 3), Primary "Add quest" →
+       `POST /api/quests { custom_title, metric, target }`.
+     * Tapping a quest row opens a sheet with the quest title as H2,
+       its progress line, and a Secondary "Remove this quest" with the
+       confirm pattern (Cancel / Remove) → `DELETE /api/quests/:key`.
+     * In the top-left tile, next to the Quiet "Stats" and "Ranks", a
+       Quiet "New plan" opens a sheet: H2 "Plan this week again", a
+       textarea labelled "What happened this week" (prefilled from the
+       plan's note; saved with `PUT /api/plan/note`), and Primary "Make
+       a new plan" → `POST /api/plan/generate { note }` (busy label
+       "PLANNING"; a 429 `limit_reached` shows the Limit tile sentence
+       "Plan changes reset at midnight." in the sheet). One a day.

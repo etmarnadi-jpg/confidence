@@ -1,1 +1,1 @@
-- [Confidence backend phase facts](project_confidence_backend.md) — test Worker, /status streak, USER_TABLES, CPU (D1 blob hex), moderation cache, git author, 429 retry, plan split, API.md gen
+- [Confidence build phase facts](project_confidence_backend.md) — test Worker, /status streak, --phase, USER_TABLES, CPU, tail, assets, git author, Phase B web/ facts
