@@ -567,3 +567,15 @@ real traffic.
        a new plan" → `POST /api/plan/generate { note }` (busy label
        "PLANNING"; a 429 `limit_reached` shows the Limit tile sentence
        "Plan changes reset at midnight." in the sheet). One a day.
+8.31 Builder copy and small layout choices (manager decision, 23 Sep,
+     at the Phase D check). The copy lines and choices listed in
+     PROGRESS.md under Phase D "Copy I added" and "Deviations and
+     choices" (routine editor sheet, "Start a workout" picks the next
+     routine, picker filters in the browser, breathing rounds) are
+     accepted as spec. From Phase E on, a builder MAY add plain copy
+     for empty states, labels, confirms and notes, and may compose an
+     unlisted sheet from existing components, WITHOUT stopping, provided
+     every line is listed under "Copy I added" in its PROGRESS record,
+     follows design spec §8 (no "!", no em dash, no banned word) and
+     passes the looks-AI list. Tokens, new components, route shapes and
+     copy that the specs already fix still need a stop.
