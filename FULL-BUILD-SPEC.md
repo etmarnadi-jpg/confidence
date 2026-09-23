@@ -16,7 +16,7 @@ It joins three things that exist and own their own areas:
 |---|---|
 | `FRONTEND-DESIGN-SPEC.md` (808 lines) + `looks/official/CONFIDENCE-OFFICIAL-LOOK-1.html` (identical to live /1) | Every pixel: tokens, components, screens, checks. The look file wins over the spec. |
 | `BACKEND-SPEC.md` + `app/API.md` (generated, 134 routes) + `app/README.md` | Every route and its exact shape. API.md wins over BACKEND-SPEC.md. |
-| `BACKEND-REST-SPEC.md` v2 | The backend work still to do (Phase A) and the by-hand items in Phase G. |
+| `BACKEND-REST-SPEC.md` v2.1 | The backend work still to do (Phase A) and the by-hand items in Phase G. |
 | `WEBSITE-PREFERENCES.md` | Ethan's likes, dislikes, the looks-AI list, the watermark list. |
 | `RESEARCH.md` | The 47-feature table; its "Ours" column is the parity checklist (§4 Phase G). |
 
