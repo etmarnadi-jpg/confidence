@@ -22,8 +22,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 | B front-end foundation and marketing | GREEN (manager checked 23 Sep: home page pixel-matches the look file at 390/1440, sign-in link not swallowed by the offline cache, zero style/watermark hits; commit b8bc9b0) |
 | C onboarding, sign-in, Today, task sheet, Ranks | GREEN (manager checked 23 Sep: both e2e specs green in the manager's run; commits 49b0fd6, 5356c77) |
 | D Train, workout, Focus, Breathing | GREEN (manager checked 23 Sep: suite 686/686 on the test Worker, no 1102; phase-d spec green (workout 40, XP +90 = xp_awarded, break +10, breathing task done); focus spec green (hidden user Left early 0 XP, visible user Done +30); commits effa499, 3ea31bf) |
-| E Coach, scans, voice, chat, recipes, Stats | building |
-| F You, Friends, Challenges, Settings, Admin, push | not started |
+| E Coach, scans, voice, chat, recipes, Stats | GREEN (manager checked 23 Sep: suite 686/686, no 1102; phase-e spec green in the manager's run (4 scans, refusal, photo kept/not kept, typed voice, chat stream + Stopped., 3 recipes + one Save these, Stats from real overview); commit 7ae171f) |
+| F You, Friends, Challenges, Settings, Admin, push | building |
 | G-manager full check | not started |
 
 ---
@@ -1444,6 +1444,13 @@ ticked. +N XP.".
 
 ---
 
+## Phase E report for Ethan (manager checked, 23 September 2026)
+- Works (seen): the four photo checks (body, food, posture, outfit), a wrong photo is turned down, photos are kept only when you say so, the voice coach with typed answers, the chat, three recipes you can save, and the charts on the Stats page.
+- Link: https://confidence.etmarnadi.workers.dev
+- Broken: nothing found. Talking into the voice coach with a real microphone is not tested yet (no microphone here); you can try it on your phone at the end.
+
+PROGRESS: Phase E verified by manager
+
 ## Phase E: Coach, four scans, voice, chat, recipes, Stats
 
 Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase E, §1 (1.4, 1.6, 1.7, 1.8, 1.13),
@@ -1626,3 +1633,5 @@ today".
 - Keyboard-open chat at 390 px and real iPhone behaviour (safe areas, Safari speech recognition, camera
   photo resize).
 - Scan judgement on real photos (drawn figures and CC0 photos only).
+
+- 2026-09-23T23:24:15.440Z test run against confidence-test.etmarnadi.workers.dev: Phase E: 686 checks passed, 0 failed, 0 skipped — green run 6 in a row (code 1ee8335407d8)
