@@ -1,0 +1,13 @@
+/* Number inputs inside table cells (the live workout's set table 10.8, the routine
+   sheet): the 48px input of 6.18, narrow enough for four columns on a phone. */
+td .cell-in { width: 76px; height: 48px; padding: 0 10px; text-align: center; font: 500 16px/1 var(--mono); }
+td:has(> .cell-in) { padding-top: 4px; padding-bottom: 4px; }
+tbody tr:nth-child(odd) td .cell-in { background: var(--t3); }
+tbody tr:nth-child(odd) td .cell-in:focus { background: var(--t1); }
+td .cell-q { height: 44px; padding: 0 8px; }
+@media (max-width: 400px) {
+  td .cell-in { width: 64px; padding: 0 6px; }
+}
+/* A Secondary button in an odd (--t2) row steps up to --t3 so it stays visible. */
+tbody tr:nth-child(odd) td .btn.s { background: var(--t3); }
+tbody tr:nth-child(odd) td .btn.s:hover { background: var(--t1); }

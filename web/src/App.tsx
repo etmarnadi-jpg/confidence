@@ -3,8 +3,10 @@
 //   `/privacy`, `/age`, the 404 screen for everything else.
 // - Onboarding (10.2): `/start`, `/start/invite`, `/start/1` to `/start/20`,
 //   `/start/result`, `/start/account`. Sign in (10.3): `/signin`.
-// - The app: `/app` (Today, 10.4) and `/app/ranks` (10.6). Train, Focus, Coach and
-//   You come in later phases; until then their links land on the 404 screen.
+// - The app: `/app` (Today, 10.4), `/app/ranks` (10.6), `/app/train` (10.7),
+//   `/app/train/live` (10.8, with the picker 10.9), `/app/focus` (10.10),
+//   `/app/focus/live` (10.11), `/app/breathe` (10.12). Coach and You come in later
+//   phases; until then their links land on the 404 screen.
 // - `/dev/components` in the TEST build only (VITE_DEV_ROUTES=1).
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -22,6 +24,11 @@ import { Ranks } from "./screens/Ranks";
 import { Result } from "./screens/Result";
 import { SignIn } from "./screens/SignIn";
 import { Today } from "./screens/Today";
+import { Train } from "./screens/Train";
+import { Workout } from "./screens/Workout";
+import { Focus } from "./screens/Focus";
+import { FocusLive } from "./screens/FocusLive";
+import { Breathe } from "./screens/Breathe";
 
 type Screen = ComponentType<{ search: string }>;
 
@@ -74,6 +81,11 @@ const STATIC: Record<string, Screen> = {
   "/signin": SignIn,
   "/app": Today,
   "/app/ranks": Ranks,
+  "/app/train": Train,
+  "/app/train/live": Workout,
+  "/app/focus": Focus,
+  "/app/focus/live": FocusLive,
+  "/app/breathe": Breathe,
 };
 
 function norm(path: string): string {

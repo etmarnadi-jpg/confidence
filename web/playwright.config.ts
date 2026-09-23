@@ -6,8 +6,14 @@ import { defineConfig } from "@playwright/test";
 const base = process.env.E2E_BASE_URL ?? "https://confidence-test.etmarnadi.workers.dev";
 if (/\/\/confidence\.etmarnadi\.workers\.dev/.test(base)) throw new Error("e2e runs only against the test Worker");
 
+// The two 25-minute focus sessions (e2e/phase-d-focus.spec.ts, ~30 min) run only
+// when that file is named: `npx playwright test e2e/phase-d-focus.spec.ts` or
+// `npm run e2e:focus`. The env var set here reaches the worker processes too.
+if (process.argv.some((a) => a.includes("phase-d-focus"))) process.env.E2E_FOCUS = "1";
+
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: process.env.E2E_FOCUS ? [] : ["**/phase-d-focus.spec.ts"],
   timeout: 15 * 60_000,
   expect: { timeout: 20_000 },
   workers: 1,

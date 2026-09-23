@@ -1,0 +1,28 @@
+/* 10.7 Train. */
+.tr-top { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.tr-top h1 { margin: 4px 0 0; }
+.tr-cta { margin-top: 8px; }
+.tr-top .note:not(:empty) { margin-top: 0; }
+.tr-sub { display: block; margin-top: 8px; font-weight: 500; text-transform: none; letter-spacing: .02em; font-size: 12px; }
+td .tr-start { height: 38px; padding: 0 14px; font-size: 14px; }
+td:has(> .tr-start) { padding-top: 3px; padding-bottom: 3px; }
+.tr-hist { align-items: start; }
+.tr-cal { min-width: 0; }
+.tr-cal .cal-head { padding-top: 0; }
+.tr-mus { margin-top: var(--gap); display: grid; gap: 18px; }
+.tr-none { margin-top: 14px; }
+.tr-bw { display: flex; flex-direction: column; }
+.tr-bw-act { padding: 12px 10px 6px; }
+.tr-pp-act { margin-top: var(--gap); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.tr-pp-act .note:not(:empty) { margin-top: 0; }
+/* The routine sheet. */
+.rt-list { margin: 0 -8px; }
+.rt-add { margin-left: -20px; }
+@media (max-width: 1100px) {
+  .tr-cal .cal-head { padding-top: 12px; }
+}
+@media (max-width: 560px) {
+  .tr-bw-act .btn { width: 100%; }
+  .tr-bw-act { padding: 10px 8px 6px; }
+  .rt-add { margin-left: -16px; }
+}

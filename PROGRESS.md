@@ -1269,3 +1269,164 @@ Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase C, 
   check-style 0 hits (154 files).
 - Not verified in a browser: the limit sentence in the sheet (the run got 200, so the 429
   branch did not happen).
+
+- 2026-09-23T09:55:13.813Z test run against confidence-test.etmarnadi.workers.dev: Phase D: 686 checks passed, 0 failed, 0 skipped — green run 3 in a row (code 1ee8335407d8)
+
+---
+
+## Phase D: Train, live workout, picker, Focus, focus live, Breathing
+
+Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase D, §1, §8 (8.5, 8.6,
+8.16, 8.18, 8.20, 8.26, 8.27); design spec 10.7–10.12, 6.27, 6.28, 6.33. Mock first (`?mock=1`,
+every `?state=`), then live.
+
+### What was built (`web/src`)
+- Train (10.7) `/app/train`: "THIS WEEK" / H2 "Train" / "N of M workouts done." (plan/today
+  `week_totals`), Primary "Start a workout" (the next routine: never used first, else used longest
+  ago; an empty session when there is none), Secondary "Empty session"; key-values Volume (this
+  week), Workouts, Best lift (top of `stats.bests`, exercise name under it), Bodyweight. Routines
+  table Routine | Exercises | Last done (hidden ≤ 560 px) | Start; the name opens the routine sheet
+  (name, Exercise | Sets | Reps with inputs in the cells, "Add exercise" = the picker in the same
+  sheet, "Remove", Secondary "Delete" with confirm, Primary "Save routine"). History: this week's 7
+  days of volume from `workouts/calendar` (two months when the week crosses one) beside the month
+  calendar with Prev / Next; "Volume by muscle": the 6 muscles with the most sets, bar = value = sets
+  (§8.26). Bodyweight: line chart (90 days) + last 7 entries + Primary "Log weight" (sheet, one input
+  in the user's unit, converted to kg, §1.15). Progress photos: photo compare (6.33; one photo takes
+  the full width), "Add photo" sheet (upload tile, Physique / Posture / Outfit, resized in the browser
+  to ≤ 1024 px JPEG q0.75, `src/lib/resize.ts`), Delete with confirm; empty state tile.
+- Live workout (10.8) `/app/train/live`: `?routine=` / `?next=1` / nothing (empty session); after
+  start the address becomes `?workout=<id>` (reload resumes; a 409 from POST /api/workouts resumes the
+  open one). No bottom bar; header Secondary "Finish". Top tile "PUSH DAY · 00:34:12", the rest timer
+  (6.27, the routine's rest, Quiet "Skip rest") or the next set in H2. One tile per exercise with the
+  previous best ("Best 70 kg × 8" / "Best 20 reps" / "—") and the set table by `kind` (§8.18): reps →
+  Set | KG/LB | Reps | Done, no weight column when `bodyweight`; time and distance → Set | Sec | Done,
+  sent as `{ reps: 0, seconds }`. Tick = save (upsert) + rest; untick = DELETE set; editing a done set
+  saves it again. Quiet "Add set". Pinned action row on phones (Secondary "Add exercise", Primary
+  "Finish workout"). Finish sheet: Time, Volume, Sets, XP +40, note line, Secondary "Delete workout"
+  (confirm, DELETE /api/workouts/:id), Primary "Save workout" → Train with the note "Workout saved.
+  +N XP.". `GET /api/exercises` is fetched once per app load (`src/data/exercises.ts`).
+- Exercise picker (10.9, `screens/Picker.tsx`): search, muscle chips, equipment chips, table
+  Exercise | Muscle | Equipment (Equipment hidden ≤ 560 px), rows in chunks of 40 on scroll.
+- Focus (10.10) `/app/focus`: H2, the honest sentence, 25 / 50 / 90 MIN strip (default length),
+  Primary "Start session"; key-values Today n of goal, Total done, Streak, Last exercise (time today,
+  else the day). Setup table (§8.27): Notifications on (Done when `pushManager.getSubscription()`
+  finds one, else Open → `/app/you/settings`), Daily goal set ("6 a day", stepper sheet), Session
+  length chosen ("25 min", strip sheet), both PATCH /api/focus/settings. Past sessions: Date | Length
+  | Result (R4: Done / Left early / Break / Running) | XP ("+30", "+10", "0").
+- Focus live (10.11) `/app/focus/live?length=`: wordmark + Quiet "End" (abandon) only, no bottom bar;
+  one tile: timer "FOCUS · 25 MIN", "TODAY'S EXERCISES n OF goal", Secondary "Take a break" at the
+  bottom. Heartbeats exactly §8.5 (30 s `true` while visible; `true` on hide and the timer stops;
+  `false` on return and it restarts; a `false` beat before finish if the timer ends while hidden).
+  At 00:00 the client calls finish. Break sheet ("10 push-ups" / "2 minutes of breathing") → push-up
+  stepper + "Mark done", or 2 minutes of box breathing (6.28) → POST .../breaks → "BREAK" 15:00
+  countdown, note "+10 XP.", Primary "Start a new session" at zero. Done: "Session done", Stat
+  "+30 XP" (`xp_breakdown.focus`), "Back to focus". Ended early: the design copy, "Start again".
+- Breathing (10.12) `/app/breathe[?task=<id>]`: pattern strip BOX / 4-7-8 / COHERENCE, length strip
+  1 / 3 / 5 MIN, Primary "Begin" (Secondary "Stop" while running), the breathing block full width,
+  "ROUND n OF N", `navigator.vibrate(40)` on each phase change where it exists. From a task the label
+  is the task, pattern and length follow it, and POST /api/breathing/sessions carries `plan_task_id`
+  (the server ticks the task). A breathing task's title on Today opens this screen.
+- Header primaries now go to real routes: Today and Ranks "Start workout" → `/app/train/live?next=1`,
+  Train "Start a workout" → the same, Focus "Start session" → `/app/focus/live`.
+- Data: `src/data/{train,workout,exercises,profile,focus,breathe}.ts` (each with its `?mock=1`
+  store), `src/lib/{breath,resize,sets}.ts`; mock data added to `src/mock.ts` (75 of the 200
+  exercises, routines, workouts, stats, bodyweight, photos, focus). Components changed: Breathing
+  (`idle`), PhotoCompare (one photo), AppShell (`bar={false}`).
+- Tests: `web/test/phase-d.test.ts` (10 unit tests), `web/e2e/phase-d.spec.ts`,
+  `web/e2e/phase-d-focus.spec.ts`, `web/e2e/watch.ts`; `npm run e2e:focus`.
+
+### Verified (run and seen)
+- `npx playwright test e2e/phase-d.spec.ts` against the test Worker: passed (2.7 min; again 2.5 min
+  inside `npm run e2e`). Routine "Core and push" built with the picker (40 rows, 80 after scrolling to
+  the end), POST /api/routines exercises `push_up`, `plank`; Push-Up headers Set | Reps | Done, Plank
+  Set | Sec | Done; set bodies `{ push_up, 1, reps 10 }` (no weight) and `{ plank, 1, reps 0,
+  seconds 45 }`; finish answer `xp_breakdown.workout` 40, `xp_awarded` 90 (40 + a badge), the Today
+  XP line 0 → 90 (= xp_awarded). Focus break: POST .../breaks 201, tile "Break" 14:59, note
+  "+10 XP.", /app/focus first row "Break" "+10", API `result: "break"`, `xp_awarded: 10`. Breathing
+  task (POST /api/tasks kind breathing, 1 min) → its title opened `/app/breathe?task=<id>` with Box and
+  1 MIN selected, "Round 1 of 4"; Begin → POST /api/breathing/sessions `{ box, 1, plan_task_id }` 201
+  after the 4 rounds, answer `task.status` done, plan/today says done, the Today row shows Done.
+  Bodyweight 172 lb sent as 172 × 0.45359237 kg (checked to 2 decimals; the new user is imperial); two progress photos uploaded as
+  JPEG base64 (201), compared, one deleted (API lists 1). Empty session with Barbell Bench Press:
+  Set | LB | Reps | Done; deleted from the finish sheet (DELETE 200). Daily goal 6 → 7 saved (API 7).
+  No console output, no request to another origin, no sideways scroll on any screenshot. User
+  deleted (200).
+- `npx playwright test e2e/phase-d-focus.spec.ts`: passed (25.5 min). Two users started at
+  09:01:39Z in parallel. User 1 (init script): hidden 09:06:39Z, visible 09:11:39Z; 41 heartbeats,
+  exactly 1 `false`; finish `failed`, reason `not_visible`, visible_pct 78; tile "Session ended
+  early" + the sentence; /app/focus "Left early" and "0"; API `left_early`, xp 0. User 2: 50
+  heartbeats, all `true`; finish `done`, visible_pct 98, `xp_breakdown.focus` 30; tile "Session
+  done" "+30 XP"; /app/focus "Done" "+30"; API `done`, xp 30. Both users deleted (200 each).
+  (Mid-run, the test D1 showed both sessions running with visible_seconds 975 and 1266 at 21.5 min.)
+- `npm run e2e` (phase-c, phase-c-screens, phase-d): first run phase-c and phase-d passed,
+  phase-c-screens timed out at 15 min: its page loaded while the test Worker was being redeployed
+  and got `index-<old hash>.js` answered as text/html (log line "Failed to load module script"), so
+  it never rendered. Re-run of phase-c-screens alone on the settled deploy: passed (2.5 min).
+- `npm test` in web/: 51 pass (10 new in `test/phase-d.test.ts`). `tsc --noEmit` clean.
+  `node scripts/check-style.mjs`: 0 hits (176 files). No `.map` in dist or dist-test.
+- Screenshots in `web/shots/phase-d/` (90 files, plus 16 in `mock/`), looked at: Train, live workout, Focus, focus live
+  running / break / ended early / done, Breathing at 320, 360, 390, 768, 1024, 1440, 1920; the picker,
+  finish and break sheets at 390 and 1440; the six `?state=` of Train and Focus at 390 and 1440;
+  sample-mode (`?mock=1`) screens in `shots/phase-d/mock`. Fixed after looking: Secondary buttons on
+  odd table rows (invisible `--t2` on `--t2`, now `--t3`), set inputs spread across 1440 px (the last
+  input column takes the spare width now), "Take a break" pinned to the tile bottom, sheet shots.
+- API suite `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase D`: see the run
+  line above (686 passed, 0 failed, 0 skipped; live `/status` "Phase D: all checks passed (686
+  checks, 3 runs in a row)").
+
+### Deviations and choices
+- "Start a workout" (header and Train tile, and Today's "Start workout") starts the next routine
+  (never used, else used longest ago), or an empty session with no routines; "Empty session" starts
+  one without a routine. The design spec does not say which routine.
+- A routine editor sheet was needed for POST/PATCH/DELETE /api/routines (§3 route map) and has no
+  design; it is built only from existing components (Sheet, Field, Table, the picker, ConfirmDialog).
+  Time and distance exercises have no reps in it (target_reps is sent as 1).
+- The picker filters the once-loaded exercise list in the browser with the API's own rule (name or
+  key contains the text, muscle, equipment) instead of calling `GET /api/exercises?q=&muscle=&
+  equipment=` per keystroke.
+- A new set row is prefilled from the row above (or the routine targets); seconds default to 30.
+- Live workout header keeps the five-area nav on wide screens (the design lists only the Finish
+  button); the bottom bar is off.
+- Focus live: "End" abandons the session (no XP) and shows the ended-early tile. The mono line is
+  "TODAY'S EXERCISES n OF goal" from GET /api/focus/journey (read once at start).
+- The break's 15:00 countdown runs on the browser clock for the length the server gives
+  (`break_until` − the session's `ended_at`).
+- Breathing: a session is a whole number of rounds (1 min box = 4 rounds = 64 s); "Stop" saves
+  nothing. From a task, the pattern comes from the title ("4-7-8", "coherence", else box) and the
+  length is the strip value nearest the task's minutes.
+- On Today a breathing task's title opens `/app/breathe?task=<id>` instead of the task sheet (a done
+  breathing task still opens the sheet). `phase-c-screens.spec.ts` now picks non-breathing tasks for
+  its sheet checks.
+- Sample mode only: `/app/focus/live?mock=1&at=done|early|break` shows that end state (for review).
+- `e2e/watch.ts` shoots `sheet-*` screenshots as the view (a fixed sheet over a full-page shot hid
+  nothing and looked wrong).
+
+### Copy I added (not word for word in the specs)
+Train: "Build one from the exercise list, or start an empty session." (no routines), "No routines
+yet", "New routine", "Start an empty session, or build a routine first." (Empty tile), "Volume by
+muscle · sets, 12 weeks", "No sets logged in the last 12 weeks.", "This week, volume · KG",
+"Bodyweight · KG", "No weight logged yet.", "Weight (KG)", "Enter a weight between 20 and 400 kg."
+(lb: 45–880), "Add photo", "Add a progress photo", "Save photo", "Photo", "Physique / Posture /
+Outfit", "No photos yet", "One photo a week shows the change better than the mirror.", "Delete this
+photo" / "The photo is removed for good.", "Saved." / "Deleted.", "Workout saved. +N XP.",
+"Workout deleted.". Routine sheet: "Routine", "New routine", "Name", "Remove", "Save routine",
+"Delete this routine" / "Workouts you logged with it stay.". Picker: "Add exercise", "N exercises",
+"Search", "Muscle", "Equipment", "No exercise matches that.". Live workout: "Workout" (label of an
+empty session), "Rest", "Skip rest", "All sets done", "Add an exercise", "Delete workout", "Delete
+this workout" / "The sets you logged in it are removed.". Focus: "Step", "Setting", "This browser",
+"No sessions yet", "Start your first session.", "Your sessions show here with their result.", "Daily
+goal", "Exercises a day", "Session length", "Save". Focus live: "Break · +10 XP" (sheet label), "The
+break ends this session. Pick one.", "Break" (push-up label), "N push-ups", "Push-ups", "Back",
+"+10 XP.", "Break · round n of N". Breathing: H2 "Breathe", "Stop", "Done. +N XP.", "Done. <task> is
+ticked. +N XP.".
+
+### Not verified
+- Keyboard-open layout of the live workout's pinned action row and the sheets at 390 px (headless
+  has no on-screen keyboard).
+- `navigator.vibrate` on a phone (headless has none; the call is guarded).
+- Real iPhone behaviour: a real hidden tab / locked phone during focus (only the init-script
+  override), the 1024 px resize of a real camera photo (HEIC is refused by the upload tile unless the
+  browser converts it), safe areas.
+- The Notifications-on "Done" state (no push subscription exists until Phase F).
+- The imperial/metric display of the Train key-values for a metric user (the e2e user was imperial;
+  metric is only seen in sample mode).

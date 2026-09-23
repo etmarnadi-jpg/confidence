@@ -1,0 +1,10 @@
+/* 10.12 Breathing. */
+.bt-top { display: grid; gap: 16px; }
+.bt-top h1 { margin: 0; }
+.bt-strips { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.bt-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.bt-act .note:not(:empty) { margin-top: 0; }
+.bt-round { text-align: center; padding-top: 14px; padding-bottom: 14px; }
+@media (max-width: 860px) {
+  .bt-strips { grid-template-columns: 1fr; }
+}

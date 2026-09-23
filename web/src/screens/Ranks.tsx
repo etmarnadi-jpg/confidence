@@ -77,7 +77,7 @@ export function Ranks({ search }: { search: string }) {
     <AppShell
       area="/app"
       action={
-        <Button kind="p" href="/app/train">
+        <Button kind="p" href="/app/train/live?next=1">
           Start workout
         </Button>
       }

@@ -5,7 +5,8 @@
 //    pillar bars (§8.15). A user with no confidence row shows "—" and empty bars.
 // 2. Plan row 7fr 5fr: the task table with checkboxes (6.17), Morning / Afternoon /
 //    Evening groups, Task | Min | XP | Status, the summary strip, Quiet "Add a task".
-//    Ticking a row completes it; tapping the title opens the task sheet (10.5).
+//    Ticking a row completes it; tapping the title opens the task sheet (10.5), or
+//    for a breathing task the breathing screen with that task (10.12).
 //    Right: this week's completion bars and key-values Streak, XP this week,
 //    Workouts, Focus kept (R2 week_totals).
 // 3. Quests: "This week's quests" / "<n> goals. 150 XP each." (§8.29), a table
@@ -31,7 +32,7 @@ import type { CompleteResult, PlanToday, Slot, Task } from "../data/types";
 import { SLOTS } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
-import { useTitle } from "../router";
+import { navigate, useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
 import { useOnline } from "../shell/online";
 import { num } from "../text";
@@ -160,7 +161,7 @@ export function Today({ search }: { search: string }) {
     <AppShell
       area="/app"
       action={
-        <Button kind="p" href="/app/train">
+        <Button kind="p" href="/app/train/live?next=1">
           Start workout
         </Button>
       }
@@ -283,7 +284,9 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
             class="tt"
             onClick={(e) => {
               e.stopPropagation();
-              setOpen({ mode: "view", id: t.id });
+              // A breathing task opens the breathing screen with the task (10.12).
+              if (t.kind === "breathing" && t.status !== "done") navigate(`/app/breathe?task=${encodeURIComponent(t.id)}`);
+              else setOpen({ mode: "view", id: t.id });
             }}
             onKeyDown={(e) => e.stopPropagation()}
           >

@@ -230,7 +230,7 @@ export const planToday = {
     ],
     evening: [
       T("e1", "evening", 0, "Core circuit", 10, 25, false, "A strong middle holds your posture all day."),
-      T("e2", "evening", 1, "4-7-8 breathing", 3, 15, false, "Long out-breaths slow the heart and help you sleep."),
+      T("e2", "evening", 1, "4-7-8 breathing", 3, 15, false, "Long out-breaths slow the heart and help you sleep.", "breathing", "Four rounds before sleep"),
       T("e3", "evening", 2, "Plan tomorrow's outfit", 5, 15, false, "One less choice in the morning. You leave looking put together."),
     ],
   },
@@ -345,3 +345,262 @@ export function calendarFor(month: string, today = "2026-09-23") {
 
 /** The date "today" is in mock mode (the look file's day). */
 export const MOCK_TODAY = "2026-09-23";
+
+// ---------------------------------------------------------------------------
+// Phase D: Train, live workout, picker, Focus, Breathing. Shapes follow app/API.md.
+
+type ExRow = [string, string, string, string, "r" | "t" | "d", 0 | 1];
+/** A part of GET /api/exercises (75 of the 200 seed rows, every third plus the ones the samples use). */
+const EX_ROWS: ExRow[] = [
+["barbell_bench_press","Barbell Bench Press","chest","barbell","r",0],
+["close_grip_bench_press","Close-Grip Bench Press","triceps","barbell","r",0],
+["decline_dumbbell_press","Decline Dumbbell Press","chest","dumbbell","r",0],
+["dumbbell_pullover","Dumbbell Pullover","chest","dumbbell","r",0],
+["smith_machine_bench_press","Smith Machine Bench Press","chest","machine","r",0],
+["high_to_low_cable_fly","High-to-Low Cable Fly","chest","cable","r",0],
+["push_up","Push-Up","chest","bodyweight","r",1],
+["decline_push_up","Decline Push-Up","chest","bodyweight","r",1],
+["chest_dip","Chest Dip","chest","bodyweight","r",1],
+["deadlift","Deadlift","back","barbell","r",0],
+["barbell_row","Barbell Row","back","barbell","r",0],
+["rack_pull","Rack Pull","back","barbell","r",0],
+["renegade_row","Renegade Row","back","dumbbell","r",0],
+["straight_arm_pulldown","Straight-Arm Pulldown","back","cable","r",0],
+["machine_row","Machine Row","back","machine","r",0],
+["pull_up","Pull-Up","back","bodyweight","r",1],
+["chin_up","Chin-Up","back","bodyweight","r",1],
+["band_row","Band Row","back","band","r",0],
+["kettlebell_deadlift","Kettlebell Deadlift","glutes","kettlebell","r",0],
+["overhead_press","Overhead Press","shoulders","barbell","r",0],
+["barbell_upright_row","Barbell Upright Row","shoulders","barbell","r",0],
+["lateral_raise","Lateral Raise","shoulders","dumbbell","r",0],
+["dumbbell_upright_row","Dumbbell Upright Row","shoulders","dumbbell","r",0],
+["cable_lateral_raise","Cable Lateral Raise","shoulders","cable","r",0],
+["pike_push_up","Pike Push-Up","shoulders","bodyweight","r",1],
+["band_lateral_raise","Band Lateral Raise","shoulders","band","r",0],
+["barbell_curl","Barbell Curl","biceps","barbell","r",0],
+["dumbbell_curl","Dumbbell Curl","biceps","dumbbell","r",0],
+["concentration_curl","Concentration Curl","biceps","dumbbell","r",0],
+["rope_hammer_curl","Rope Hammer Curl","biceps","cable","r",0],
+["skull_crusher","Skull Crusher","triceps","barbell","r",0],
+["tricep_pushdown","Tricep Pushdown","triceps","cable","r",0],
+["machine_tricep_dip","Machine Tricep Dip","triceps","machine","r",0],
+["tricep_dip","Tricep Dip","triceps","bodyweight","r",1],
+["band_tricep_pushdown","Band Tricep Pushdown","triceps","band","r",0],
+["dumbbell_wrist_curl","Dumbbell Wrist Curl","forearms","dumbbell","r",0],
+["dead_hang","Dead Hang","forearms","bodyweight","t",1],
+["barbell_shrug","Barbell Shrug","traps","barbell","r",0],
+["back_squat","Back Squat","quads","barbell","r",0],
+["front_squat","Front Squat","quads","barbell","r",0],
+["barbell_step_up","Barbell Step-Up","quads","barbell","r",0],
+["walking_lunge","Walking Lunge","quads","dumbbell","r",0],
+["leg_press","Leg Press","quads","machine","r",0],
+["smith_machine_squat","Smith Machine Squat","quads","machine","r",0],
+["pistol_squat","Pistol Squat","quads","bodyweight","r",1],
+["band_squat","Band Squat","quads","band","r",0],
+["romanian_deadlift","Romanian Deadlift","hamstrings","barbell","r",0],
+["dumbbell_romanian_deadlift","Dumbbell Romanian Deadlift","hamstrings","dumbbell","r",0],
+["seated_leg_curl","Seated Leg Curl","hamstrings","machine","r",0],
+["band_leg_curl","Band Leg Curl","hamstrings","band","r",0],
+["barbell_glute_bridge","Barbell Glute Bridge","glutes","barbell","r",0],
+["cable_kickback","Cable Kickback","glutes","cable","r",0],
+["hip_adduction_machine","Hip Adduction Machine","quads","machine","r",0],
+["donkey_kick","Donkey Kick","glutes","bodyweight","r",1],
+["kettlebell_sumo_squat","Kettlebell Sumo Squat","glutes","kettlebell","r",0],
+["dumbbell_calf_raise","Dumbbell Calf Raise","calves","dumbbell","r",0],
+["crunch","Crunch","abs","bodyweight","r",1],
+["plank","Plank","abs","bodyweight","t",1],
+["hollow_hold","Hollow Hold","abs","bodyweight","t",1],
+["mountain_climber","Mountain Climber","abs","bodyweight","t",1],
+["v_up","V-Up","abs","bodyweight","r",1],
+["cable_crunch","Cable Crunch","abs","cable","r",0],
+["kettlebell_turkish_get_up","Kettlebell Turkish Get-Up","abs","kettlebell","r",0],
+["russian_twist","Russian Twist","obliques","bodyweight","r",1],
+["dumbbell_side_bend","Dumbbell Side Bend","obliques","dumbbell","r",0],
+["superman","Superman","lower_back","bodyweight","r",1],
+["power_clean","Power Clean","full_body","barbell","r",0],
+["snatch","Snatch","full_body","barbell","r",0],
+["man_maker","Man Maker","full_body","dumbbell","r",0],
+["kettlebell_clean_and_press","Kettlebell Clean and Press","full_body","kettlebell","r",0],
+["running","Running","cardio","bodyweight","d",1],
+["cycling","Cycling","cardio","machine","d",0],
+["stair_climber","Stair Climber","cardio","machine","t",0],
+["high_knees","High Knees","cardio","bodyweight","t",1],
+["assault_bike","Assault Bike","cardio","machine","t",0]
+];
+const KIND = { r: "reps", t: "time", d: "distance" } as const;
+export const exercises = {
+  items: EX_ROWS.map(([key, name, muscle_group, equipment, k, bw]) => ({ key, name, muscle_group, secondary_muscles: [] as string[], equipment, kind: KIND[k], bodyweight: bw === 1 })),
+  muscles: ["abs", "back", "biceps", "calves", "cardio", "chest", "forearms", "full_body", "glutes", "hamstrings", "lower_back", "obliques", "quads", "shoulders", "traps", "triceps"],
+  equipment: ["barbell", "dumbbell", "machine", "cable", "band", "kettlebell", "bodyweight"],
+};
+
+const RX = (key: string, name: string, position: number, sets: number, reps: number, kg: number | null, rest = 90) => ({
+  exercise_key: key,
+  position,
+  target_sets: sets,
+  target_reps: reps,
+  target_weight_kg: kg,
+  rest_seconds: rest,
+  name,
+});
+
+/** GET /api/routines. */
+export const routines = {
+  items: [
+    {
+      id: "r-push",
+      name: "Push day",
+      notes: null,
+      last_used_at: "2026-09-21T17:40:00.000Z",
+      created_at: "2026-09-01T17:00:00.000Z",
+      updated_at: "2026-09-21T17:40:00.000Z",
+      exercises: [RX("barbell_bench_press", "Barbell Bench Press", 0, 4, 8, 65), RX("overhead_press", "Overhead Press", 1, 3, 6, 40, 120), RX("tricep_dip", "Tricep Dip", 2, 3, 10, null), RX("push_up", "Push-Up", 3, 2, 15, null)],
+    },
+    {
+      id: "r-pull",
+      name: "Pull day",
+      notes: null,
+      last_used_at: "2026-09-22T17:30:00.000Z",
+      created_at: "2026-09-01T17:05:00.000Z",
+      updated_at: "2026-09-22T17:30:00.000Z",
+      exercises: [RX("deadlift", "Deadlift", 0, 3, 5, 110, 150), RX("barbell_row", "Barbell Row", 1, 3, 8, 60), RX("pull_up", "Pull-Up", 2, 3, 8, null), RX("dead_hang", "Dead Hang", 3, 2, 1, null, 60)],
+    },
+    {
+      id: "r-legs",
+      name: "Legs",
+      notes: null,
+      last_used_at: "2026-09-23T07:10:00.000Z",
+      created_at: "2026-09-01T17:10:00.000Z",
+      updated_at: "2026-09-23T07:10:00.000Z",
+      exercises: [RX("back_squat", "Back Squat", 0, 4, 5, 90, 150), RX("romanian_deadlift", "Romanian Deadlift", 1, 3, 8, 70), RX("plank", "Plank", 2, 3, 1, null, 60)],
+    },
+  ],
+};
+
+const W = (id: string, routine_id: string | null, date: string, start: string, mins: number, vol: number, sets: number) => ({
+  id,
+  routine_id,
+  date,
+  started_at: `${date}T${start}:00.000Z`,
+  ended_at: new Date(Date.parse(`${date}T${start}:00.000Z`) + mins * 60_000).toISOString(),
+  notes: null,
+  total_volume_kg: vol,
+  total_sets: sets,
+  status: "finished",
+  duration_min: mins,
+});
+
+/** GET /api/workouts: this month's finished workouts, newest first. */
+export const workouts = {
+  items: [
+    W("w9", "r-legs", "2026-09-23", "07:10", 48, 4380, 10),
+    W("w8", "r-pull", "2026-09-22", "17:30", 52, 4210, 11),
+    W("w7", "r-push", "2026-09-21", "17:40", 55, 3890, 12),
+    W("w6", "r-legs", "2026-09-18", "07:05", 46, 4120, 10),
+    W("w5", "r-pull", "2026-09-16", "17:20", 50, 3980, 11),
+    W("w4", "r-push", "2026-09-14", "17:35", 53, 3720, 12),
+    W("w3", "r-legs", "2026-09-10", "07:00", 45, 3900, 10),
+    W("w2", "r-pull", "2026-09-08", "17:25", 49, 3610, 11),
+    W("w1", "r-push", "2026-09-02", "17:30", 51, 3350, 12),
+  ],
+  next_cursor: null,
+};
+
+/** GET /api/workouts/stats. */
+export const workoutStats = {
+  weeks: ["2026-07-06", "2026-07-13", "2026-07-20", "2026-07-27", "2026-08-03", "2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21"],
+  weekly_volume: [6200, 7100, 0, 8300, 9050, 8800, 9900, 10400, 3350, 7510, 11820, 12480].map((v, i) => ({
+    week_start: ["2026-07-06", "2026-07-13", "2026-07-20", "2026-07-27", "2026-08-03", "2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31", "2026-09-07", "2026-09-14", "2026-09-21"][i]!,
+    volume_kg: v,
+    workouts: v ? 3 : 0,
+    sets: v ? 33 : 0,
+  })),
+  by_muscle: {
+    chest: { sets: 42, volume_kg: 16400 },
+    back: { sets: 38, volume_kg: 15100 },
+    quads: { sets: 34, volume_kg: 17800 },
+    shoulders: { sets: 24, volume_kg: 5900 },
+    triceps: { sets: 21, volume_kg: 0 },
+    hamstrings: { sets: 18, volume_kg: 7400 },
+    abs: { sets: 12, volume_kg: 0 },
+    biceps: { sets: 9, volume_kg: 1300 },
+  } as Record<string, { sets: number; volume_kg: number }>,
+  bests: [
+    { exercise_key: "deadlift", name: "Deadlift", weight_kg: 120, reps: 5 },
+    { exercise_key: "back_squat", name: "Back Squat", weight_kg: 90, reps: 5 },
+    { exercise_key: "romanian_deadlift", name: "Romanian Deadlift", weight_kg: 75, reps: 8 },
+    { exercise_key: "barbell_bench_press", name: "Barbell Bench Press", weight_kg: 70, reps: 8 },
+    { exercise_key: "barbell_row", name: "Barbell Row", weight_kg: 62.5, reps: 8 },
+    { exercise_key: "overhead_press", name: "Overhead Press", weight_kg: 42.5, reps: 6 },
+    { exercise_key: "push_up", name: "Push-Up", weight_kg: 0, reps: 22 },
+    { exercise_key: "pull_up", name: "Pull-Up", weight_kg: 0, reps: 9 },
+  ],
+};
+
+/** GET /api/workouts/calendar?month= (the days above; other months are empty). */
+export function workoutCalendarFor(month: string) {
+  const days = workouts.items
+    .filter((w) => w.date.startsWith(month))
+    .map((w) => ({ date: w.date, workouts: 1, volume_kg: w.total_volume_kg, sets: w.total_sets }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return { month, days, total: days.length };
+}
+
+/** GET /api/bodyweight: 90 days, a weigh-in about every third day. */
+export const bodyweight = (() => {
+  const items: Array<{ id: string; date: string; weight_kg: number }> = [];
+  const end = Date.UTC(2026, 8, 23);
+  for (let i = 0, n = 0; i <= 88; i += 3, n++) {
+    const date = new Date(end - (88 - i) * 86_400_000).toISOString().slice(0, 10);
+    const w = 80.6 - (i / 88) * 2.4 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0);
+    items.push({ id: `bw${n}`, date, weight_kg: Math.round(w * 10) / 10 });
+  }
+  items[items.length - 1]!.weight_kg = 78.2;
+  return { from: items[0]!.date, to: "2026-09-23", items, latest: items[items.length - 1]! };
+})();
+
+/** GET /api/progress-photos (no image bytes in sample mode). */
+export const progressPhotos = {
+  items: [
+    { id: "pp3", kind: "physique", taken_on: "2026-09-21", note: null, created_at: "2026-09-21T08:00:00.000Z", mime: "image/jpeg", bytes: 182000, url: null, expires_at: "2026-09-23T09:00:00.000Z" },
+    { id: "pp2", kind: "physique", taken_on: "2026-09-07", note: null, created_at: "2026-09-07T08:00:00.000Z", mime: "image/jpeg", bytes: 176000, url: null, expires_at: "2026-09-23T09:00:00.000Z" },
+    { id: "pp1", kind: "physique", taken_on: "2026-08-24", note: null, created_at: "2026-08-24T08:00:00.000Z", mime: "image/jpeg", bytes: 171000, url: null, expires_at: "2026-09-23T09:00:00.000Z" },
+  ],
+};
+
+/** GET /api/focus/settings, /api/focus/journey, /api/focus/sessions. */
+export const focusSettings = { settings: { daily_goal: 6, default_length: 25 }, lengths: [25, 50, 90] };
+export const focusJourney = {
+  today_exercises: 2,
+  goal: 6,
+  total_exercises: 148,
+  streak_days: 12,
+  encouragement: "4 more to hit today's goal of 6.",
+  last_exercise_at: "2026-09-23T14:20:00",
+};
+const FS = (id: string, date: string, len: number, status: string, result: string, xp: number, start: string) => ({
+  id,
+  length_min: len,
+  date,
+  started_at: `${date}T${start}:00.000Z`,
+  ended_at: `${date}T${start}:00.000Z`,
+  status,
+  elapsed_seconds: len * 60,
+  visible_seconds: len * 60,
+  visible_pct: status === "done" ? 100 : 62,
+  ends_at: `${date}T${start}:00.000Z`,
+  xp_awarded: xp,
+  exercises_done: status === "broken" ? 1 : 0,
+  result,
+});
+export const focusSessions = {
+  items: [
+    FS("f6", "2026-09-23", 25, "done", "done", 30, "13:50"),
+    FS("f5", "2026-09-23", 50, "broken", "break", 10, "10:05"),
+    FS("f4", "2026-09-22", 25, "done", "done", 30, "15:10"),
+    FS("f3", "2026-09-22", 90, "failed", "left_early", 0, "09:00"),
+    FS("f2", "2026-09-21", 25, "done", "done", 30, "16:30"),
+    FS("f1", "2026-09-20", 50, "done", "done", 30, "11:00"),
+  ],
+};

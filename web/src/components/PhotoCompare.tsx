@@ -1,6 +1,7 @@
 // 6.33 Photo compare (progress photos): two tiles side by side (stacked under
 // 560px), each with the photo at 3:4 and its date in a mono label above. A date
-// select under each, and a Quiet "Delete" (the caller confirms, 6.20).
+// select under each, and a Quiet "Delete" (the caller confirms, 6.20). With only
+// one photo there is nothing to compare: that one photo takes the full width.
 import { Button } from "./Button";
 import { Select } from "./Field";
 import "./PhotoCompare.css";
@@ -33,10 +34,11 @@ export function PhotoCompare({ photos, left, right, onPick, onDelete }: Props) {
       </div>
     );
   };
+  const one = photos.length < 2;
   return (
-    <div class="row pcs">
+    <div class={one ? "row pcs one" : "row pcs"}>
       {side("left", left)}
-      {side("right", right)}
+      {!one && side("right", right)}
     </div>
   );
 }

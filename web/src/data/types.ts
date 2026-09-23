@@ -121,3 +121,160 @@ export type Me = {
   profile: Profile;
   onboarding: { has_answers: boolean; has_score: boolean };
 };
+
+// ---------------------------------------------------------------------------
+// Phase D: Train, live workout, picker, Focus, focus live, Breathing (API.md §4.9, §4.10).
+
+export type ExerciseKind = "reps" | "time" | "distance";
+
+export type Exercise = {
+  key: string;
+  name: string;
+  muscle_group: string;
+  secondary_muscles: string[];
+  equipment: string;
+  kind: ExerciseKind;
+  bodyweight: boolean;
+};
+
+export type RoutineExercise = {
+  exercise_key: string;
+  position: number;
+  target_sets: number;
+  target_reps: number;
+  target_weight_kg: number | null;
+  rest_seconds: number;
+  name: string;
+};
+
+export type Routine = {
+  id: string;
+  name: string;
+  notes: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  updated_at: string;
+  exercises: RoutineExercise[];
+};
+
+export type Workout = {
+  id: string;
+  routine_id: string | null;
+  date: string;
+  started_at: string;
+  ended_at: string | null;
+  notes: string | null;
+  total_volume_kg: number | null;
+  total_sets: number | null;
+  status: "open" | "finished" | string;
+  duration_min: number | null;
+};
+
+export type WorkoutSet = {
+  id: string;
+  exercise_key: string;
+  name: string;
+  set_number: number;
+  reps: number;
+  weight_kg: number;
+  seconds: number | null;
+  is_pr: boolean;
+};
+
+export type Best = { exercise_key: string; name: string; weight_kg: number; reps: number };
+
+export type WorkoutStats = {
+  weeks: string[];
+  weekly_volume: Array<{ week_start: string; volume_kg: number; workouts: number; sets: number }>;
+  by_muscle: Record<string, { sets: number; volume_kg: number }>;
+  bests: Best[];
+};
+
+export type WorkoutCalendar = { month: string; days: Array<{ date: string; workouts: number; volume_kg: number; sets: number }>; total: number };
+
+export type WeightEntry = { id: string; date: string; weight_kg: number };
+export type Bodyweight = { from: string; to: string; items: WeightEntry[]; latest: WeightEntry | null };
+
+export type PhotoKind = "physique" | "posture" | "outfit";
+export type ProgressPhotoItem = {
+  id: string;
+  kind: PhotoKind | string;
+  taken_on: string;
+  note: string | null;
+  created_at: string;
+  mime: string;
+  bytes: number;
+  url: string | null;
+  expires_at: string;
+};
+
+export type FinishResult = {
+  workout: Workout;
+  totals: { volume_kg: number; sets: number; exercises: number; duration_min: number };
+  prs: unknown[];
+  sets: WorkoutSet[];
+  xp_awarded: number;
+  xp_breakdown: { workout: number; quests: number; badges: number };
+  xp_total: number;
+  rank: Rank;
+  quests_advanced: CompleteResult["quests_advanced"];
+  badges_earned: CompleteResult["badges_earned"];
+  level_up: boolean;
+};
+
+export type FocusSettings = { daily_goal: number; default_length: 25 | 50 | 90 | number };
+
+export type FocusSession = {
+  id: string;
+  length_min: number;
+  date: string;
+  started_at: string;
+  ended_at: string | null;
+  status: "running" | "done" | "failed" | "broken" | string;
+  elapsed_seconds: number;
+  visible_seconds: number;
+  visible_pct: number;
+  ends_at: string;
+  xp_awarded: number;
+  exercises_done: number;
+  result?: "done" | "left_early" | "break" | "running" | string;
+};
+
+export type Journey = {
+  today_exercises: number;
+  goal: number;
+  total_exercises: number;
+  streak_days: number;
+  encouragement: string;
+  last_exercise_at: string | null;
+};
+
+export type FocusFinish = {
+  session: FocusSession;
+  result: "done" | "failed" | "broken" | string;
+  reason: string | null;
+  xp_awarded: number;
+  xp_breakdown?: { focus: number; quests: number; badges: number };
+  xp_total: number;
+  level_up: boolean;
+};
+
+export type FocusBreak = {
+  break: { id: string; kind: "pushups" | "breathing"; reps: number | null; seconds: number | null; xp_awarded: number };
+  session: FocusSession;
+  break_until: string;
+  xp_awarded: number;
+  xp_total: number;
+  level_up: boolean;
+};
+
+export type BreathPattern = "box" | "478" | "coherence";
+
+export type BreathingResult = {
+  session: { id: string; pattern: BreathPattern; minutes: number; date: string; plan_task_id: string | null; xp_awarded: number };
+  task: Task | null;
+  xp_awarded: number;
+  xp_breakdown: { task: number; breathing: number; streak: number; quests: number; badges: number };
+  xp_total: number;
+  level_up: boolean;
+};

@@ -63,7 +63,9 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
 
     // View → edit: the first task of the first slot with two or more tasks.
     let p = await plan(page);
-    const slot = ["morning", "afternoon", "evening"].find((s) => (p.slots[s] ?? []).length >= 2)!;
+    // (A breathing task's title opens /app/breathe since Phase D, not the sheet.)
+    const firstOf = (s: string) => [...(p.slots[s] ?? [])].sort((a, b) => a.position - b.position)[0];
+    const slot = ["morning", "afternoon", "evening"].find((s) => (p.slots[s] ?? []).length >= 2 && firstOf(s)!.kind !== "breathing")!;
     const first = [...p.slots[slot]!].sort((a, b) => a.position - b.position)[0]!;
     await page.locator(".td-plan button.tt", { hasText: first.title }).first().click();
     await expect(dlg.getByRole("heading", { name: first.title })).toBeVisible();
@@ -130,7 +132,7 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
 
     // Skip today.
     p = await plan(page);
-    const open = all(p).find((t) => t.status === "todo")!;
+    const open = all(p).find((t) => t.status === "todo" && t.kind !== "breathing")!;
     await page.locator(".td-plan button.tt", { hasText: open.title }).first().click();
     await dlg.getByRole("button", { name: "Skip today" }).click();
     await expect(dlg).toHaveCount(0);
@@ -199,7 +201,8 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/app");
     await expect(page.locator(".td-plan table")).toBeVisible();
-    await page.locator(".td-plan button.tt").first().click();
+    const notBreathing = all(await plan(page)).find((t) => t.kind !== "breathing")!;
+    await page.locator(".td-plan button.tt", { hasText: notBreathing.title }).first().click();
     await shot(page, "sheet-view-1440", problems);
     await dlg.getByRole("button", { name: "Edit" }).click();
     await shot(page, "sheet-edit-1440", problems);

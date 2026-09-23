@@ -14,9 +14,11 @@ type Props = {
   children: ComponentChildren;
   /** An offline note line under the header (§8.16), when the screen has data. */
   note?: ComponentChildren;
+  /** false during a live workout: no bottom bar (10.8, it would invite mistakes). */
+  bar?: boolean;
 };
 
-export function AppShell({ area, action, children, note }: Props) {
+export function AppShell({ area, action, children, note, bar = true }: Props) {
   return (
     <>
       <Header home="/app" nav={APP_NAV} navLabel="Main" current={area} action={action} />
@@ -24,7 +26,7 @@ export function AppShell({ area, action, children, note }: Props) {
         {note}
         {children}
       </main>
-      <BottomBar current={area} />
+      {bar && <BottomBar current={area} />}
     </>
   );
 }

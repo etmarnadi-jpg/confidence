@@ -1,0 +1,26 @@
+/* 10.8 Live workout. */
+.wo-top { display: grid; gap: 14px; }
+.wo-clock { color: var(--text); }
+.wo-next { margin: 0; }
+.wo-rest { display: grid; gap: 8px; }
+.wo-skip { display: flex; justify-content: center; }
+.wo-top .note:not(:empty) { margin-top: 0; }
+.wo-ex-head { display: grid; gap: 8px; padding: 16px 14px 4px; }
+.wo-ex-head h2 { font: 700 21px/1 var(--cond); letter-spacing: .04em; }
+.wo-sets td:first-child { width: 56px; }
+.wo-done { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -4px -11px -4px 0; border-radius: 4px; }
+.wo-done:disabled { cursor: default; opacity: .5; }
+.wo-done:disabled .box { opacity: .6; }
+.wo-add { padding: 8px 0 0; }
+.wo-act { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 0 0; }
+/* The KeyValues grid inside a sheet: tiles step to --t2 on the sheet's --t1. */
+.dlg .kv > .tile { background: var(--t2); }
+@media (max-width: 860px) {
+  /* Pinned action row on phones (no bottom bar in a live workout). */
+  .wo-act { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 6px var(--g) calc(6px + var(--safe-b)); background: var(--bg); }
+  .wo-act .btn { flex: 1; }
+}
+@media (max-width: 560px) {
+  .wo-ex-head { padding: 12px 8px 4px; }
+  .wo-sets td:first-child { width: 44px; }
+}

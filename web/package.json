@@ -10,7 +10,8 @@
     "build:test": "tsc --noEmit && VITE_DEV_ROUTES=1 vite build --outDir dist-test",
     "preview": "vite preview",
     "test": "node --test test/*.test.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:focus": "playwright test e2e/phase-d-focus.spec.ts"
   },
   "dependencies": {
     "preact": "^10.29.8"

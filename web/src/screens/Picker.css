@@ -1,0 +1,6 @@
+/* 10.9 Exercise picker. */
+.pk-f { display: grid; gap: 8px; }
+.pk-list { margin: 0 -8px; }
+.pk-list > .muted { padding: 0 8px; }
+.pk-list td:nth-child(2), .pk-list td:nth-child(3) { color: var(--muted); font-size: 14px; }
+.pk-end { height: 1px; }

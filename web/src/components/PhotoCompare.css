@@ -1,4 +1,6 @@
 .pcs { grid-template-columns: 1fr 1fr; }
+.pcs.one { grid-template-columns: 1fr; }
+.pcs.one .pc-ph { max-width: 640px; }
 .pc { display: grid; gap: 12px; align-content: start; }
 .pc-ph { aspect-ratio: 3 / 4; border-radius: 4px; background: var(--t2); overflow: hidden; }
 .pc-ph img { width: 100%; height: 100%; object-fit: cover; }
