@@ -18,8 +18,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 
 | Phase | State |
 |---|---|
-| A backend additions and assets | building |
-| B front-end foundation and marketing | not started |
+| A backend additions and assets | GREEN (manager checked 23 Sep, 37/37 own checks, suite 686 ×3, commit 00f408a) |
+| B front-end foundation and marketing | building |
 | C onboarding, sign-in, Today, task sheet, Ranks | not started |
 | D Train, workout, Focus, Breathing | not started |
 | E Coach, scans, voice, chat, recipes, Stats | not started |
@@ -908,7 +908,14 @@ fails on any gap. Result: 134 routes, 0 gaps. Gaps found and fixed:
 
 ---
 
-## Phase A: backend additions and assets — built 23 September 2026 (builder; manager check pending)
+## Phase A: backend additions and assets — GREEN 23 September 2026 (manager checked)
+
+**For Ethan, in plain words:**
+- Works (seen): the server behind the app now has everything the screens need, and all 686 of its self-checks passed three times in a row.
+- Link: https://confidence.etmarnadi.workers.dev (only a placeholder page until the screens are built).
+- Broken: nothing found. The chat and password sign-in still use more computer time than the free plan allows; so far it lets them through.
+
+(Builder's own record follows.)
 
 Spec: `../BACKEND-REST-SPEC.md` v2.1 R1–R13, R17, rollout R15. Suite: 686 checks (647 + 39).
 
