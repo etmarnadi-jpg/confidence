@@ -1,0 +1,30 @@
+/* 10.17 Recipes. */
+.rc-in { display: flex; flex-direction: column; gap: 18px; }
+.rc-in h1 { margin: 4px 0 0; }
+.rc-in textarea.in { min-height: 120px; }
+.rc-in .note:not(:empty) { margin-top: 0; }
+.rc-photo { display: flex; flex-direction: column; gap: 14px; }
+.rc-photo .up { height: auto; flex: 1; min-height: 220px; }
+.rc-res { display: grid; gap: var(--gap); }
+.rc-seen { margin-top: 8px; }
+.rc-three { grid-template-columns: repeat(3, 1fr); align-items: start; }
+.rc-card { padding: 4px 8px 10px; min-width: 0; }
+.rc-head { display: grid; gap: 10px; padding: 16px 10px 4px; }
+.rc-name { line-height: 1.1; }
+.rc-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.rc-kv .stat-s { margin-top: 6px; }
+.rc-kv .stat-s .mono { font-size: 12px; font-weight: 400; }
+.rc-card table + table { margin-top: 8px; }
+.rc-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.rc-save .note:not(:empty) { margin-top: 0; }
+@media (max-width: 1100px) {
+  .rc-photo .up { min-height: 200px; }
+}
+@media (max-width: 860px) {
+  .rc-three { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .rc-card { padding: 2px 4px 6px; }
+  .rc-head { padding: 12px 8px 4px; }
+  .rc-photo .up { min-height: 160px; }
+}

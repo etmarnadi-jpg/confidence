@@ -1439,3 +1439,190 @@ ticked. +N XP.".
   metric is only seen in sample mode).
 
 - 2026-09-23T22:13:14.638Z test run against confidence-test.etmarnadi.workers.dev: Phase D: 686 checks passed, 0 failed, 0 skipped — green run 4 in a row (code 1ee8335407d8)
+
+- 2026-09-23T23:15:14.419Z test run against confidence-test.etmarnadi.workers.dev: Phase E: 686 checks passed, 0 failed, 0 skipped — green run 5 in a row (code 1ee8335407d8)
+
+---
+
+## Phase E: Coach, four scans, voice, chat, recipes, Stats
+
+Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase E, §1 (1.4, 1.6, 1.7, 1.8, 1.13),
+§8 (8.3, 8.4, 8.6, 8.7, 8.8, 8.13, 8.19, 8.20, 8.21, 8.31); design spec 10.13–10.18, 6.24–6.27, 6.32.
+Mock first (`?mock=1`, every `?state=`), then live.
+
+### What was built (`web/src`)
+- Coach (10.13) `/app/coach`: section head "Coach" / "Seven tools. Every result is yours to keep or delete.";
+  tools table Tool | What it does | Today ("2 of 10" from `GET /api/usage`; scans share one counter), the
+  whole row opens the tool; on phones the What-it-does column hides and wraps under the name. "Recent scans"
+  (§8.13) Date | Tool | Result | Saved from `GET /api/coach/scans?limit=10`; a row opens that scan. Header
+  primary "Scan" → the physique scan.
+- Scan screens (10.14, §8.3, §8.4) `/app/coach/physique|food|posture|outfit` (`screens/Scan.tsx`, one
+  pattern): input row 7fr 5fr (H2, sentence, upload tiles: physique front + optional side, posture side,
+  outfit photo + occasion chips, food photo or "Or type what you ate"), the "Save to my progress" toggle
+  (default off) above Primary "Scan"; right tile "What you get" + "NOT MEDICAL ADVICE. AI GUESS.". Checking:
+  the photo stays, the right tile is the Loading state, the button reads CHECKING (WAITING during busy
+  retries). Photos are resized in the browser (1024 px JPEG q0.75, §1.6) and sent with `save`. Result: the
+  result block with each tool's §8.4 layout (physique score / 10 + body-fat Stat small, Strengths,
+  Priorities, 4-week focus; food kcal, macro split, items, tip, Primary "Log this meal" → `POST /api/meals`;
+  posture "N issues" in Stat size, Issue | Severity Low/Medium/High | Likely cause, Exercise | Reps, daily
+  habit; outfit score / 10, Fit/Colour/Proportion/Footwear pillar bars (null footwear "—"), the notes table,
+  Change, Keep), the kept photo loaded back from its API URL, footer, Secondary "Share as image", Quiet
+  "Delete" (confirm → `DELETE /api/coach/scans/:id`), "Photo kept" / "Photo not kept". The address becomes
+  `?scan=<id>`; a past scan opens through `GET /api/coach/scans/:id`. Refusal (`wrong_photo`): the Error tile
+  with the tool's sentence; limit / coach offline / offline: that tile in the right-hand place.
+- Voice (10.15, §1.7, §8.21) `/app/coach/voice`: label "<CATEGORY> · <seconds> S", prompt H2, Secondary
+  "New prompt"; timer counting up to 01:00 with Primary "Record" → "Stop" (stops itself at 01:00), a live
+  10px level bar while recording (a local AnalyserNode on the microphone), the sentence "Your voice is
+  turned into text by your browser. No audio reaches our server." Transcript from SpeechRecognition /
+  webkitSpeechRecognition (`lib/speech.ts`); the "Type what you said" box shows when the API is missing, the
+  mic is denied (plus the Error tile "The microphone is blocked. Allow it in the browser bar, then try
+  again."), recognition fails, or the browser is offline. Duration measured in the browser. Result:
+  transcript with filler words in green, Confidence / 10, Pace / Fillers / Clarity, "3 fixes", "Better
+  version".
+- Chat (10.16, §1.8) `/app/coach/chat`: the chat component fills the view between header and bottom bar;
+  the latest thread (`GET /api/coach/threads?limit=1` + messages), Quiet "New chat" (the thread is made on
+  the first send); empty: "Ask the coach" + the six suggestion chips; the reply streams with the caret
+  (`api.ts` `stream()`: status + content-type check, streaming TextDecoder, SSE framing); limit and coach
+  offline replace the input. Markdown marks are taken out and `clean()` applied (`lib/coach.ts` `plain`).
+- Recipes (10.17, §8.7) `/app/coach/recipes`: textarea "What's in your kitchen?" or an ingredients photo,
+  goal strip LOSE / KEEP / GAIN → cut / maintain / bulk, Primary "Make 3 recipes"; three tiles (stacked at
+  860 px and under) with the title, kcal / protein, ingredients and numbered steps; ONE Secondary "Save
+  these" → `POST /api/coach/recipes/:id/save`; "Saved recipes" table (a row shows that set again).
+- Stats (10.18, §8.8) `/app/stats`: score line chart (12 weeks) + key-values Score, Best week, XP total
+  (`GET /api/xp`), Workouts; completion % and XP per week (12 bars, this week green); workouts and volume per
+  week (`GET /api/workouts/stats.weekly_volume`, user's unit) and calories per day (30 bars, no target band);
+  Scans table Date | Tool | Score (§8.8 rule). Each chart: mono label, latest value as Stat small, chart.
+- Share as image (`lib/share.ts`): the result drawn on a canvas in the app's look → PNG; `navigator.share`
+  with the file where possible, else a download.
+- Data: `src/data/{coach,voice,chat,recipes,stats}.ts` (each with its `?mock=1` store), pure helpers
+  `src/lib/coach.ts`; sample data added to `src/mock.ts`. Routes added in `App.tsx`; Today's "Stats" link and
+  the Coach nav / bottom-bar item now land on real screens.
+- Components changed (no new component): ResultBlock (optional Delete, Stat size, note slot, table padding
+  for the right tile), DataView (`limitSample` so a forced `?state=limit` shows chat 60 / voice 5 / recipe 5),
+  WeekBars (more than 7 bars fit one 560-wide box; 7 and fewer are unchanged).
+- Tests: `web/test/phase-e.test.ts` (8), `web/e2e/phase-e.spec.ts` (in `npm run e2e`),
+  `web/scripts/phase-e-mock.mjs` (sample-mode walk + every `?state=`).
+
+### Verified (run and seen)
+- `npm run e2e` against the test Worker: 4 passed (8.7 min): phase-c-screens, phase-c, phase-d, phase-e (2.5
+  min). Phase E, from its log:
+  - scans (real Spark models): physique 3.7 s (5/10, body fat "18–23%" shown as "18-23%"), food 3.8 s (590
+    kcal), posture 7.4 s, outfit 5.6 s (4/10, job interview). Each result layout asserted against its answer
+    (score, units, table row counts, severity words, 4 outfit bars with the footwear value or "—").
+  - save toggle: physique and outfit requests carried `save: true`, answered 1 photo, page says "Photo kept"
+    and the `<img>` loaded from `/api/coach/scans/<id>/photos/<id>` (naturalWidth > 0), again when reopened
+    from Coach's Recent scans; food and posture carried `save: false`, answered 0 photos, "Photo not kept",
+    no photo tile; `GET /api/coach/scans/:id` shows 1 / 0 photos.
+  - refusal: food-1.jpg through the physique scan → 400 `wrong_photo`, the Error tile reads "That photo does
+    not look like a person. Try a clear full-body photo."
+  - "Log this meal" → `POST /api/meals` 201, "Meal logged."; Stats then showed today's calories 590.
+  - delete: the posture scan's Delete → confirm → DELETE 200, back to the input with "Scan deleted.", the
+    API answers 404 for it.
+  - voice, typed (speech recognition removed by an init script): Record, typed transcript, 12 s, Stop →
+    `POST /api/coach/voice` `duration_s` 12, 200; Confidence 3, pace 200, 5 fillers shown in green, 3 fixes,
+    Better version.
+  - chat: the POST answered 200 `text/event-stream`; 20 different text lengths were seen while the caret
+    showed; reply 335 characters. Second message: after the first delta the test clicked Today while the
+    caret was still there; back through Coach → Chat (in the app) the partial answer (7
+    characters) stood with "Stopped." and no caret. So the partial answer shows when you come back to the
+    chat in the same visit (kept in memory, `data/chat.ts`); a reload shows what the server kept. The server
+    kept NO reply for the cut-off message (8 s later its messages were user 91, assistant 351, user 92
+    characters).
+  - recipes: request `{ ingredients, goal: "cut" }` (LOSE), three `.rc-card`, exactly one "Save these",
+    save 200, "Saved.", one row under Saved recipes.
+  - Stats against the real answers: XP total = `/api/xp` total (95), Workouts = sum of `workouts_per_week`,
+    XP chart value and aria-label = the last `xp_per_week`, calories = today's `calories_per_day`, completion
+    = the last `completion_pct`, 12 volume bars from `weekly_volume`, every Scans row's Score by the §8.8 rule.
+  - no console output (except Chromium's own log of the expected 400 on the refused photo), no request to
+    another origin, no sideways scroll, no 1102. User deleted (200). Afterwards the test D1 had 0
+    `@test.invalid` users, 0 users, 0 photos.
+- The first phase-e run failed only on `coach-320` scrolling sideways (339 > 320, the Recent scans table);
+  fixed by hiding the Saved column at 560 px and under, then the full run above passed.
+- Screenshots `web/shots/phase-e/` (107, looked at): Coach, the four scan inputs, voice, chat, recipes,
+  Stats at 320, 360, 390, 768, 1024, 1440, 1920; each scan result, the refusal, voice result, chat (empty,
+  answered, stopped) and recipes result at 390 and 1440; the six `?state=` of Coach and Stats at 390 and
+  1440. Sample mode: `web/shots/phase-e/mock/` (every scan result, voice, chat streaming and stopped,
+  recipes, and all six `?state=` of Coach, physique scan, voice, chat, recipes, Stats at 390 and 1440;
+  `phase-e-mock.mjs` reported 0 problems). Fixed after looking: the tool table's widths, the chat page 6 px
+  too tall and 473 px wide at 390, posture's squeezed Likely cause column, bold mono units, the 12-bar
+  charts' height.
+- Share as image (sample mode, headless has no `navigator.share`): a 1080 × 1350 PNG downloaded, looked at.
+- `npm test` in web/: 59 pass (8 new). `tsc --noEmit` clean. `node scripts/check-style.mjs`: 0 hits (195
+  files). No `.map` in dist or dist-test; the live bundle has no DevComponents.
+- Deployed: test Worker version 378497d4-7816-4199-9e94-e2934fae3f82, live Worker version
+  38d9ed56-8b55-4b1d-8058-78beefd4d272; served `index.html` on both equals the local builds (md5); live
+  `/app/stats` 200 text/html, live `/api/health` both models online.
+- API suite `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase E` after the last
+  deploy: 686 passed, 0 failed, 0 skipped (the R12 "no 1102" check passed); live `/status` "Phase E: all
+  checks passed (686 checks, 5 runs in a row)".
+
+### Deviations and choices
+- Header primary: "Scan" on Coach only (→ the physique scan). The scan, voice, chat and recipes screens show
+  none, so each view keeps one primary. Stats sits under TODAY in the nav with "Start workout", like Ranks.
+- Food items table is Item | Grams | Kcal: the API has no per-item macros (§8.4 "only returned fields").
+- A text-only food scan shows neither "Photo kept" nor "Photo not kept" (there was no photo).
+- The kept photo shows in a tile under the result (the design has no place for it); physique labels them
+  Front / Side photo. Quiet "New scan" sits in the footer to start over.
+- Voice typed flow: Record starts the 60 s timer, the user types, Stop (or 01:00) sends. If speech gives no
+  text, the typed box opens with a note. Voice sessions cannot be deleted (no route), so the voice result
+  has no Delete; it keeps the footer line.
+- Chat opens the latest thread; older threads are not listed (no design). The "Stopped." copy lives in
+  memory for the visit (see Verified); the server does not keep a cut-off reply.
+- Recipes: the photo upload is its own tile to the right of the input tile; after saving, the button reads
+  "Saved" (disabled). The upload tile's fixed sentence "JPG or PNG. Kept only if you save it." (6.25) also
+  shows there although a recipe photo is never kept.
+- Stats: Best week = the best weekly completion %; Workouts = the 12 weeks' total; bar charts with more than
+  7 bars show the first and last date under the chart instead of a letter per bar.
+- Coach Recent scans: "Saved" reads Yes / No and hides at 560 px and under (320 px overflowed).
+- `?state=` on a scan screen draws the tile in the right-hand place (`empty` = the plain input, `error` =
+  the tool's refusal); on chat `limit` and `coach` replace the input; Coach `?state=empty` shows a new
+  user's Coach (0 used, no scans).
+- Occasion is sent in lower case ("job interview").
+
+### Copy I added (not word for word in the specs)
+Coach: tool lines "A score, a body-fat range and what to work on.", "Calories and macros from a photo or a
+few words.", "Issues from a side photo, with three exercises.", "A score for the occasion and three
+changes.", "Speak for a minute. Get pace, fillers and fixes.", "Ask the coach about your plan, your week,
+anything.", "Three recipes from what is in your kitchen."; "Saved ones stay. The rest go after 30 days.",
+"Result", "Saved", "Yes", "No", "N issues" / "1 issue", "No scans yet", "Your scan results show here. Pick a
+tool above.". Scans: "A front photo in fitted clothes, standing straight, head to feet in frame. A side
+photo adds detail.", "A photo of the plate, or a few words about what you ate.", "A side photo, standing as
+you normally do, head to feet in frame.", "A full-length photo of what you are wearing, and where you are
+going."; What you get rows "A score out of 10", "A body-fat range", "Three strengths", "Three priorities",
+"A 4-week focus", "Calories", "Protein, carbs and fat", "Each item and its weight", "One tip", "Log it as a
+meal", "The issues seen, with severity", "Their likely causes", "Three exercises", "One daily habit", "Fit,
+colour, proportion, footwear", "Three changes", "What to keep"; "Front photo", "Side photo · optional",
+"Side photo", "Outfit photo", "Food photo", "Or type what you ate", placeholder "Two eggs on toast and a
+latte", "Occasion", chips "Work", "Job interview", "Date", "Wedding", "Party", "Casual"; busy "Checking",
+"Waiting", "Logging", "Deleting"; result labels "<Tool> · <day>", "Body fat", "Strengths", "Priorities",
+"Items", "Item", "Grams", "Kcal", "Issue", "Severity", "Likely cause", "Exercise", "Reps", "Daily habit",
+"Part", "Score", "Note", "Change", "Keep", "Your photo", "New scan", "Meal logged.", "Image saved.", "That
+did not work. Try again.", "Scan deleted.", confirm "Delete this scan" / "The result and its photo are
+removed for good." / "The result is removed for good.". Share card: "Body fat <range>", "Protein N g ·
+Carbs N g · Fat N g", "<item> · N kcal", "Fit N · Colour N · Proportion N · Footwear N". Voice: "Up to 01:00",
+"Recording · up to 01:00", "Press Record, type your answer, then Stop.", "Type what you said first.",
+"Nothing was heard. Try again, or type what you said.", "What you said", "Pace", "wpm", "Fillers",
+"Clarity", "3 fixes", "Better version", "Voice coach · <category>". Chat: "Chat with the coach", "New chat",
+"About your plan, your week, food, training or talking to people.", busy "Sending" / "Waiting", "The coach
+stopped half way. Try again." (when the stream's error has no message). Recipes: "Recipes", "Three recipes
+from what you have, with the calories and protein of each.", placeholder "Chicken, rice, broccoli, garlic,
+a lemon", "Goal", "Lose", "Keep", "Gain", "Ingredients photo", "Or a photo of what you have. The coach lists
+what it sees.", "From your photo", "Recipe N · N min", "Kcal", "Protein", "Ingredients", "Steps", busy
+"Making", "Saving", "Saved" (button), "Saved.", "Saved recipes", "Every set you save stays here.", "Date",
+"Recipes", "None saved yet", "Make three recipes, then save the set you like.". Stats: "Stats", "Twelve
+weeks of what you did, one chart at a time.", "Confidence score · 12 weeks", "Score", "Best week", "XP
+total", "Workouts", "Completion · per week", "XP · per week", "Workouts and volume · KG/LB", "N workouts",
+"Calories · per day", "Scans", "Saved ones and the last 30 days.", "No scans yet", "Scan results from the
+coach show here.", empty "Nothing to chart yet" / "Tick a few tasks and your weeks fill in here." / "Go to
+today".
+
+### Not verified
+- real mic: not proven, no microphone on the Spark (`arecord -l` lists no capture device). The speech
+  recognition path and the level bar never ran; only the typed fallback did.
+- The Coach-offline tile after a real 503 `coach_offline` (models not touched): only `?state=coach` and the
+  unit-tested mapping. The busy "WAITING" retry in a browser (no 429 `busy` happened).
+- A real daily limit in a browser (only `?state=limit` and the mapping unit test).
+- `navigator.share` on a phone (only the download fallback ran).
+- Keyboard-open chat at 390 px and real iPhone behaviour (safe areas, Safari speech recognition, camera
+  photo resize).
+- Scan judgement on real photos (drawn figures and CC0 photos only).

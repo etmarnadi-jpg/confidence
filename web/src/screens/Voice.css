@@ -1,0 +1,18 @@
+/* 10.15 Voice coach. */
+.vc-prompt { display: flex; flex-direction: column; gap: 18px; }
+.vc-prompt h1 { margin: 4px 0 0; max-width: 22em; }
+.vc-rec { display: flex; flex-direction: column; gap: 18px; }
+.vc-act { display: flex; justify-content: center; }
+.vc-act .btn { min-width: 160px; }
+.vc-say, .vc-heard { font-size: 15px; }
+.vc-rec .note:not(:empty) { margin-top: 0; }
+.vc-typed textarea.in { min-height: 160px; }
+.vc-tr { display: grid; gap: 12px; }
+.vc-fill { font-style: normal; color: var(--acc); }
+.vc-kv { display: grid; gap: 18px; }
+.vc-kv .stat-s { margin-top: 6px; }
+.vc-kv .stat-s .mono { font-size: 12px; font-weight: 400; }
+.vc-better { display: grid; gap: 12px; align-content: start; }
+@media (max-width: 560px) {
+  .vc-act .btn { width: 100%; }
+}

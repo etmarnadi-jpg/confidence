@@ -20,23 +20,30 @@ type Props = {
   children?: ComponentChildren;
   photoKept: boolean | null;
   onShare?: () => void;
+  /** No Delete button when absent (a voice session has no delete route). */
   onDelete?: () => void;
+  /** "stat": the number in Stat size (posture's "3 issues", §8.4). */
+  size?: "score" | "stat";
+  /** The note line under the action row ("Saved.", "Deleted."). */
+  note?: ComponentChildren;
+  /** The right tile holds a table: table-tile padding (6.12). */
+  sideTable?: boolean;
 };
 
-export function ResultBlock({ label, score, unit, summary, extra, side, children, photoKept, onShare, onDelete }: Props) {
+export function ResultBlock({ label, score, unit, summary, extra, side, children, photoKept, onShare, onDelete, size = "score", note, sideTable }: Props) {
   return (
     <>
       <div class="row split">
         <div class="tile pd rb-main">
           <p class="mono">{label}</p>
-          <div class="rb-score">
+          <div class={size === "stat" ? "rb-score rb-stat" : "rb-score"}>
             <b>{score === null ? "—" : score}</b>
             {unit && <span class="mono">{unit}</span>}
           </div>
           {summary && <p class="muted read">{summary}</p>}
           {extra}
         </div>
-        <div class="tile pd">{side}</div>
+        <div class={sideTable ? "tile tw rb-side" : "tile pd rb-side"}>{side}</div>
       </div>
       {children}
       <div class="tile pd rb-foot">
@@ -45,11 +52,14 @@ export function ResultBlock({ label, score, unit, summary, extra, side, children
           <Button kind="s" onClick={onShare}>
             Share as image
           </Button>
-          <Button kind="q" onClick={onDelete}>
-            Delete
-          </Button>
+          {onDelete && (
+            <Button kind="q" onClick={onDelete}>
+              Delete
+            </Button>
+          )}
           {photoKept !== null && <span class="mono">{photoKept ? "Photo kept" : "Photo not kept"}</span>}
         </div>
+        {note}
       </div>
     </>
   );

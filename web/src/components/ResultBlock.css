@@ -2,6 +2,11 @@
 .rb-score { display: flex; align-items: flex-end; gap: 12px; }
 .rb-score b { font: 700 clamp(120px, 14vw, 240px)/.8 var(--cond); letter-spacing: -.02em; }
 .rb-score .mono { padding-bottom: 10px; }
+.rb-stat b { font: 700 clamp(40px, 4vw, 64px)/.9 var(--cond); letter-spacing: 0; }
+.rb-stat .mono { padding-bottom: 4px; }
+@media (max-width: 560px) { .rb-stat b { font-size: 44px; } }
 .rb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .rb-note { font: 500 12px/1.4 var(--mono); letter-spacing: .06em; color: var(--faint); }
+.rb-foot > .note { flex-basis: 100%; }
+.rb-foot > .note:not(:empty) { margin-top: 0; }
 .rb-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

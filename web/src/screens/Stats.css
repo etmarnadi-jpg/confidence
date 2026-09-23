@@ -1,0 +1,11 @@
+/* 10.18 Stats: each chart tile has its mono label and the latest value as Stat
+   small beside it, then the chart. */
+.st-chart { display: flex; flex-direction: column; min-width: 0; }
+.st-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.st-head .stat-s .mono { font-size: 12px; font-weight: 400; margin-left: 8px; }
+.st-chart .lc-ax { margin-top: 8px; }
+.st-line { margin-top: auto; }
+.st-line .lc { margin-top: 14px; }
+@media (max-width: 860px) {
+  .st-row { grid-template-columns: 1fr; }
+}

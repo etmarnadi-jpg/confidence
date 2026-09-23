@@ -604,3 +604,213 @@ export const focusSessions = {
     FS("f1", "2026-09-20", 50, "done", "done", 30, "11:00"),
   ],
 };
+
+// ---------------------------------------------------------------------------
+// Phase E: coach, scans, voice, chat, recipes, stats. Shapes follow app/API.md §4.11, §4.13.
+
+/** GET /api/usage. */
+export const usage = {
+  date: "2026-09-23",
+  usage: {
+    scan: { used: 2, limit: 10, left: 8 },
+    chat: { used: 4, limit: 60, left: 56 },
+    voice: { used: 1, limit: 5, left: 4 },
+    plan_regen: { used: 0, limit: 1, left: 1 },
+    recipe: { used: 0, limit: 5, left: 5 },
+  },
+};
+
+/** One sample result per scan kind (the POST answers' `result`). */
+export const scanResults = {
+  physique: {
+    overall: 7,
+    body_fat_range: "14–17%",
+    strengths: ["Broad shoulders for your frame", "Even left and right", "Upright stance"],
+    priorities: ["Build the lower chest with incline presses", "Add calf work twice a week", "Tighten the waist with daily walks"],
+    four_week_focus: "Four weeks of push, pull and legs, twice each. Walk 8,000 steps a day and keep protein at every meal.",
+    disclaimer: "AI guess, not medical advice.",
+  },
+  food: {
+    items: [
+      { name: "Scrambled eggs", grams: 120, calories: 180 },
+      { name: "Wholegrain toast, buttered", grams: 70, calories: 210 },
+      { name: "Latte", grams: 240, calories: 150 },
+    ],
+    calories: 540,
+    protein_g: 28,
+    carbs_g: 48,
+    fat_g: 23,
+    confidence: "high",
+    tip: "Add a piece of fruit to bring the fibre up and keep you full until lunch.",
+    disclaimer: "AI guess, not medical advice.",
+  },
+  posture: {
+    issues: [
+      { name: "Forward head", severity: "moderate", likely_causes: ["Long hours at a screen", "Weak neck muscles"] },
+      { name: "Rounded shoulders", severity: "mild", likely_causes: ["Tight chest", "Weak upper back"] },
+      { name: "Anterior pelvic tilt", severity: "marked", likely_causes: ["Sitting for long hours", "Tight hip flexors", "Weak glutes"] },
+    ],
+    exercises: [
+      { name: "Chin tucks", reps_or_time: "3 x 10, hold 3 s", how: "Glide the chin straight back, hold, release." },
+      { name: "Band pull-aparts", reps_or_time: "3 x 15", how: "Pull the band apart at shoulder height." },
+      { name: "Glute bridge", reps_or_time: "3 x 12", how: "Push through the heels, squeeze at the top." },
+    ],
+    daily_habit: "Stand up every hour, roll the shoulders back and take three slow breaths.",
+    disclaimer: "AI guess, not medical advice.",
+  },
+  outfit: {
+    score: 6,
+    fit: { score: 7, note: "The jacket sits well on the shoulders; the trousers are a little long." },
+    colour: { score: 6, note: "Navy and grey work; the brown belt pulls the eye down." },
+    proportion: { score: 5, note: "The long jacket shortens the legs." },
+    footwear: null,
+    changes: ["Take the trousers up to a slight break", "Swap the brown belt for black", "Try a jacket that ends at the hip"],
+    keep: "Keep the navy jacket. It is the strongest piece here.",
+    occasion: "job interview",
+    disclaimer: "AI guess, not medical advice.",
+  },
+};
+
+const SC = (id: string, kind: "physique" | "food" | "posture" | "outfit", at: string, saved: boolean, summary: string) => ({
+  id,
+  kind,
+  created_at: at,
+  saved,
+  input_text: null as string | null,
+  summary,
+  result: scanResults[kind] as unknown,
+  photos: [] as Array<{ id: string; url: string }>,
+});
+
+/** GET /api/coach/scans (newest first). */
+export const scans = {
+  items: [
+    SC("s5", "food", "2026-09-23T08:10:00.000Z", false, "Food scan: Scrambled eggs, Wholegrain toast, Latte, 540 kcal, 28 g protein"),
+    SC("s4", "outfit", "2026-09-22T18:40:00.000Z", true, "Outfit scan for job interview: 6/10"),
+    SC("s3", "posture", "2026-09-21T07:55:00.000Z", false, "Posture scan: Forward head (moderate), Rounded shoulders (mild), Anterior pelvic tilt (marked)"),
+    SC("s2", "physique", "2026-09-20T09:05:00.000Z", true, "Physique scan: 7/10, body fat 14–17%"),
+    SC("s1", "physique", "2026-09-06T09:00:00.000Z", false, "Physique scan: 6/10, body fat 15–18%"),
+  ],
+  next_cursor: null,
+};
+
+/** GET /api/coach/voice/prompt (a few of the 60 seeded prompts). */
+export const voicePrompts = [
+  { key: "story_03", text: "Tell the story of a time you changed your mind about something important.", seconds: 45, category: "story" },
+  { key: "introduce_01", text: "Introduce yourself to a new group at a meetup: your name, what you do, and one thing you enjoy.", seconds: 30, category: "introduce" },
+  { key: "opinion_04", text: "What is the most overrated piece of advice you have heard? Explain.", seconds: 45, category: "opinion" },
+];
+
+/** POST /api/coach/voice (sample answer). */
+export const voiceAnswer = {
+  session_id: "v1",
+  transcript:
+    "Um, so, a few years ago I thought running was, like, pointless. Basically I only lifted. Then a friend dragged me to a five k and I actually enjoyed it. Now I run twice a week and I sleep better.",
+  result: {
+    clarity: 7,
+    pace_wpm: 142,
+    filler_count: 6,
+    fillers: ["um", "so", "like", "basically", "actually"],
+    confidence: 6,
+    fixes: ["Open with the point: say what changed before the backstory.", "Cut the fillers at the start of sentences.", "End on one clear sentence about what you learned."],
+    better_version:
+      "A few years ago I thought running was pointless and only lifted. Then a friend took me to a 5k, and I enjoyed it. Now I run twice a week and I sleep better. I learned to try things before I judge them.",
+  },
+};
+
+/** GET /api/coach/threads, /messages, /suggestions. */
+export const chatThread = { id: "t1", title: "I skipped three days. How do I start again?", last_message_at: "2026-09-23T07:40:00.000Z", created_at: "2026-09-23T07:39:00.000Z" };
+export const chatMessages = [
+  { id: "cm1", role: "user" as const, content: "I skipped three days. How do I start again?", tokens: null, created_at: "2026-09-23T07:39:10.000Z" },
+  { id: "cm2", role: "assistant" as const, content: "Start small today. Do the two shortest tasks on your plan and tick them. Tomorrow, add one more.\n\n**Next step:** open Today and pick the two shortest tasks.", tokens: 48, created_at: "2026-09-23T07:39:14.000Z" },
+];
+export const chatSuggestions = ["Plan my week around exams", "I skipped three days", "Help me sleep earlier", "What should I eat after training", "How do I start a conversation", "Fix my posture at a desk"];
+export const chatReply =
+  "Pick one fixed time for the task and tie it to something you already do, like right after breakfast. Keep it to five minutes for the first week. Tick it on Today each time.\n\n**Next step:** set the time now.";
+
+/** POST /api/coach/recipes (sample answer) and GET /api/coach/recipes?saved=1. */
+export const recipesAnswer = {
+  recipe_id: "r-new",
+  result: {
+    recipes: [
+      {
+        name: "Lemon garlic chicken and rice",
+        minutes: 25,
+        ingredients: ["200 g chicken breast", "150 g cooked rice", "150 g broccoli", "2 cloves garlic", "1 lemon"],
+        steps: ["Brown the chicken in a hot pan, 6 minutes.", "Add broccoli and garlic, 3 minutes.", "Stir in the rice, lemon juice and zest, 2 minutes."],
+        protein_g: 42,
+        carbs_g: 48,
+        fat_g: 9,
+        calories: 441,
+      },
+      {
+        name: "Chicken and broccoli bake",
+        minutes: 40,
+        ingredients: ["200 g chicken breast", "200 g broccoli", "100 g rice", "1 lemon", "1 tsp olive oil"],
+        steps: ["Heat the oven to 200 C.", "Toss everything in a dish with the oil and lemon.", "Bake for 30 minutes, covered for the first 20."],
+        protein_g: 44,
+        carbs_g: 52,
+        fat_g: 11,
+        calories: 478,
+      },
+      {
+        name: "Garlic chicken rice bowl",
+        minutes: 20,
+        ingredients: ["150 g chicken breast", "120 g cooked rice", "1 cup broccoli", "1 clove garlic"],
+        steps: ["Cook the chicken with garlic, 8 minutes.", "Steam the broccoli, 4 minutes.", "Serve over the rice."],
+        protein_g: 36,
+        carbs_g: 44,
+        fat_g: 8,
+        calories: 392,
+      },
+    ],
+  },
+  ingredients_seen: [] as string[],
+};
+export const savedRecipes = {
+  items: [
+    { id: "r2", ingredients: "eggs, spinach, feta, bread", goal: "maintain", saved: true, created_at: "2026-09-20T12:00:00.000Z", result: { recipes: [
+      { name: "Spinach and feta omelette", minutes: 10, ingredients: ["3 eggs", "1 cup spinach", "30 g feta"], steps: ["Whisk the eggs.", "Wilt the spinach, add eggs and feta.", "Fold and serve."], protein_g: 26, carbs_g: 4, fat_g: 22, calories: 318 },
+      { name: "Egg and spinach toast", minutes: 8, ingredients: ["2 eggs", "2 slices bread", "1 cup spinach"], steps: ["Toast the bread.", "Scramble the eggs with spinach.", "Pile on the toast."], protein_g: 20, carbs_g: 30, fat_g: 12, calories: 308 },
+      { name: "Baked feta eggs", minutes: 20, ingredients: ["3 eggs", "40 g feta", "1 cup spinach"], steps: ["Heat the oven to 190 C.", "Layer spinach, crack the eggs, add feta.", "Bake 12 minutes."], protein_g: 27, carbs_g: 5, fat_g: 24, calories: 340 },
+    ] } },
+    { id: "r1", ingredients: "oats, banana, peanut butter, milk", goal: "bulk", saved: true, created_at: "2026-09-12T08:00:00.000Z", result: { recipes: [
+      { name: "Peanut butter banana oats", minutes: 8, ingredients: ["80 g oats", "1 banana", "2 tbsp peanut butter", "250 ml milk"], steps: ["Cook the oats in the milk.", "Slice the banana on top.", "Stir in the peanut butter."], protein_g: 24, carbs_g: 92, fat_g: 22, calories: 650 },
+      { name: "Overnight banana oats", minutes: 5, ingredients: ["80 g oats", "1 banana", "250 ml milk"], steps: ["Mix everything in a jar.", "Leave overnight in the fridge.", "Eat cold."], protein_g: 18, carbs_g: 88, fat_g: 10, calories: 520 },
+      { name: "Oat and peanut shake", minutes: 5, ingredients: ["50 g oats", "1 banana", "1 tbsp peanut butter", "300 ml milk"], steps: ["Blend everything for a minute.", "Add ice if you like.", "Drink."], protein_g: 22, carbs_g: 70, fat_g: 16, calories: 510 },
+    ] } },
+  ],
+  next_cursor: null,
+};
+
+/** GET /api/stats/overview: 12 weeks, 30 days. */
+export const statsOverview = (() => {
+  const weeks = workoutStats.weeks;
+  const pcts = [62, 70, 55, 74, 80, 78, 86, 72, 40, 68, 81, 45];
+  const xp = samples.xpWeeks;
+  const counts = [3, 3, 0, 3, 3, 3, 4, 3, 1, 3, 4, 3];
+  const days: Array<{ date: string; calories: number }> = [];
+  const end = Date.UTC(2026, 8, 23);
+  for (let i = 29; i >= 0; i--) {
+    const date = new Date(end - i * 86_400_000).toISOString().slice(0, 10);
+    days.push({ date, calories: i % 4 === 3 ? 0 : 1600 + ((i * 137) % 700) });
+  }
+  return {
+    today: "2026-09-23",
+    weeks,
+    confidence: weeks.map((w, i) => ({ week_start: w, score: samples.scoreWeeks[i]!, bars: i === 11 ? { fitness: 78, mindset: 70, social: 64, looks: 59 } : null })),
+    completion_pct: weeks.map((w, i) => ({ week_start: w, pct: pcts[i]!, done: Math.round(pcts[i]! * 0.35), tasks: 35 })),
+    xp_per_week: weeks.map((w, i) => ({ week_start: w, xp: xp[i]! })),
+    workouts_per_week: weeks.map((w, i) => ({ week_start: w, count: counts[i]! })),
+    calories_per_day: days,
+    scans: scans.items.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      created_at: s.created_at,
+      score: s.kind === "physique" ? scanResults.physique.overall : s.kind === "outfit" ? scanResults.outfit.score : null,
+      calories: s.kind === "food" ? scanResults.food.calories : null,
+      summary: s.summary,
+      saved: s.saved,
+    })),
+  };
+})();

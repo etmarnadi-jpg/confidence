@@ -5,8 +5,10 @@
 //   `/start/result`, `/start/account`. Sign in (10.3): `/signin`.
 // - The app: `/app` (Today, 10.4), `/app/ranks` (10.6), `/app/train` (10.7),
 //   `/app/train/live` (10.8, with the picker 10.9), `/app/focus` (10.10),
-//   `/app/focus/live` (10.11), `/app/breathe` (10.12). Coach and You come in later
-//   phases; until then their links land on the 404 screen.
+//   `/app/focus/live` (10.11), `/app/breathe` (10.12), `/app/coach` (10.13), the
+//   scans `/app/coach/physique|food|posture|outfit` (10.14), `/app/coach/voice`
+//   (10.15), `/app/coach/chat` (10.16), `/app/coach/recipes` (10.17), `/app/stats`
+//   (10.18). You comes in Phase F; until then its links land on the 404 screen.
 // - `/dev/components` in the TEST build only (VITE_DEV_ROUTES=1).
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -29,6 +31,12 @@ import { Workout } from "./screens/Workout";
 import { Focus } from "./screens/Focus";
 import { FocusLive } from "./screens/FocusLive";
 import { Breathe } from "./screens/Breathe";
+import { Coach } from "./screens/Coach";
+import { ScanScreen } from "./screens/Scan";
+import { Voice } from "./screens/Voice";
+import { CoachChat } from "./screens/CoachChat";
+import { Recipes } from "./screens/Recipes";
+import { Stats } from "./screens/Stats";
 
 type Screen = ComponentType<{ search: string }>;
 
@@ -48,6 +56,11 @@ const devRoutes: Record<string, Screen> = {};
 if (import.meta.env.VITE_DEV_ROUTES === "1") {
   devRoutes["/dev/components"] = lazy(() => import("./screens/DevComponents").then((m) => m.DevComponents));
 }
+
+const Physique: Screen = ({ search }) => <ScanScreen kind="physique" search={search} />;
+const Food: Screen = ({ search }) => <ScanScreen kind="food" search={search} />;
+const Posture: Screen = ({ search }) => <ScanScreen kind="posture" search={search} />;
+const Outfit: Screen = ({ search }) => <ScanScreen kind="outfit" search={search} />;
 
 const Terms: Screen = ({ search }) => <Legal page="terms" search={search} />;
 const Privacy: Screen = ({ search }) => <Legal page="privacy" search={search} />;
@@ -86,6 +99,15 @@ const STATIC: Record<string, Screen> = {
   "/app/focus": Focus,
   "/app/focus/live": FocusLive,
   "/app/breathe": Breathe,
+  "/app/coach": Coach,
+  "/app/coach/physique": Physique,
+  "/app/coach/food": Food,
+  "/app/coach/posture": Posture,
+  "/app/coach/outfit": Outfit,
+  "/app/coach/voice": Voice,
+  "/app/coach/chat": CoachChat,
+  "/app/coach/recipes": Recipes,
+  "/app/stats": Stats,
 };
 
 function norm(path: string): string {

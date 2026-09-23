@@ -1,0 +1,11 @@
+/* 10.16 Chat: the chat tile fills the view between the header and the bottom bar. */
+.cc { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.cc-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; padding: 0 4px; }
+.cc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.cc-bar .btn { margin-right: -16px; }
+.cc-box { height: calc(var(--vh) - var(--hh) - var(--safe-t) - 44px - 2 * var(--gap)); min-height: 420px; }
+.cc-empty { padding: 20px 10px 12px; }
+.cc > .note:not(:empty) { margin-top: 0; padding: 0 4px; }
+@media (max-width: 860px) {
+  .cc-box { height: calc(var(--vh) - var(--hh) - var(--safe-t) - 44px - 2 * var(--gap) - 72px - var(--safe-b)); }
+}

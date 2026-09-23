@@ -1,0 +1,32 @@
+/* 10.13 Coach. The tool name in the Rank style; on phones the What-it-does column
+   hides and its text wraps under the name as a muted second line. */
+.co-tool { display: grid; gap: 6px; }
+.co-what { display: none; color: var(--muted); font-size: 15px; white-space: normal; }
+td.co-wide { color: var(--muted); }
+@media (max-width: 560px) {
+  .co-what { display: block; }
+  td.co-name { white-space: normal; width: 100%; }
+}
+
+/* 10.14 Scan screens. */
+.sc-in { display: flex; flex-direction: column; gap: 18px; }
+.sc-in h1 { margin: 4px 0 0; }
+.sc-in .note:not(:empty) { margin-top: 0; }
+.sc-ups { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sc-get { display: flex; flex-direction: column; }
+.sc-foot { padding: 14px 10px 8px; }
+.sc-para { display: grid; gap: 12px; align-content: start; }
+.sc-bf { margin-top: 6px; }
+.sc-log { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.sc-log .note:not(:empty) { margin-top: 0; }
+.sc-foot-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-left: -20px; }
+.sc-foot-row .note:not(:empty) { margin-top: 0; }
+.sc-photo { display: grid; gap: 12px; align-content: start; }
+.sc-photo img { width: min(100%, 360px); aspect-ratio: 3 / 4; object-fit: cover; border-radius: 4px; background: var(--t2); }
+td.sc-sev { font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+@media (max-width: 560px) {
+  .sc-ups { grid-template-columns: 1fr; }
+  .sc-foot-row { margin-left: -16px; }
+  .sc-log .btn { width: 100%; }
+}
+td.sc-issue { white-space: normal; min-width: 7em; }

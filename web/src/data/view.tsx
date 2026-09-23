@@ -19,9 +19,11 @@ type Props<T> = {
   emptyData?: T;
   /** A 403 forbidden while loading shows the 404 screen (§1.4). */
   notFound?: ComponentChildren;
+  /** Which daily limit a forced `?state=limit` shows (default: scans, 10 of 10). */
+  limitSample?: { metric: string; limit: number };
 };
 
-export function DataView<T>({ view, retry, children, empty, isEmpty, skeleton, emptyData, notFound }: Props<T>) {
+export function DataView<T>({ view, retry, children, empty, isEmpty, skeleton, emptyData, notFound, limitSample }: Props<T>) {
   if (view.status === "loading") return <StateTile kind="loading" skeleton={skeleton} />;
   if (view.status === "ready") {
     if (empty && isEmpty?.(view.data)) return <StateTile kind="empty" empty={empty} />;
@@ -34,7 +36,7 @@ export function DataView<T>({ view, retry, children, empty, isEmpty, skeleton, e
       if (emptyData !== undefined) return <>{children(emptyData)}</>;
     }
     if (s === "loading") return <StateTile kind="loading" skeleton={skeleton} />;
-    if (s === "limit") return <StateTile kind="limit" limit={{ metric: "scan", limit: 10 }} />;
+    if (s === "limit") return <StateTile kind="limit" limit={limitSample ?? { metric: "scan", limit: 10 }} />;
     if (s === "offline") return <StateTile kind="offline" onRetry={retry} />;
     if (s === "coach") return <StateTile kind="coach" onRetry={retry} />;
     return <StateTile kind="error" onRetry={retry} />;

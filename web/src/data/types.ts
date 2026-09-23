@@ -278,3 +278,117 @@ export type BreathingResult = {
   xp_total: number;
   level_up: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// Phase E: coach, scans, voice, chat, recipes, stats (app/API.md §4.11, §4.13).
+
+export type ScanKind = "physique" | "food" | "posture" | "outfit";
+export const SCAN_KINDS: ScanKind[] = ["physique", "food", "posture", "outfit"];
+
+export type PhysiqueResult = {
+  overall: number;
+  body_fat_range: string;
+  strengths: string[];
+  priorities: string[];
+  four_week_focus: string;
+  disclaimer?: string;
+};
+export type FoodResult = {
+  items: Array<{ name: string; grams: number; calories: number }>;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  confidence?: string;
+  tip: string;
+  disclaimer?: string;
+};
+export type PostureResult = {
+  issues: Array<{ name: string; severity: "mild" | "moderate" | "marked" | string; likely_causes: string[] }>;
+  exercises: Array<{ name: string; reps_or_time: string; how?: string }>;
+  daily_habit: string;
+  disclaimer?: string;
+};
+export type OutfitPart = { score: number | null; note: string };
+export type OutfitResult = {
+  score: number;
+  fit: OutfitPart;
+  colour: OutfitPart;
+  proportion: OutfitPart;
+  footwear: OutfitPart | null;
+  changes: string[];
+  keep: string;
+  occasion?: string;
+  disclaimer?: string;
+};
+export type ScanResult = PhysiqueResult | FoodResult | PostureResult | OutfitResult;
+
+export type ScanPhoto = { id: string; url: string };
+
+/** One scan as the screens use it: from a POST answer or GET /api/coach/scans/:id. */
+export type Scan = {
+  id: string;
+  kind: ScanKind;
+  created_at: string;
+  saved: boolean;
+  input_text: string | null;
+  summary: string;
+  result: ScanResult;
+  photos: ScanPhoto[];
+};
+
+/** POST /api/coach/scan/<kind>. */
+export type ScanAnswer = {
+  scan_id: string;
+  kind: ScanKind;
+  result: ScanResult;
+  summary: string;
+  saved: boolean;
+  photos: ScanPhoto[];
+  xp_awarded: number;
+};
+
+export type UsageMetric = "scan" | "chat" | "voice" | "plan_regen" | "recipe";
+export type Usage = { date: string; usage: Record<UsageMetric, { used: number; limit: number; left: number }> };
+
+export type VoicePrompt = { key: string; text: string; seconds: number; category: string };
+export type VoiceResult = {
+  clarity: number;
+  pace_wpm: number;
+  filler_count: number;
+  fillers: string[];
+  confidence: number;
+  fixes: string[];
+  better_version: string;
+};
+export type VoiceAnswer = { session_id: string; result: VoiceResult; transcript: string; ms?: number };
+
+export type Thread = { id: string; title: string | null; last_message_at: string | null; created_at: string };
+export type ThreadMessage = { id: string; role: "user" | "assistant"; content: string; tokens: number | null; created_at: string };
+
+export type RecipeGoal = "cut" | "maintain" | "bulk";
+export type Recipe = {
+  name: string;
+  minutes: number;
+  ingredients: string[];
+  steps: string[];
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  calories: number;
+};
+export type RecipeAnswer = { recipe_id: string; result: { recipes: Recipe[] }; ingredients_seen: string[] };
+export type SavedRecipes = { id: string; ingredients: string; goal: RecipeGoal | string; saved: boolean; created_at: string; result: { recipes: Recipe[] } };
+
+export type StatsOverview = {
+  today: string;
+  weeks: string[];
+  confidence: Array<{ week_start: string; score: number | null; bars?: Bars4 | null }>;
+  completion_pct: Array<{ week_start: string; pct: number | null; done: number; tasks: number }>;
+  xp_per_week: Array<{ week_start: string; xp: number }>;
+  workouts_per_week: Array<{ week_start: string; count: number }>;
+  calories_per_day: Array<{ date: string; calories: number }>;
+  scans: Array<{ id: string; kind: ScanKind; created_at: string; score: number | null; calories: number | null; summary: string; saved: boolean }>;
+};
+
+export type XpInfo = { total: number; level: number; rank_name: string; motto: string; next_rank: string | null; xp_to_next: number; pct: number };
