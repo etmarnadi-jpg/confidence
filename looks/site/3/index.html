@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="One score each morning, a few small things to do, and a coach who tells you the truth.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23332f2a' stroke-width='2'/%3E%3Cpath d='M16 6a10 10 0 1 1-9.5 13' fill='none' stroke='%23CBB08A' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#000;--line:#1f1d1a;--line2:#2f2c28;--text:#ede9e3;--muted:#8f8a82;--faint:#57534d;--acc:#CBB08A;--g:clamp(18px,4vw,72px);--serif:'Instrument Serif',Georgia,serif;--sans:'Hanken Grotesk',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:300 16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.cap{font:500 11px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+header{display:flex;align-items:center;gap:40px;height:72px;padding:0 var(--g);border-bottom:1px solid var(--line)}
+.wm{font:400 28px/1 var(--serif);letter-spacing:-.01em}
+nav{display:flex;gap:32px}
+nav a:hover{color:var(--text)}
+.hr{margin-left:auto;display:flex;gap:28px;align-items:center}
+.btn{display:inline-flex;align-items:center;height:46px;padding:0 26px;border-radius:999px;font:500 14px/1 var(--sans);letter-spacing:.02em;transition:background .2s,color .2s,border-color .2s}
+.btn.f{background:var(--text);color:#000}
+.btn.f:hover{background:var(--acc)}
+.btn.l{border:1px solid var(--line2)}
+.btn.l:hover{border-color:var(--acc)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;min-height:min(calc(100svh - 72px),980px);border-bottom:1px solid var(--line)}
+.hero-l{padding:clamp(48px,8vw,128px) var(--g) clamp(40px,5vw,80px);display:flex;flex-direction:column;justify-content:space-between;gap:56px}
+h1{font:400 clamp(56px,8.4vw,156px)/.92 var(--serif);letter-spacing:-.025em;text-wrap:balance}
+h1 em{color:var(--acc)}
+.hero-l p{max-width:28em;color:var(--muted);font-size:clamp(16px,1.3vw,19px)}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.hero-r{border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:48px var(--g);gap:36px;position:relative}
+.hero-r .cap{position:absolute;top:28px;left:var(--g)}
+.hero-r .when{position:absolute;top:28px;right:var(--g);left:auto}
+.ring{width:min(100%,460px);aspect-ratio:1;position:relative}
+.ring svg{width:100%;height:100%;display:block}
+.ring .arc{stroke-dasharray:0 1000;animation:draw 1.6s .2s cubic-bezier(.3,.7,.2,1) forwards}
+@keyframes draw{to{stroke-dasharray:1045 1000}}
+.rv{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rv b{font:400 clamp(110px,12vw,190px)/.8 var(--serif);font-weight:400}
+.rv span{margin-top:18px;color:var(--muted);font-size:14px}
+.rv span i{font-style:normal;color:var(--acc)}
+.contrib{width:min(100%,460px);display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+.contrib div{padding:14px 0 0;font-size:13px;color:var(--muted)}
+.contrib b{display:block;font:400 26px/1.1 var(--serif);color:var(--text)}
+.readings{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.rd{padding:36px var(--g) 44px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.rd:last-child{border-right:0}
+.rd b{font:400 clamp(64px,6vw,96px)/.9 var(--serif)}
+.rd .ln{height:1px;background:var(--line2);position:relative}
+.rd .ln i{position:absolute;left:0;top:-1px;height:3px;background:var(--text)}
+.rd p{color:var(--muted);font-size:15px;max-width:22em}
+.idx-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:20px 40px;padding:clamp(56px,7vw,112px) var(--g) 36px}
+h2{font:400 clamp(40px,5vw,84px)/.98 var(--serif);letter-spacing:-.02em;max-width:12em;text-wrap:balance}
+h2 em{color:var(--acc)}
+.idx-h p{color:var(--muted);max-width:24em}
+.idx{border-top:1px solid var(--line)}
+.it{display:grid;grid-template-columns:120px 1fr 1fr;align-items:baseline;gap:24px;padding:26px var(--g);border-bottom:1px solid var(--line);transition:background .2s}
+.it:hover{background:#0a0908}
+.it:hover .no{color:var(--acc)}
+.no{font:400 20px/1 var(--serif);color:var(--faint);transition:color .2s}
+.it h3{font:400 clamp(30px,3.2vw,52px)/1 var(--serif);letter-spacing:-.01em}
+.it p{color:var(--muted)}
+.free{display:grid;grid-template-columns:1.2fr .8fr;gap:32px 64px;align-items:end;padding:clamp(56px,7vw,112px) var(--g);border-bottom:1px solid var(--line)}
+.free h2{max-width:none}
+.limits{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line2)}
+.limits div{padding-top:16px;color:var(--muted);font-size:14px}
+.limits b{display:block;font:400 44px/1 var(--serif);color:var(--text);margin-bottom:6px}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 32px;padding:30px var(--g) calc(30px + env(safe-area-inset-bottom));font-size:13px;color:var(--faint)}
+footer div{display:flex;gap:22px}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1000px){
+ nav{display:none}
+ .hero{grid-template-columns:1fr;min-height:0}
+ .hero-r{border-left:0;border-top:1px solid var(--line);padding-top:80px}
+ .readings{grid-template-columns:1fr 1fr}
+ .rd:nth-child(2){border-right:0}
+ .rd:nth-child(-n+2){border-bottom:1px solid var(--line)}
+ .it{grid-template-columns:64px 1fr}
+ .it p{grid-column:2}
+ .free{grid-template-columns:1fr}
+}
+@media (max-width:600px){
+ .hr .signin{display:none}
+ .btn{height:42px;padding:0 20px}
+ header .btn{height:38px;padding:0 16px;font-size:13px}
+ .readings{grid-template-columns:1fr}
+ .rd{border-right:0;border-bottom:1px solid var(--line);padding:28px var(--g) 32px}
+ .rd:last-child{border-bottom:0}
+ .it{grid-template-columns:40px 1fr;gap:10px 14px;padding:22px var(--g)}
+ .limits b{font-size:36px}
+ .contrib b{font-size:22px}
+}
+@media (prefers-reduced-motion:reduce){.ring .arc{animation:none;stroke-dasharray:1045 1000}}
+</style>
+</head>
+<body>
+<header>
+ <a class="wm" href="#">Confidence</a>
+ <nav class="cap"><a href="#score">The score</a><a href="#coach">The coach</a><a href="#free">Cost</a></nav>
+ <div class="hr"><a class="cap signin" href="#">Sign in</a><a class="btn f" href="#">Begin the quiz</a></div>
+</header>
+
+<div class="hero" id="score">
+ <div class="hero-l">
+  <p class="cap">Wednesday, 23 September</p>
+  <div>
+   <h1>Become someone you would <em>bet on.</em></h1>
+   <div class="cta"><a class="btn f" href="#">Begin the quiz</a><a class="btn l" href="#coach">Meet the coach</a></div>
+  </div>
+  <p>One score each morning. A few small things to do before night. A coach who tells you the truth, then forgets your photos once it has answered.</p>
+ </div>
+ <div class="hero-r">
+  <span class="cap">Confidence</span><span class="cap when">Day 23 of 66</span>
+  <div class="ring">
+   <svg viewBox="0 0 400 400" aria-hidden="true">
+    <g stroke="#2f2c28" stroke-width="1">
+     <circle cx="200" cy="200" r="178" fill="none"/>
+    </g>
+    <g stroke="#3a3631" stroke-width="1">
+     <path d="M200 6v10M200 384v10M6 200h10M384 200h10"/>
+    </g>
+    <circle class="arc" cx="200" cy="200" r="178" fill="none" stroke="#CBB08A" stroke-width="3" stroke-linecap="round" transform="rotate(-90 200 200)" pathLength="1412"/>
+   </svg>
+   <div class="rv"><b>74</b><span>Confidence · <i>up 4</i> since Monday</span></div>
+  </div>
+  <div class="contrib">
+   <div><b>23</b>day streak</div>
+   <div><b>Silver</b>rank, level 3</div>
+   <div><b>2,340</b>XP so far</div>
+  </div>
+ </div>
+</div>
+
+<div class="readings">
+ <div class="rd"><span class="cap">Social</span><b>64</b><span class="ln"><i style="width:64%"></i></span><p>Three conversations started this week. Two more finish the quest.</p></div>
+ <div class="rd"><span class="cap">Fitness</span><b>78</b><span class="ln"><i style="width:78%"></i></span><p>Two sessions logged, one to go. Plank held for sixty seconds each morning.</p></div>
+ <div class="rd"><span class="cap">Mindset</span><b>70</b><span class="ln"><i style="width:70%"></i></span><p>Up at the same time five days running. Evening review kept twice.</p></div>
+ <div class="rd"><span class="cap">Looks</span><b>59</b><span class="ln"><i style="width:59%"></i></span><p>No outfit check yet this week. Tomorrow's is already planned.</p></div>
+</div>
+
+<div id="coach">
+ <div class="idx-h"><h2>Seven ways the coach <em>reads you.</em></h2><p>Each answer is a careful guess, never medical advice. Photos are gone the moment it replies, unless you keep them for your progress.</p></div>
+ <div class="idx">
+  <div class="it"><span class="no">i.</span><h3>Physique</h3><p>A front photo becomes a score out of ten, a body-fat range, three strengths and three priorities for the next four weeks.</p></div>
+  <div class="it"><span class="no">ii.</span><h3>Food</h3><p>Photograph the plate. Calories, protein, carbs and fat go straight into today's totals.</p></div>
+  <div class="it"><span class="no">iii.</span><h3>Posture</h3><p>One side-on photo. What is off, how much it matters, and three exercises to fix it.</p></div>
+  <div class="it"><span class="no">iv.</span><h3>Outfit</h3><p>Tell it where you are going. Fit, colour, proportion and shoes, each scored, with three changes and one thing to keep.</p></div>
+  <div class="it"><span class="no">v.</span><h3>Voice</h3><p>Speak for up to a minute. Pace, filler words and clarity, and the same answer said better.</p></div>
+  <div class="it"><span class="no">vi.</span><h3>Conversation</h3><p>Ask anything. It knows your plan, your week, and what your last scans said.</p></div>
+  <div class="it"><span class="no">vii.</span><h3>Kitchen</h3><p>List what is in the fridge. Three recipes with macros, sized to your goal.</p></div>
+ </div>
+</div>
+
+<div class="free" id="free">
+ <h2>Nothing to buy. No trial, <em>no card.</em></h2>
+ <div>
+  <p class="cap" style="margin-bottom:18px">Free for everyone, with a fair daily share</p>
+  <div class="limits"><div><b>10</b>scans a day</div><div><b>60</b>coach messages</div><div><b>5</b>voice sessions</div></div>
+ </div>
+</div>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <div><a href="#">Terms</a><a href="#">Privacy</a></div>
+ <div>Looks <a href="/1/">1</a><a href="/2/">2</a><a class="on" href="/3/">3</a><a href="/4/">4</a><a href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></div>
+</footer>
+</body>
+</html>

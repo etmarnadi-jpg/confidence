@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="A daily plan for becoming more confident.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23F2A93B' stroke-width='3'/%3E%3Cpath d='M16 7a9 9 0 0 1 0 18z' fill='%23F2A93B'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#000;--p1:#0a0a0b;--p2:#111113;--line:#1b1c1f;--line2:#26272b;--text:#ededed;--muted:#8a8f98;--faint:#50535a;--acc:#F2A93B;--g:clamp(16px,3vw,48px);--sans:'Geist',system-ui,sans-serif;--mono:'Geist Mono',monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:400 15px/1.55 var(--sans);-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
+a{color:inherit;text-decoration:none}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+header{display:flex;align-items:center;gap:36px;height:60px;padding:0 var(--g);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
+.logo svg{width:20px;height:20px}
+nav{display:flex;gap:26px;color:var(--muted);font-size:14px}
+nav a:hover,.login:hover{color:var(--text)}
+.hr{margin-left:auto;display:flex;align-items:center;gap:20px;font-size:14px}
+.login{color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:8px;font:500 14px/1 var(--sans);transition:background .15s,border-color .15s}
+.btn.w{background:var(--text);color:#000}
+.btn.w:hover{background:#fff}
+.btn.o{border:1px solid var(--line2);color:var(--text)}
+.btn.o:hover{border-color:var(--muted)}
+.hero{display:grid;grid-template-columns:1.25fr 1fr;gap:24px 64px;align-items:end;padding:clamp(56px,9vw,140px) var(--g) clamp(40px,5vw,72px)}
+h1{font:500 clamp(40px,6.4vw,104px)/1 var(--sans);letter-spacing:-.045em}
+h1 em{font-style:normal;color:var(--muted)}
+.hero p{color:var(--muted);font-size:clamp(15px,1.25vw,18px);max-width:30em}
+.hero p b{color:var(--text);font-weight:500}
+.cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.cta .btn{height:40px;padding:0 16px}
+kbd{font:500 11px/1 var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:4px;padding:3px 5px}
+/* app */
+.app{display:grid;grid-template-columns:232px 1fr 340px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--p1);min-height:600px}
+.side{border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.ws{display:flex;align-items:center;gap:9px;padding:6px 8px 14px;font-weight:600}
+.ws span{width:20px;height:20px;border-radius:5px;background:var(--text);color:#000;display:grid;place-items:center;font-size:11px;font-weight:700}
+.si{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;color:var(--muted)}
+.si.on{background:var(--p2);color:var(--text)}
+.si b{margin-left:auto;font:500 11px/1 var(--mono);color:var(--faint)}
+.sl{font:500 11px/1 var(--sans);color:var(--faint);padding:20px 8px 8px}
+.prog{padding:6px 8px;color:var(--muted)}
+.prog div{display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px}
+.prog div span:last-child{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.track{height:3px;background:var(--line2);border-radius:2px}
+.track i{display:block;height:100%;background:var(--acc);border-radius:2px}
+.main{min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:12px;height:48px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13.5px}
+.bar .crumb{color:var(--muted)}
+.bar .crumb b{color:var(--text);font-weight:500}
+.chips{display:flex;gap:6px;margin-left:auto}
+.chip{font-size:12px;color:var(--muted);border:1px solid var(--line2);border-radius:999px;padding:3px 10px}
+.chip.on{color:var(--text);border-color:var(--muted)}
+.grp{display:flex;align-items:center;gap:10px;height:36px;padding:0 20px;background:var(--p2);font-size:13px;font-weight:500;border-bottom:1px solid var(--line)}
+.grp span{font:500 12px/1 var(--mono);color:var(--faint)}
+.row{display:grid;grid-template-columns:18px 64px 1fr auto auto;align-items:center;gap:14px;height:42px;padding:0 20px;border-bottom:1px solid var(--line);font-size:14px}
+.row.sel{background:#141416;box-shadow:inset 2px 0 0 var(--acc)}
+.row .k{font:400 12px/1 var(--mono);color:var(--faint)}
+.row .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.done .t{color:var(--muted)}
+.row .m{font:400 12px/1 var(--mono);color:var(--faint)}
+.row .x{font:500 12px/1 var(--mono);color:var(--muted);min-width:44px;text-align:right}
+.st{width:14px;height:14px}
+.detail{border-left:1px solid var(--line);padding:18px 20px;display:flex;flex-direction:column;gap:18px;font-size:13.5px}
+.detail .k{font:400 12px/1 var(--mono);color:var(--faint)}
+.detail h3{font:500 20px/1.25 var(--sans);letter-spacing:-.02em;margin-top:-6px}
+.props{display:grid;grid-template-columns:84px 1fr;gap:10px 12px;color:var(--muted)}
+.props b{font-weight:400;color:var(--text);display:flex;align-items:center;gap:7px}
+.why{color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.why h4{font-size:12px;font-weight:500;color:var(--faint);margin-bottom:6px}
+.note{border:1px solid var(--line2);border-radius:8px;padding:10px 12px;color:var(--faint);min-height:74px}
+.detail .btn{justify-content:space-between;width:100%}
+.detail .btn kbd{background:#0002;border-color:#0003;color:#333}
+.tabbar{display:none}
+/* below */
+.split{display:grid;grid-template-columns:1fr 2fr;border-bottom:1px solid var(--line)}
+.split>div:first-child{padding:clamp(40px,5vw,80px) var(--g);border-right:1px solid var(--line)}
+h2{font:500 clamp(28px,3vw,44px)/1.08 var(--sans);letter-spacing:-.035em}
+.split p{color:var(--muted);margin-top:16px;max-width:26em}
+.tools{display:grid}
+.tool{display:grid;grid-template-columns:40px 180px 1fr 1.3fr;gap:16px;align-items:baseline;padding:18px var(--g) 18px 28px;border-bottom:1px solid var(--line);font-size:14px}
+.tool:last-child{border-bottom:0}
+.tool .n{font:400 12px/1 var(--mono);color:var(--faint)}
+.tool b{font-weight:500}
+.tool span{color:var(--muted)}
+.tool .out{color:var(--text)}
+.th{font-size:12px!important;color:var(--faint)!important;padding-top:22px;padding-bottom:12px}
+.th b,.th span{font-weight:400;color:var(--faint)}
+.priv{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.priv div{padding:28px var(--g);border-right:1px solid var(--line)}
+.priv div:last-child{border-right:0}
+.priv b{display:flex;align-items:center;gap:8px;font-weight:500;margin-bottom:6px}
+.priv span{color:var(--muted);font-size:14px}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px 28px;padding:26px var(--g) calc(26px + env(safe-area-inset-bottom));font-size:13px;color:var(--faint)}
+footer div{display:flex;gap:18px}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1240px){.app{grid-template-columns:200px 1fr 300px}.tool{grid-template-columns:32px 150px 1fr}.tool>*{grid-column:3}.tool .n{grid-column:1}.tool b{grid-column:2}.th .out{display:none}}
+@media (max-width:980px){
+ nav{display:none}
+ .hero{grid-template-columns:1fr}
+ .app{grid-template-columns:1fr}
+ .side{display:none}
+ .detail{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:18px 32px}
+ .detail>.k,.detail h3{grid-column:1/-1}
+ .split{grid-template-columns:1fr}
+ .split>div:first-child{border-right:0;border-bottom:1px solid var(--line)}
+ .tool{padding-left:var(--g)}
+ .priv{grid-template-columns:1fr 1fr}
+ .priv div:nth-child(2){border-right:0}
+ .priv div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media (max-width:640px){
+ .login{display:none}
+ .chips{display:none}
+ .row{grid-template-columns:16px 1fr auto;gap:12px;padding:0 var(--g)}
+ .row .k,.row .m{display:none}
+ .grp,.bar{padding:0 var(--g)}
+ .detail{grid-template-columns:1fr;padding:18px var(--g)}
+ .tabbar{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);padding:8px 0 10px;font-size:10.5px;color:var(--faint);text-align:center}
+ .tabbar div{display:flex;flex-direction:column;align-items:center;gap:4px}
+ .tabbar .on{color:var(--text)}
+ .tabbar svg.i{width:20px;height:20px}
+ .tool{grid-template-columns:28px 1fr;gap:4px 12px}
+ .tool>*,.tool span,.tool .out{grid-column:2}
+ .tool .n{grid-column:1;grid-row:1}
+ .th{display:none!important}
+ .priv{grid-template-columns:1fr}
+ .priv div{border-right:0;border-bottom:1px solid var(--line)}
+ .priv div:last-child{border-bottom:0}
+ .cta .btn{flex:1;justify-content:center}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="done" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.5" fill="#F2A93B"/><path d="M4.2 7.2l1.9 1.8 3.7-3.9" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="open" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="#50535a" stroke-width="1.5"/></symbol>
+ <symbol id="half" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="#F2A93B" stroke-width="1.5"/><path d="M7 3a4 4 0 0 1 0 8z" fill="#F2A93B"/></symbol>
+</svg>
+<header>
+ <a class="logo" href="#"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#ededed" stroke-width="2"/><path d="M10 2a8 8 0 0 1 0 16z" fill="#ededed"/></svg>Confidence</a>
+ <nav><a href="#plan">Plan</a><a href="#coach">Coach</a><a href="#plan">Focus</a><a href="#plan">Ranks</a></nav>
+ <div class="hr"><a class="login" href="#">Log in</a><a class="btn w" href="#">Start the quiz</a></div>
+</header>
+
+<div class="hero">
+ <h1>A daily plan for becoming <em>more confident.</em></h1>
+ <div>
+  <p>Nine small tasks a day, a 66-day program, and a coach that reads your photos and your voice. Each morning answers one question: <b>what will you do today that the old you would skip?</b></p>
+  <div class="cta"><a class="btn w" href="#">Start the quiz <kbd style="color:#555;border-color:#ccc">3 min</kbd></a><a class="btn o" href="#plan">Look at a real day →</a></div>
+ </div>
+</div>
+
+<div class="app" id="plan">
+ <aside class="side">
+  <div class="ws"><span>C</span>Confidence</div>
+  <a class="si on" href="#"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today<b>4/9</b></a>
+  <a class="si" href="#"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>This week</a>
+  <a class="si" href="#"><svg class="i" viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Workout</a>
+  <a class="si" href="#"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Focus</a>
+  <a class="si" href="#"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Coach<b>7</b></a>
+  <a class="si" href="#"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z"/></svg>Rank<b>Silver</b></a>
+  <div class="sl">Program</div>
+  <div class="prog"><div><span>Social Starter</span><span>23/66</span></div><div class="track"><i style="width:35%"></i></div></div>
+  <div class="sl">This week's quests</div>
+  <div class="prog"><div><span>Start 5 conversations</span><span>3/5</span></div><div class="track"><i style="width:60%"></i></div></div>
+  <div class="prog"><div><span>3 workouts</span><span>2/3</span></div><div class="track"><i style="width:66%"></i></div></div>
+  <div class="prog"><div><span>7 evening reviews</span><span>2/7</span></div><div class="track"><i style="width:28%"></i></div></div>
+ </aside>
+ <div class="main">
+  <div class="bar"><span class="crumb">Plan › <b>Wed 23 Sep</b></span><div class="chips"><span class="chip on">All</span><span class="chip">Social</span><span class="chip">Fitness</span><span class="chip">Mindset</span><span class="chip">Looks</span></div></div>
+  <div class="grp">Morning <span>3/3</span></div>
+  <div class="row done"><svg class="st"><use href="#done"/></svg><span class="k">MND-11</span><span class="t">Wake at the same time</span><span class="m">1m</span><span class="x">15 XP</span></div>
+  <div class="row done"><svg class="st"><use href="#done"/></svg><span class="k">MND-02</span><span class="t">Make your bed</span><span class="m">2m</span><span class="x">10 XP</span></div>
+  <div class="row done"><svg class="st"><use href="#done"/></svg><span class="k">FIT-14</span><span class="t">Protein breakfast</span><span class="m">10m</span><span class="x">15 XP</span></div>
+  <div class="grp">Afternoon <span>1/4</span></div>
+  <div class="row done"><svg class="st"><use href="#done"/></svg><span class="k">SOC-07</span><span class="t">Firm greeting</span><span class="m">5m</span><span class="x">15 XP</span></div>
+  <div class="row sel"><svg class="st"><use href="#half"/></svg><span class="k">SOC-01</span><span class="t">Casual conversation</span><span class="m">10m</span><span class="x">30 XP</span></div>
+  <div class="row"><svg class="st"><use href="#open"/></svg><span class="k">MND-09</span><span class="t">Self-talk check</span><span class="m">5m</span><span class="x">15 XP</span></div>
+  <div class="row"><svg class="st"><use href="#open"/></svg><span class="k">LKS-05</span><span class="t">Dress one level up</span><span class="m">5m</span><span class="x">20 XP</span></div>
+  <div class="grp">Evening <span>0/2</span></div>
+  <div class="row"><svg class="st"><use href="#open"/></svg><span class="k">FIT-22</span><span class="t">Core circuit</span><span class="m">10m</span><span class="x">25 XP</span></div>
+  <div class="row"><svg class="st"><use href="#open"/></svg><span class="k">MND-17</span><span class="t">4-7-8 breathing</span><span class="m">3m</span><span class="x">15 XP</span></div>
+  <div class="tabbar">
+   <div class="on"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today</div>
+   <div><svg class="i" viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Workout</div>
+   <div><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Focus</div>
+   <div><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Coach</div>
+   <div><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Profile</div>
+  </div>
+ </div>
+ <aside class="detail">
+  <span class="k">SOC-01 · Afternoon</span>
+  <h3>Casual conversation</h3>
+  <div class="props">
+   <span>Status</span><b><svg class="st"><use href="#half"/></svg>In progress</b>
+   <span>Time</span><b>10 minutes</b>
+   <span>Reward</span><b>30 XP</b>
+   <span>Goal</span><b>Social</b>
+   <span>Streak</span><b>23 days</b>
+  </div>
+  <div class="why"><h4>Why it matters</h4>Small talk is a muscle; every rep makes the next one easier. Start a short chat with someone new, anywhere.</div>
+  <div class="note">What happened? One line is enough.</div>
+  <a class="btn w" href="#">Mark done <kbd>X</kbd></a>
+ </aside>
+</div>
+
+<div class="split" id="coach">
+ <div><h2>Seven coach tools. One honest answer each.</h2><p>Photos are read, answered and thrown away, unless you tick “save to my progress”. Every result says it is a guess, not medical advice.</p></div>
+ <div class="tools">
+  <div class="tool th"><span class="n">#</span><b>Tool</b><span>You give it</span><span class="out">You get back</span></div>
+  <div class="tool"><span class="n">01</span><b>Physique scan</b><span>A front photo, a side one if you like</span><span class="out">Score out of 10, body-fat range, 3 strengths, 3 priorities</span></div>
+  <div class="tool"><span class="n">02</span><b>Food scanner</b><span>A photo of the plate, or a line of text</span><span class="out">Calories, protein, carbs and fat, logged to today</span></div>
+  <div class="tool"><span class="n">03</span><b>Posture check</b><span>A side-on photo</span><span class="out">Issues by severity and 3 exercises with reps</span></div>
+  <div class="tool"><span class="n">04</span><b>Rate my outfit</b><span>A photo and where you are going</span><span class="out">Fit, colour, proportion, shoes, and 3 changes</span></div>
+  <div class="tool"><span class="n">05</span><b>Voice coach</b><span>Up to 60 seconds on a random prompt</span><span class="out">Pace, filler words, clarity, and a better version</span></div>
+  <div class="tool"><span class="n">06</span><b>Coach chat</b><span>Any question</span><span class="out">Answers that know your plan and this week</span></div>
+  <div class="tool"><span class="n">07</span><b>Recipes</b><span>What is in your fridge</span><span class="out">3 recipes with macros, sized to your goal</span></div>
+ </div>
+</div>
+
+<div class="priv">
+ <div><b><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Photos thrown away</b><span>Kept only when you choose to.</span></div>
+ <div><b><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Your data, one file</b><span>Export everything as JSON, any time.</span></div>
+ <div><b><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>Delete in one step</b><span>Account and photos, gone together.</span></div>
+ <div><b><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>No card</b><span>Free. No trial that turns into a bill.</span></div>
+</div>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <div><a href="#">Terms</a><a href="#">Privacy</a></div>
+ <div>Looks <a href="/1/">1</a><a class="on" href="/2/">2</a><a href="/3/">3</a><a href="/4/">4</a><a href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></div>
+</footer>
+</body>
+</html>

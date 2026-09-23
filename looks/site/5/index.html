@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="A small plan every day, a focus timer that pays you in XP, and a streak that shows you keep your word.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%238CC8FF' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%238CC8FF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{
+ --bg:#030405;--d1:#07090c;--d2:#0b0e13;--d3:#11151c;--d4:#191f29;
+ --text:#ecf1f7;--muted:#96a4b6;--faint:#5c6a7d;--acc:#8CC8FF;--accink:#06121f;
+ --g:clamp(16px,3.6vw,64px);--hh:68px;--r-l:28px;--r-m:16px;--r-s:12px;--f:'Manrope',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:var(--hh);background:var(--bg)}
+body{background:var(--bg);color:var(--text);font:400 16px/1.6 var(--f);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:var(--acc);color:var(--accink)}
+/* header: no rule, it takes on the band tone once you scroll */
+header{position:sticky;top:0;z-index:10;background:var(--bg);display:flex;align-items:center;gap:36px;height:var(--hh);padding:0 var(--g);transition:background .3s}
+header.scrolled{background:var(--bg)}
+.wm{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:-.01em}
+.wm svg{width:22px;height:22px}
+nav.top{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--d2);font-size:14px;font-weight:500;color:var(--muted)}
+nav.top a{padding:7px 14px;border-radius:10px;transition:color .2s,background .2s}
+nav.top a:hover{color:var(--text)}
+nav.top a.on{color:var(--text);background:var(--d4)}
+.hr{margin-left:auto;display:flex;gap:10px;align-items:center}
+.menu{display:none;height:40px;padding:0 16px;border-radius:var(--r-s);background:var(--d3);font-size:14px;font-weight:600}
+.sheet{display:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:50px;padding:0 24px;border-radius:var(--r-s);font:600 15px/1 var(--f);white-space:nowrap;transition:background .2s,color .2s}
+.btn.w{background:var(--text);color:var(--accink)}
+.btn.w:hover{background:var(--acc)}
+.btn.g{background:var(--d4);color:var(--text)}
+.btn.g:hover{background:#242c39}
+header .btn{height:40px;padding:0 16px;font-size:14px}
+.cta{display:flex;flex-wrap:wrap;gap:10px}
+/* bands: sections alternate two blacks; nothing is outlined */
+section{background:transparent}
+body::after{content:"";position:fixed;inset:0;z-index:20;pointer-events:none;opacity:.07;mix-blend-mode:soft-light;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+.sec{display:grid;grid-template-columns:1fr 1.15fr;gap:0;padding:clamp(24px,4vw,72px) var(--g) clamp(24px,4vw,72px) 0}
+.sec>.tx{padding:clamp(24px,4vw,64px) var(--g);display:flex;flex-direction:column;gap:22px}
+.sec>.ob{background:var(--d2);border-radius:var(--r-l);padding:clamp(28px,4.4vw,80px);display:flex;flex-direction:column;justify-content:center;gap:28px;min-width:0}
+.lab{display:flex;align-items:center;gap:12px;font-size:13px;font-weight:600;color:var(--muted)}
+.lab span{color:var(--acc);font-size:13px}
+h1{font:300 clamp(48px,6.4vw,116px)/.98 var(--f);letter-spacing:-.05em}
+h1 b,h2 b{font-weight:600}
+h1 b{display:block}
+h2{font:300 clamp(34px,3.8vw,64px)/1.02 var(--f);letter-spacing:-.045em;text-wrap:balance}
+.tx p{color:var(--muted);font-size:clamp(16px,1.25vw,18px);max-width:29em}
+.small{font-size:13px;color:var(--faint)}
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--d3);border-radius:14px;padding:4px;width:min(100%,360px)}
+.seg button{padding:10px 0;border-radius:10px;font-weight:600;font-size:14px;color:var(--muted);transition:background .2s,color .2s}
+.seg button[aria-pressed=true]{background:var(--text);color:var(--accink)}
+.line{height:6px;background:var(--d4);border-radius:3px;position:relative;overflow:hidden}
+.line i{position:absolute;inset:0 auto 0 0;background:var(--acc);border-radius:3px;transition:width .3s}
+/* hero */
+.hero{min-height:min(calc(100svh - var(--hh)),960px)}
+.tt{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;color:var(--muted)}
+.tt i{font-style:normal;display:inline-flex;align-items:center;gap:8px;color:var(--text);font-weight:600;white-space:nowrap}
+.tt i::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--faint);transition:background .2s}
+.running .tt i::before{background:var(--acc)}
+.clock{font:200 clamp(96px,13vw,232px)/.85 var(--f);letter-spacing:-.06em}
+.clock span{color:var(--faint)}
+.tb{display:flex;flex-wrap:wrap;gap:10px}
+/* how it works: one wide panel, three steps, joined by space */
+.head{padding:clamp(56px,6vw,96px) var(--g) 36px;display:flex;flex-direction:column;gap:18px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(24px,4vw,64px);margin:0 var(--g) var(--g);padding:clamp(32px,4vw,64px);border-radius:var(--r-l);background:var(--d2)}
+.step{display:flex;flex-direction:column;gap:12px}
+.step .n{font:200 56px/1 var(--f);letter-spacing:-.04em;color:var(--acc)}
+.step b{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25}
+.step p{color:var(--muted);flex:1}
+.step a{align-self:flex-start;font-size:14px;font-weight:600;padding:10px 14px;margin-left:-14px;border-radius:10px;transition:background .2s}
+.step a:hover{background:var(--d3)}
+/* focus rules: tiles straight on the black */
+.sec>.ob.bare{background:none;padding-left:0;padding-right:0}
+.rules{list-style:none;counter-reset:r;display:grid;gap:8px}
+.rules li{counter-increment:r;display:grid;grid-template-columns:24px 1fr;gap:2px 14px;padding:20px 22px;border-radius:var(--r-m);background:var(--d2)}
+.rules li::before{content:counter(r);grid-row:1/3;padding-top:1px;font-size:15px;font-weight:600;color:var(--acc)}
+.rules b{font-weight:600}
+.rules span{color:var(--muted);font-size:15px}
+/* breathing */
+.stage{display:grid;place-items:center;min-height:440px}
+.target{width:min(70vw,360px);aspect-ratio:1;border-radius:50%;background:var(--d3);display:grid;place-items:center;position:relative}
+.orb{position:absolute;inset:0;border-radius:50%;background:#15283a;transform:scale(.55);transition-property:transform,background;transition-timing-function:ease-in-out}
+.orb.in{background:#1a3450}
+.target>div:last-child{position:relative;text-align:center}
+.target b{display:block;font-weight:300;font-size:56px;line-height:1;letter-spacing:-.04em}
+.target span{font-size:14px;color:var(--muted);font-weight:500}
+/* sample day: grouped tiles */
+.day{display:flex;flex-direction:column;gap:22px}
+.slot{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 8px 4px}
+.grp{display:grid;gap:4px;padding:4px;border-radius:var(--r-m);background:var(--d1)}
+.task{display:grid;grid-template-columns:24px 1fr auto;align-items:center;gap:16px;width:100%;text-align:left;padding:14px 16px;border-radius:12px;transition:background .2s}
+.task:hover{background:var(--d2)}
+.task i{width:22px;height:22px;border-radius:7px;background:var(--d3);position:relative;transition:background .2s}
+.task[aria-pressed=true] i{background:var(--acc)}
+.task[aria-pressed=true] i::after{content:"";position:absolute;left:7.5px;top:3.5px;width:5px;height:10px;border:solid var(--accink);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.task b{font-weight:600;display:block}
+.task[aria-pressed=true] b{color:var(--muted);font-weight:500}
+.task small{display:block;font-size:14px;color:var(--muted)}
+.task em{font-style:normal;font-size:14px;color:var(--muted)}
+.tot{display:flex;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:12px}
+.tot span:last-child{color:var(--muted);font-weight:500}
+/* free */
+.limits{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.limits div{padding:24px;border-radius:var(--r-m);background:var(--d2);color:var(--muted);font-size:14px}
+.limits b{display:block;font-weight:300;font-size:clamp(40px,4vw,64px);line-height:1.05;letter-spacing:-.05em;color:var(--text)}
+.note{font-size:14px;color:var(--acc);min-height:1.6em}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px 28px;padding:48px var(--g) calc(40px + env(safe-area-inset-bottom));font-size:13px;color:var(--faint)}
+footer nav{display:flex;flex-wrap:wrap;gap:6px 20px}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1180px){nav.top a{padding:7px 10px}}
+@media (max-width:1000px){
+ nav.top{display:none}
+ .menu{display:inline-flex;align-items:center}
+ .sheet{position:fixed;left:0;right:0;top:var(--hh);z-index:9;background:var(--bg);padding:8px var(--g) 20px;border-radius:0 0 var(--r-l) var(--r-l)}
+ .sheet.open{display:grid;gap:6px}
+ .sheet a{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-radius:var(--r-m);background:var(--d2);font-size:18px;font-weight:600}
+ .sheet a span{font-size:13px;color:var(--acc)}
+ .sec{grid-template-columns:1fr;padding:0 var(--g) var(--g)}
+ .sec>.tx{padding:clamp(48px,8vw,80px) 0 32px}
+ .hero{min-height:0}
+ .steps{grid-template-columns:1fr}
+ .stage{min-height:360px}
+}
+@media (max-width:560px){
+ header{gap:12px}
+ header .btn.w{padding:0 12px}
+ .cta .btn,.tb .btn{flex:1}
+ .sec>.ob{border-radius:22px;padding:24px 18px}
+ .steps{padding:28px 22px;border-radius:22px}
+ .limits{grid-template-columns:1fr 1fr 1fr}
+ .limits div{padding:14px}
+ .limits b{font-size:34px}
+ .rules li{padding:16px}
+ .task{padding:12px}
+}
+@media (max-width:359px){header .btn.w{display:none}}
+</style>
+</head>
+<body>
+<header>
+ <a class="wm" href="#top"><svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="none" stroke="#8CC8FF" stroke-width="2"/><circle cx="11" cy="11" r="2.4" fill="#8CC8FF"/></svg>confidence</a>
+ <nav class="top" aria-label="Sections"><a href="#how">How it works</a><a href="#focus">Focus</a><a href="#breathe">Breathing</a><a href="#day">A sample day</a><a href="#free">Cost</a></nav>
+ <div class="hr"><button class="menu" id="menu" aria-expanded="false" aria-controls="sheet">Menu</button><a class="btn w" href="#free">Take the quiz</a></div>
+</header>
+<nav class="sheet" id="sheet" aria-label="Sections">
+ <a href="#how">How it works<span>01</span></a><a href="#focus">Focus<span>02</span></a><a href="#breathe">Breathing<span>03</span></a><a href="#day">A sample day<span>04</span></a><a href="#free">Cost<span>05</span></a>
+</nav>
+
+<section class="sec hero" id="top">
+ <div class="tx" style="justify-content:center">
+  <div class="lab">A confidence app, free</div>
+  <h1>Phone down.<b>Earn it back.</b></h1>
+  <p>A small plan every day, a focus timer that pays you in XP, and a streak that shows you keep your word to yourself. Try the timer, no sign-up needed.</p>
+  <div class="cta"><a class="btn w" href="#free">Take the 3-minute quiz</a><a class="btn g" href="#how">How it works</a></div>
+ </div>
+ <div class="ob" id="timer">
+  <div class="tt"><i id="state">Ready</i><span>Try it now</span></div>
+  <div class="seg" role="group" aria-label="Block length"><button data-m="25" aria-pressed="true">25 min</button><button data-m="50" aria-pressed="false">50 min</button><button data-m="90" aria-pressed="false">90 min</button></div>
+  <div class="clock" id="clock">25<span>:</span>00</div>
+  <div class="line"><i id="tl" style="width:0"></i></div>
+  <div class="tb"><button class="btn w" id="go">Start</button><button class="btn g" id="reset">Reset</button><a class="btn g" href="#breathe">Take a break</a></div>
+  <p class="small">Finish a block for +30 XP. It counts only while this page stays open.</p>
+ </div>
+</section>
+
+<section id="how">
+ <div class="head"><div class="lab"><span>01</span>How it works</div><h2>Three steps. <b>Ten minutes a day to start.</b></h2></div>
+ <div class="steps">
+  <div class="step"><span class="n">1</span><b>Take the quiz</b><p>Twenty quick questions about your goals, your week and what makes you nervous. Three minutes.</p><a href="#free">About the quiz →</a></div>
+  <div class="step"><span class="n">2</span><b>Do today's plan</b><p>A few small tasks each morning, afternoon and evening. A conversation, a plank, an outfit. Each one earns XP.</p><a href="#day">See a sample day →</a></div>
+  <div class="step"><span class="n">3</span><b>Keep the streak</b><p>Focus blocks and breathing count too. Show up daily and climb ten ranks, from Rookie to Mythic.</p><a href="#focus">How focus works →</a></div>
+ </div>
+</section>
+
+<section class="sec" id="focus">
+ <div class="tx">
+  <div class="lab"><span>02</span>Focus</div>
+  <h2>A focus block, <b>start to finish.</b></h2>
+  <p>Locking other apps needs a phone app. On the web the timer trusts you, and counts only what it can see.</p>
+  <div class="cta"><a class="btn g" href="#top">Try the timer</a></div>
+ </div>
+ <div class="ob bare">
+  <ol class="rules">
+   <li><b>Pick a length</b><span>25, 50 or 90 minutes.</span></li>
+   <li><b>Keep the page open</b><span>Leave for most of the block and it does not count.</span></li>
+   <li><b>Need a break?</b><span>Ten push-ups or two minutes of breathing buys you fifteen minutes.</span></li>
+   <li><b>Finish</b><span>+30 XP, and today counts toward your streak.</span></li>
+  </ol>
+ </div>
+</section>
+
+<section class="sec" id="breathe">
+ <div class="tx">
+  <div class="lab"><span>03</span>Breathing</div>
+  <h2>Two minutes of breathing <b>counts as a rep.</b></h2>
+  <p>Pick a pattern and follow the circle. It grows as you breathe in. On a phone it buzzes on each change, so you can close your eyes.</p>
+  <div class="seg" role="group" aria-label="Pattern"><button data-p="478" aria-pressed="true">4-7-8</button><button data-p="box" aria-pressed="false">Box</button><button data-p="coh" aria-pressed="false">Coherence</button></div>
+  <p class="small" id="pdesc">In for 4, hold for 7, out for 8. For the night before something big.</p>
+ </div>
+ <div class="ob"><div class="stage"><div class="target"><div class="orb" id="orb"></div><div><b id="bc">4</b><span id="bw">Breathe in</span></div></div></div></div>
+</section>
+
+<section class="sec" id="day">
+ <div class="tx">
+  <div class="lab"><span>04</span>A sample day</div>
+  <h2>Small things, <b>ticked off one by one.</b></h2>
+  <p>This is an example. Your own plan comes from the quiz and changes each week. Tap a task to tick it.</p>
+ </div>
+ <div class="ob">
+  <div>
+   <div class="tot"><span id="xpn">0 of 155 XP today</span><span id="xpc">0 of 9 done</span></div>
+   <div class="line"><i id="xpl" style="width:0"></i></div>
+  </div>
+  <div class="day" id="tasks">
+   <div><p class="slot">Morning</p><div class="grp">
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>Wake at the same time</b><small>Same alarm as yesterday</small></span><em>15 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="10"><i></i><span><b>Make your bed</b><small>Two minutes, first win of the day</small></span><em>10 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>Protein breakfast</b><small>Eggs, yogurt or a shake</small></span><em>15 XP</em></button></div></div>
+   <div><p class="slot">Afternoon</p><div class="grp">
+    <button class="task" aria-pressed="false" data-xp="30"><i></i><span><b>Casual conversation</b><small>Start a short chat with someone new</small></span><em>30 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>Firm greeting</b><small>Handshake, eye contact, say your name</small></span><em>15 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>Self-talk check</b><small>Catch one harsh thought and rewrite it</small></span><em>15 XP</em></button></div></div>
+   <div><p class="slot">Evening</p><div class="grp">
+    <button class="task" aria-pressed="false" data-xp="25"><i></i><span><b>Core circuit</b><small>Ten minutes, no equipment</small></span><em>25 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>4-7-8 breathing</b><small>Before bed, three minutes</small></span><em>15 XP</em></button>
+    <button class="task" aria-pressed="false" data-xp="15"><i></i><span><b>Plan tomorrow's outfit</b><small>Lay it out tonight</small></span><em>15 XP</em></button></div></div>
+  </div>
+ </div>
+</section>
+
+<section class="sec" id="free">
+ <div class="tx">
+  <div class="lab"><span>05</span>Cost</div>
+  <h2>Free. No card. <b>No trial.</b></h2>
+  <p>Everything is free for everyone, with a fair daily share of the coach so it stays fast.</p>
+  <div class="cta"><button class="btn w" id="quiz">Take the 3-minute quiz</button></div>
+  <p class="note" id="quiznote" aria-live="polite"></p>
+ </div>
+ <div class="ob bare">
+  <p class="slot">Every day, per person</p>
+  <div class="limits"><div><b>10</b>coach scans</div><div><b>60</b>coach messages</div><div><b>5</b>voice sessions</div></div>
+ </div>
+</section>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <nav aria-label="Sections"><a href="#how">How it works</a><a href="#focus">Focus</a><a href="#breathe">Breathing</a><a href="#day">A sample day</a><a href="#free">Cost</a></nav>
+ <nav aria-label="Other looks">Looks <a href="/1/">1</a><a href="/2/">2</a><a href="/3/">3</a><a href="/4/">4</a><a class="on" href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></nav>
+</footer>
+
+<script>
+(function(){
+ var $=function(s){return document.querySelector(s)},$$=function(s){return document.querySelectorAll(s)};
+ var hd=document.querySelector('header');addEventListener('scroll',function(){hd.classList.toggle('scrolled',scrollY>8);},{passive:true});
+ // menu
+ var menu=$('#menu'),sheet=$('#sheet');
+ menu.addEventListener('click',function(){var o=sheet.classList.toggle('open');menu.setAttribute('aria-expanded',o);menu.textContent=o?'Close':'Menu';});
+ sheet.querySelectorAll('a').forEach(function(a){a.addEventListener('click',function(){sheet.classList.remove('open');menu.setAttribute('aria-expanded','false');menu.textContent='Menu';});});
+ // current section in the menu
+ var links=$$('nav.top a');
+ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)links.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+e.target.id);});});},{rootMargin:'-45% 0px -50% 0px'});
+ $$('section[id]').forEach(function(s){io.observe(s);});
+ // timer
+ var total=1500,left=1500,run=null,clock=$('#clock'),tl=$('#tl'),go=$('#go'),st=$('#state'),box=$('#timer');
+ function draw(){var m=Math.floor(left/60),s=left%60;clock.innerHTML=m+'<span>:</span>'+(s<10?'0':'')+s;tl.style.width=((total-left)/total*100)+'%';}
+ function stop(label){clearInterval(run);run=null;box.classList.remove('running');go.textContent=left<total?'Resume':'Start';st.textContent=label;}
+ go.addEventListener('click',function(){
+  if(run){stop('Paused');return;}
+  box.classList.add('running');go.textContent='Pause';st.textContent='In focus';
+  run=setInterval(function(){left--;draw();if(left<=0){stop('Done, +30 XP');left=total;go.textContent='Start again';}},1000);});
+ $('#reset').addEventListener('click',function(){left=total;stop('Ready');draw();});
+ $$('[data-m]').forEach(function(b){b.addEventListener('click',function(){$$('[data-m]').forEach(function(x){x.setAttribute('aria-pressed',x===b);});total=left=b.dataset.m*60;stop('Ready');draw();});});
+ // breathing
+ var P={'478':[['Breathe in',4,1],['Hold',7,1],['Breathe out',8,.62]],box:[['Breathe in',4,1],['Hold',4,1],['Breathe out',4,.62],['Hold',4,.62]],coh:[['Breathe in',5,1],['Breathe out',5,.62]]};
+ var D={'478':'In for 4, hold for 7, out for 8. For the night before something big.',box:'Four counts on each side. For right before you walk in.',coh:'Five in, five out. For the slow reset after a long day.'};
+ var still=matchMedia('(prefers-reduced-motion: reduce)').matches,orb=$('#orb'),bw=$('#bw'),bc=$('#bc'),pat='478',i=0,n=0;
+ function phase(){var p=P[pat][i];bw.textContent=p[0];n=p[1];bc.textContent=n;if(!still){orb.style.transitionDuration=p[1]+'s';orb.style.transform='scale('+p[2]+')';}orb.classList.toggle('in',p[2]===1);}
+ setInterval(function(){n--;if(n<=0){i=(i+1)%P[pat].length;phase();}else bc.textContent=n;},1000);
+ $$('[data-p]').forEach(function(b){b.addEventListener('click',function(){$$('[data-p]').forEach(function(x){x.setAttribute('aria-pressed',x===b);});pat=b.dataset.p;i=0;$('#pdesc').textContent=D[pat];phase();});});
+ phase();
+ // sample day
+ var tasks=$$('.task');
+ function sum(){var xp=0,c=0;tasks.forEach(function(t){if(t.getAttribute('aria-pressed')==='true'){xp+=+t.dataset.xp;c++;}});$('#xpn').textContent=xp+' of 155 XP today';$('#xpc').textContent=c+' of 9 done';$('#xpl').style.width=(xp/155*100)+'%';}
+ tasks.forEach(function(t){t.addEventListener('click',function(){t.setAttribute('aria-pressed',t.getAttribute('aria-pressed')!=='true');sum();});});
+ // quiz
+ $('#quiz').addEventListener('click',function(){$('#quiznote').textContent='This is a preview. In the real site the quiz opens here.';});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="Phone down. Earn it back. A focus timer that pays you in XP.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%238CC8FF' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%238CC8FF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#000;--s1:#0b0c0d;--s2:#141618;--line:#1b1d20;--line2:#2a2d31;--text:#f1f3f5;--muted:#8d949c;--faint:#50565d;--acc:#8CC8FF;--g:clamp(16px,3.6vw,64px);--f:'Manrope',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:400 16px/1.6 var(--f);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+header{display:flex;align-items:center;gap:36px;height:68px;padding:0 var(--g)}
+.wm{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:-.01em}
+.wm svg{width:22px;height:22px}
+nav{display:flex;gap:28px;font-size:14px;color:var(--muted)}
+nav a:hover{color:var(--text)}
+.hr{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14px}
+.hr .si{color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border-radius:12px;font:600 15px/1 var(--f);white-space:nowrap;transition:background .2s,color .2s}
+.btn.w{background:var(--text);color:#000}
+.btn.w:hover{background:var(--acc)}
+.btn.g{background:var(--s2);color:var(--text)}
+.btn.g:hover{background:var(--line2)}
+header .btn{height:40px;padding:0 16px;font-size:14px}
+.hero{display:grid;grid-template-columns:1fr 1.15fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.hero-l{padding:clamp(48px,7vw,120px) var(--g);display:flex;flex-direction:column;justify-content:center;gap:28px}
+h1{font:300 clamp(48px,6.6vw,120px)/.98 var(--f);letter-spacing:-.05em}
+h1 b{font-weight:600;display:block}
+.hero-l p{color:var(--muted);font-size:clamp(16px,1.3vw,19px);max-width:29em}
+.seg{display:inline-grid;grid-template-columns:repeat(3,1fr);background:var(--s2);border-radius:14px;padding:4px;width:min(100%,360px)}
+.seg span{text-align:center;padding:10px 0;border-radius:10px;font-weight:600;font-size:14px;color:var(--muted)}
+.seg span.on{background:var(--text);color:#000}
+.cta{display:flex;flex-wrap:wrap;gap:10px}
+.timer{background:var(--s1);border-left:1px solid var(--line);padding:clamp(40px,5vw,88px) var(--g);display:flex;flex-direction:column;justify-content:space-between;gap:40px}
+.tt{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--muted);gap:12px}
+.tt i{font-style:normal;display:inline-flex;align-items:center;gap:8px;color:var(--text)}
+.tt i::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.clock{font:200 clamp(96px,14.5vw,260px)/.85 var(--f);letter-spacing:-.06em;font-variant-numeric:tabular-nums}
+.clock span{color:var(--faint)}
+.pl{height:4px;background:var(--line2);border-radius:2px;position:relative}
+.pl i{position:absolute;inset:0 auto 0 0;width:3.2%;background:var(--acc);border-radius:2px}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.meta div{font-size:13px;color:var(--muted)}
+.meta b{display:block;font-weight:500;font-size:22px;color:var(--text);letter-spacing:-.02em}
+.tb{display:flex;flex-wrap:wrap;gap:10px}
+.note{font-size:13px;color:var(--faint)}
+.breath{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.stage{display:grid;place-items:center;padding:clamp(48px,6vw,96px) var(--g);border-right:1px solid var(--line);position:relative;min-height:520px}
+.orb{width:min(62vw,340px);aspect-ratio:1;border-radius:50%;border:1.5px solid var(--acc);display:grid;place-items:center;animation:b478 19s ease-in-out infinite}
+.orb span{font-size:15px;color:var(--muted);text-align:center;line-height:1.4}
+.orb span b{display:block;font-weight:300;font-size:44px;color:var(--text);letter-spacing:-.03em}
+@keyframes b478{0%{transform:scale(.62)}21%{transform:scale(1)}58%{transform:scale(1)}100%{transform:scale(.62)}}
+.stage .lbl{position:absolute;left:var(--g);bottom:28px;font-size:13px;color:var(--faint)}
+.bx{padding:clamp(48px,6vw,96px) var(--g);display:flex;flex-direction:column;justify-content:center;gap:32px}
+h2{font:300 clamp(34px,3.8vw,64px)/1.02 var(--f);letter-spacing:-.045em;text-wrap:balance}
+h2 b{font-weight:600}
+.bx p{color:var(--muted);max-width:28em}
+.pat{display:grid;border-top:1px solid var(--line)}
+.pat div{display:grid;grid-template-columns:1fr auto;gap:4px 20px;padding:18px 0;border-bottom:1px solid var(--line)}
+.pat b{font-weight:600}
+.pat span{color:var(--muted);font-size:14px}
+.pat em{font-style:normal;color:var(--muted);font-size:14px;grid-row:1/3;grid-column:2;align-self:center}
+.pat div.on b{color:var(--acc)}
+.journey{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.journey div{padding:32px var(--g) 36px;border-right:1px solid var(--line)}
+.journey div:last-child{border-right:0}
+.journey span{font-size:13px;color:var(--muted)}
+.journey b{display:block;font-weight:300;font-size:clamp(48px,4.6vw,76px);line-height:1.05;letter-spacing:-.05em;margin-top:6px}
+.journey b small{font-size:.42em;color:var(--faint);letter-spacing:-.02em}
+.rest{display:grid;grid-template-columns:1fr 1.4fr;border-bottom:1px solid var(--line)}
+.rest>div:first-child{padding:clamp(48px,6vw,96px) var(--g);border-right:1px solid var(--line)}
+.rest>div:first-child p{color:var(--muted);margin-top:18px;max-width:24em}
+.list{padding:clamp(24px,4vw,64px) var(--g)}
+.li{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:16px;padding:18px 0;border-bottom:1px solid var(--line)}
+.li:last-child{border-bottom:0}
+.li i{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line2)}
+.li.done i{background:var(--acc);border-color:var(--acc);position:relative}
+.li.done i::after{content:"";position:absolute;left:6.5px;top:2.5px;width:5px;height:10px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.li.done b{color:var(--muted);font-weight:500}
+.li b{font-weight:600}
+.li small{display:block;font-size:14px;color:var(--muted);font-weight:400}
+.li em{font-style:normal;font-size:14px;color:var(--muted)}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px 28px;padding:28px var(--g) calc(28px + env(safe-area-inset-bottom));font-size:13px;color:var(--faint)}
+footer div{display:flex;gap:18px}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1000px){
+ nav{display:none}
+ .hero,.breath,.rest{grid-template-columns:1fr}
+ .timer{border-left:0;border-top:1px solid var(--line)}
+ .stage{border-right:0;border-bottom:1px solid var(--line);min-height:440px}
+ .rest>div:first-child{border-right:0;border-bottom:1px solid var(--line)}
+ .journey{grid-template-columns:1fr 1fr}
+ .journey div:nth-child(2){border-right:0}
+ .journey div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media (max-width:600px){
+ .hr .si{display:none}
+ .meta b{font-size:18px}
+ .tb .btn,.cta .btn{flex:1}
+ .journey div{padding:24px var(--g) 28px}
+ .stage{min-height:380px}
+}
+@media (prefers-reduced-motion:reduce){.orb{animation:none}}
+</style>
+</head>
+<body>
+<header>
+ <a class="wm" href="#"><svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="none" stroke="#8CC8FF" stroke-width="2"/><circle cx="11" cy="11" r="2.4" fill="#8CC8FF"/></svg>confidence</a>
+ <nav><a href="#">Focus</a><a href="#breathe">Breathing</a><a href="#today">Today</a></nav>
+ <div class="hr"><a class="si" href="#">Sign in</a><a class="btn w" href="#">Try a session</a></div>
+</header>
+
+<div class="hero">
+ <div class="hero-l">
+  <h1>Phone down.<b>Earn it back.</b></h1>
+  <p>A focus timer that pays you in XP. Keep this page open for the whole block and it counts. Leave, and it does not. Need a break? Ten push-ups or two minutes of breathing buys you fifteen minutes.</p>
+  <div class="seg"><span>25 min</span><span class="on">50 min</span><span>90 min</span></div>
+  <div class="cta"><a class="btn w" href="#">Start a 50-minute block</a><a class="btn g" href="#breathe">Breathe first</a></div>
+ </div>
+ <div class="timer">
+  <div class="tt"><i>In focus</i><span>Block 2 of 3</span></div>
+  <div>
+   <div class="clock">48<span>:</span>24</div>
+  </div>
+  <div class="pl"><i></i></div>
+  <div class="meta"><div><b>+30 XP</b>when it ends</div><div><b>3 of 6</b>exercises today</div><div><b>100%</b>time on page</div></div>
+  <div class="tb"><a class="btn g" href="#">Take a break</a><a class="btn g" href="#">End early</a></div>
+  <p class="note">On the web this is a timer. It cannot lock your other apps, so it trusts you and counts what it can see.</p>
+ </div>
+</div>
+
+<div class="breath" id="breathe">
+ <div class="stage">
+  <div class="orb"><span><b>4 · 7 · 8</b>in, hold, out</span></div>
+  <span class="lbl">Follow the circle. It grows as you breathe in.</span>
+ </div>
+ <div class="bx">
+  <h2>Two minutes of breathing <b>counts as a rep.</b></h2>
+  <p>Pick a pattern and a length. Your phone buzzes on each change, so you can close your eyes.</p>
+  <div class="pat">
+   <div class="on"><b>4-7-8</b><span>In for 4, hold for 7, out for 8. For the night before something big.</span><em>1 · 3 · 5 min</em></div>
+   <div><b>Box</b><span>Four counts on each side. For right before you walk in.</span><em>1 · 3 · 5 min</em></div>
+   <div><b>Coherence</b><span>Five in, five out. For the slow reset after a long day.</span><em>1 · 3 · 5 min</em></div>
+  </div>
+ </div>
+</div>
+
+<div class="journey">
+ <div><span>Exercises today</span><b>3 <small>of 6</small></b></div>
+ <div><span>Completed, all time</span><b>214</b></div>
+ <div><span>Streak</span><b>23 <small>days</small></b></div>
+ <div><span>Last one</span><b>2:40 <small>pm</small></b></div>
+</div>
+
+<div class="rest" id="today">
+ <div><h2>The rest of <b>today.</b></h2><p>Five left, and none takes longer than ten minutes.</p></div>
+ <div class="list">
+  <div class="li done"><i></i><b>Casual conversation<small>Start a short chat with someone new</small></b><em>30 XP</em></div>
+  <div class="li"><i></i><b>Firm greeting<small>Handshake, eye contact, say your name</small></b><em>15 XP</em></div>
+  <div class="li"><i></i><b>Self-talk check<small>Catch one harsh thought and rewrite it</small></b><em>15 XP</em></div>
+  <div class="li"><i></i><b>Core circuit<small>Ten minutes, no equipment</small></b><em>25 XP</em></div>
+  <div class="li"><i></i><b>4-7-8 breathing<small>Before bed, three minutes</small></b><em>15 XP</em></div>
+  <div class="li"><i></i><b>Plan tomorrow's outfit<small>Lay it out tonight</small></b><em>15 XP</em></div>
+ </div>
+</div>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <div><a href="#">Terms</a><a href="#">Privacy</a></div>
+ <div>Looks <a href="/1/">1</a><a href="/2/">2</a><a href="/3/">3</a><a href="/4/">4</a><a class="on" href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></div>
+</footer>
+</body>
+</html>

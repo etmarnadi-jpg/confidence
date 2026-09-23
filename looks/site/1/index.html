@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="A daily confidence score, built from what you actually did.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='7' y='18' width='4' height='8' fill='%233CE081'/%3E%3Crect x='14' y='12' width='4' height='14' fill='%233CE081'/%3E%3Crect x='21' y='6' width='4' height='20' fill='%233CE081'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#000;--t1:#0c0d0c;--t2:#131412;--t3:#1c1d1b;--text:#f3f3f1;--muted:#8b8b86;--faint:#555550;--acc:#3CE081;--accbg:#0f2117;
+--g:clamp(16px,3.2vw,56px);--hh:60px;--gap:6px;--r:6px;
+--cond:'Barlow Condensed',sans-serif;--mono:'IBM Plex Mono',monospace;--body:'Barlow',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:calc(var(--hh) + 8px)}
+body{background:var(--bg);color:var(--text);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+/* header */
+header{position:sticky;top:0;z-index:10;background:var(--bg);display:flex;align-items:center;gap:28px;height:var(--hh);padding:0 var(--g)}
+.mark{font:700 20px/1 var(--cond);letter-spacing:.14em}
+.mark i{display:inline-block;width:8px;height:8px;background:var(--acc);margin-left:4px;vertical-align:2px}
+nav.top{display:flex;gap:2px;background:var(--t1);padding:3px;border-radius:var(--r)}
+nav.top a{font:600 14px/1 var(--cond);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:9px 14px;border-radius:4px;transition:color .16s,background .16s}
+nav.top a:hover{color:var(--text)}
+nav.top a.on{color:var(--text);background:var(--t3)}
+.hr{margin-left:auto;display:flex;align-items:center;gap:8px}
+.menu{display:none;height:38px;padding:0 14px;border-radius:var(--r);background:var(--t2);font:600 13px/1 var(--cond);letter-spacing:.1em;text-transform:uppercase}
+.sheet{display:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 20px;font:600 15px/1 var(--cond);letter-spacing:.1em;text-transform:uppercase;border-radius:var(--r);white-space:nowrap;transition:background .16s,color .16s}
+.btn.p{background:var(--acc);color:#000}
+.btn.p:hover{background:#fff}
+.btn.s{background:var(--t2)}
+.btn.s:hover{background:var(--t3)}
+header .btn{height:38px;padding:0 16px;font-size:14px}
+/* page grid: everything is a tile, the black between tiles is the divider */
+main{display:grid;gap:var(--gap);padding:0 var(--g) var(--gap)}
+.tile{background:var(--t1);border-radius:var(--r);min-width:0}
+.row{display:grid;gap:var(--gap)}
+.sh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;padding:36px 4px 12px}
+h2{font:700 clamp(32px,3.6vw,56px)/.92 var(--cond);text-transform:uppercase}
+.sh p{color:var(--muted);max-width:34em;font-size:15px}
+/* hero */
+.hero{grid-template-columns:7fr 5fr}
+.hero-l{padding:clamp(32px,5vw,80px) clamp(20px,3.4vw,56px)}
+h1{font:700 clamp(54px,8.4vw,156px)/.86 var(--cond);text-transform:uppercase;letter-spacing:-.01em;margin:18px 0 22px}
+h1 span{color:var(--acc)}
+.lede{max-width:32em;color:var(--muted);font-size:clamp(16px,1.3vw,19px)}
+.lede b{color:var(--text);font-weight:500}
+.cta{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.hero-r{padding:clamp(28px,3.4vw,56px);display:flex;flex-direction:column;justify-content:center;gap:clamp(32px,4vw,56px)}
+.score{display:flex;align-items:flex-end;gap:16px}
+.score b{font:700 clamp(120px,14vw,240px)/.8 var(--cond);letter-spacing:-.02em}
+.score small{font:500 14px/1.3 var(--mono);color:var(--acc);padding-bottom:10px}
+.pillars{display:grid;gap:14px}
+.pl{display:grid;grid-template-columns:78px 1fr 30px;align-items:center;gap:12px;font:500 14px/1 var(--mono)}
+.pl .lab{color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:12px}
+.bar{height:8px;background:var(--t3);border-radius:2px;position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--text);border-radius:2px}
+.pl.top .bar i{background:var(--acc)}
+.pl em{font-style:normal;text-align:right}
+.facts{grid-template-columns:repeat(4,1fr)}
+.f{padding:20px 22px}
+.f b{display:block;font:700 clamp(40px,4vw,64px)/.9 var(--cond);margin-bottom:6px}
+.f span{color:var(--muted);font-size:14px}
+/* tables: rows are alternating tones, no rules */
+.today{grid-template-columns:7fr 5fr}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:15px}
+th{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);text-align:left;padding:16px 12px 10px}
+td{padding:11px 12px;white-space:nowrap}
+tbody tr:nth-child(odd) td{background:var(--t2)}
+tbody td:first-child{border-radius:4px 0 0 4px}
+tbody td:last-child{border-radius:0 4px 4px 0}
+th:first-child,td:first-child{padding-left:18px}
+th:last-child,td:last-child{padding-right:18px;text-align:right}
+.tw{padding:4px 8px 10px}
+tr.grp td{text-align:left!important;background:none!important;font:600 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:18px;padding-bottom:8px}
+td.t{white-space:normal;width:100%}
+td.n{font:500 14px/1 var(--mono);color:var(--muted)}
+.ok{font:500 12px/1 var(--mono);color:var(--acc)}
+.op{font:500 12px/1 var(--mono);color:var(--faint)}
+tr.done .t{color:var(--muted)}
+.sum{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;margin:8px 0 0;border-radius:4px;background:var(--accbg);font:600 13px/1 var(--mono);color:var(--acc)}
+.sum span:first-child{color:var(--text)}
+.week{display:grid;grid-template-rows:auto auto;align-content:start;gap:var(--gap)}
+.chart{padding:18px 22px 20px}
+.chart svg{width:100%;height:auto;display:block;margin-top:14px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.kv div{padding:16px 18px 18px}
+.kv b{display:block;font:700 38px/1 var(--cond);margin-top:6px}
+/* ranks */
+.ranks .tw{padding:4px 8px 8px}
+tr.you td{background:var(--accbg)!important}
+tr.you td.r{color:var(--acc)}
+.tag{font:600 10px/1 var(--mono);letter-spacing:.1em;background:var(--acc);color:#000;padding:3px 6px;border-radius:3px;margin-left:10px;vertical-align:3px}
+td.r{font:700 21px/1 var(--cond);text-transform:uppercase;letter-spacing:.04em}
+td.mot{color:var(--muted)}
+.ranks table{table-layout:fixed}
+.ranks th:nth-child(1){width:84px}.ranks th:nth-child(2){width:32%}.ranks th:nth-child(3){width:22%}
+@media (max-width:560px){.ranks th:nth-child(1){width:48px}.ranks th:nth-child(2){width:auto}.ranks th:nth-child(3){width:96px}}
+.xpline{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;padding:18px 22px;font:500 13px/1 var(--mono);color:var(--muted)}
+.xpline .bar{height:10px}
+.xpline .bar i{background:var(--acc)}
+.xpline b{color:var(--text);font-weight:500}
+/* start */
+.start{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px 40px;padding:clamp(24px,3vw,44px) clamp(20px,3.4vw,56px)}
+.start h2{font-size:clamp(36px,4.6vw,72px)}
+.start p{color:var(--muted);margin-top:10px}
+.note{font:500 12px/1.4 var(--mono);color:var(--acc);letter-spacing:.04em}
+.note:not(:empty){margin-top:10px}
+footer{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;padding:22px var(--g) calc(22px + env(safe-area-inset-bottom));color:var(--faint);font:500 12px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+footer nav{display:flex;flex-wrap:wrap;gap:6px 18px}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1100px){
+ .hero,.today{grid-template-columns:1fr}
+ .hero-r{flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:space-between}
+ .pillars{flex:1;min-width:250px}
+ .week{grid-template-columns:3fr 2fr;grid-template-rows:none}
+}
+@media (max-width:860px){
+ nav.top{display:none}
+ .menu{display:inline-flex;align-items:center}
+ .sheet{position:fixed;left:0;right:0;top:var(--hh);z-index:9;background:var(--bg);padding:4px var(--g) 16px}
+ .sheet.open{display:grid;gap:var(--gap)}
+ .sheet a{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-radius:var(--r);background:var(--t1);font:700 22px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase}
+ .sheet a span{font:500 12px/1 var(--mono);color:var(--acc)}
+ .facts{grid-template-columns:1fr 1fr}
+ .week{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+ header{gap:10px}
+ header .btn{padding:0 12px}
+ .col-min,.mot{display:none}
+ th,td{padding-left:9px;padding-right:9px}
+ th:first-child,td:first-child{padding-left:12px}
+ th:last-child,td:last-child{padding-right:12px}
+ .tw{padding:2px 4px 6px}
+ .xpline{grid-template-columns:1fr 1fr;gap:10px}
+ .xpline .bar{grid-column:1/-1;grid-row:2}
+ .xpline span:last-child{text-align:right}
+ .cta .btn{flex:1}
+ .hero-r{flex-direction:column;align-items:stretch}
+ .pillars{min-width:0}
+ .f{padding:16px}
+ .f b{font-size:44px}
+}
+@media (max-width:359px){header .btn.p{display:none}}
+</style>
+</head>
+<body>
+<header>
+ <a class="mark" href="#score">CONFIDENCE<i></i></a>
+ <nav class="top" aria-label="Sections"><a href="#score">Score</a><a href="#today">Today</a><a href="#ranks">Ranks</a><a href="#start">Start</a></nav>
+ <div class="hr"><button class="menu" id="menu" aria-expanded="false" aria-controls="sheet">Menu</button><a class="btn p" href="#start">Take the quiz</a></div>
+</header>
+<nav class="sheet" id="sheet" aria-label="Sections"><a href="#score">Score<span>01</span></a><a href="#today">Today<span>02</span></a><a href="#ranks">Ranks<span>03</span></a><a href="#start">Start<span>04</span></a></nav>
+
+<main>
+ <section id="score" class="row hero">
+  <div class="tile hero-l">
+   <p class="mono">Wed 23 Sep · Day 23 of 66</p>
+   <h1>Confidence,<br><span>measured</span> daily.</h1>
+   <p class="lede">A score out of 100, rebuilt every week from <b>what you actually did</b>. Tasks, training, focus and scans count. Talk does not.</p>
+   <div class="cta"><a class="btn p" href="#start">Take the 3-minute quiz</a><a class="btn s" href="#today">See a day</a></div>
+  </div>
+  <div class="tile hero-r">
+   <div><p class="mono">Confidence score</p><div class="score"><b>71</b><small>+4 vs<br>last week</small></div></div>
+   <div class="pillars">
+    <div class="pl top"><span class="lab">Fitness</span><span class="bar"><i style="width:78%"></i></span><em>78</em></div>
+    <div class="pl"><span class="lab">Mindset</span><span class="bar"><i style="width:70%"></i></span><em>70</em></div>
+    <div class="pl"><span class="lab">Social</span><span class="bar"><i style="width:64%"></i></span><em>64</em></div>
+    <div class="pl"><span class="lab">Looks</span><span class="bar"><i style="width:59%"></i></span><em>59</em></div>
+   </div>
+  </div>
+ </section>
+
+ <div class="row facts">
+  <div class="tile f"><b>120</b><span>daily tasks</span></div>
+  <div class="tile f"><b>66</b><span>day programs</span></div>
+  <div class="tile f"><b>7</b><span>coach tools</span></div>
+  <div class="tile f"><b>$0</b><span>no card, no trial</span></div>
+ </div>
+
+ <section id="today">
+  <div class="sh"><h2>Today, line by line</h2><p>Nine small tasks across the day. Each shows its time and its XP.</p></div>
+  <div class="row today">
+   <div class="tile tw">
+    <table>
+     <thead><tr><th>Task</th><th class="col-min">Min</th><th>XP</th><th>Status</th></tr></thead>
+     <tbody>
+      <tr class="grp"><td colspan="4">Morning</td></tr>
+      <tr class="done"><td class="t">Wake at the same time</td><td class="n col-min">1</td><td class="n">15</td><td class="ok">Done</td></tr>
+      <tr class="done"><td class="t">Make your bed</td><td class="n col-min">2</td><td class="n">10</td><td class="ok">Done</td></tr>
+      <tr class="done"><td class="t">Protein breakfast</td><td class="n col-min">10</td><td class="n">15</td><td class="ok">Done</td></tr>
+     </tbody>
+     <tbody>
+      <tr class="grp"><td colspan="4">Afternoon</td></tr>
+      <tr class="done"><td class="t">Casual conversation</td><td class="n col-min">10</td><td class="n">30</td><td class="ok">Done</td></tr>
+      <tr><td class="t">Firm greeting</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+      <tr><td class="t">Self-talk check</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+     </tbody>
+     <tbody>
+      <tr class="grp"><td colspan="4">Evening</td></tr>
+      <tr><td class="t">Core circuit</td><td class="n col-min">10</td><td class="n">25</td><td class="op">Open</td></tr>
+      <tr><td class="t">4-7-8 breathing</td><td class="n col-min">3</td><td class="n">15</td><td class="op">Open</td></tr>
+      <tr><td class="t">Plan tomorrow's outfit</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+     </tbody>
+    </table>
+    <div class="sum"><span>4 of 9 done</span><span>70 / 155 XP · 45%</span></div>
+   </div>
+   <div class="week">
+    <div class="tile chart">
+     <p class="mono">This week, completion</p>
+     <svg viewBox="0 0 350 170" role="img" aria-label="Completion by day: Monday 100 percent, Tuesday 86, Wednesday 45 so far">
+      <g fill="#1c1d1b"><rect x="6" y="0" width="34" height="150" rx="2"/><rect x="56" y="0" width="34" height="150" rx="2"/><rect x="106" y="0" width="34" height="150" rx="2"/><rect x="156" y="0" width="34" height="150" rx="2"/><rect x="206" y="0" width="34" height="150" rx="2"/><rect x="256" y="0" width="34" height="150" rx="2"/><rect x="306" y="0" width="34" height="150" rx="2"/></g>
+      <g fill="#f3f3f1"><rect x="6" y="0" width="34" height="150" rx="2"/><rect x="56" y="21" width="34" height="129" rx="2"/></g>
+      <rect x="106" y="82" width="34" height="68" rx="2" fill="#3CE081"/>
+      <g font-family="IBM Plex Mono" font-size="11" fill="#8b8b86" text-anchor="middle"><text x="23" y="167">M</text><text x="73" y="167">T</text><text x="123" y="167" fill="#3CE081">W</text><text x="173" y="167">T</text><text x="223" y="167">F</text><text x="273" y="167">S</text><text x="323" y="167">S</text></g>
+     </svg>
+    </div>
+    <div class="kv">
+     <div class="tile"><span class="mono">Streak</span><b>23 days</b></div>
+     <div class="tile"><span class="mono">XP this week</span><b>1,140</b></div>
+     <div class="tile"><span class="mono">Workouts</span><b>3 of 4</b></div>
+     <div class="tile"><span class="mono">Focus kept</span><b>2h 50m</b></div>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section id="ranks" class="ranks">
+  <div class="sh"><h2>Ten ranks, public thresholds</h2><p>XP only goes up. One freeze a week protects the streak.</p></div>
+  <div class="tile tw">
+   <table>
+    <thead><tr><th>Lvl</th><th>Rank</th><th>XP needed</th><th class="mot">Motto</th></tr></thead>
+    <tbody>
+     <tr><td class="n">01</td><td class="r">Rookie</td><td class="n">0</td><td class="mot">First steps</td></tr>
+     <tr><td class="n">02</td><td class="r">Bronze</td><td class="n">500</td><td class="mot">Showing up</td></tr>
+     <tr class="you"><td class="n">03</td><td class="r">Silver<span class="tag">YOU</span></td><td class="n">1,500</td><td class="mot">Habits daily</td></tr>
+     <tr><td class="n">04</td><td class="r">Gold</td><td class="n">3,000</td><td class="mot">Weeks of work</td></tr>
+     <tr><td class="n">05</td><td class="r">Pro</td><td class="n">5,000</td><td class="mot">Discipline over mood</td></tr>
+     <tr><td class="n">06</td><td class="r">Elite</td><td class="n">8,000</td><td class="mot">Months strong</td></tr>
+     <tr><td class="n">07</td><td class="r">Prime</td><td class="n">12,000</td><td class="mot">Built, not born</td></tr>
+     <tr><td class="n">08</td><td class="r">Titan</td><td class="n">15,000</td><td class="mot">Half-year consistency</td></tr>
+     <tr><td class="n">09</td><td class="r">Legendary</td><td class="n">25,000</td><td class="mot">Nine months unbroken</td></tr>
+     <tr><td class="n">10</td><td class="r">Mythic</td><td class="n">52,000</td><td class="mot">One-year consistency</td></tr>
+    </tbody>
+   </table>
+  </div>
+  <div class="tile xpline" style="margin-top:var(--gap)"><span><b>Silver</b> · 2,340 XP</span><span class="bar"><i style="width:56%"></i></span><span>660 to Gold</span></div>
+ </section>
+
+ <section id="start" class="tile start" style="margin-top:30px">
+  <div><h2>Free. No card. No trial.</h2><p>Three minutes of questions, then your first plan and your first score.</p><p class="note" id="note" aria-live="polite"></p></div>
+  <button class="btn p" id="quiz">Take the 3-minute quiz</button>
+ </section>
+</main>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <nav aria-label="Sections"><a href="#score">Score</a><a href="#today">Today</a><a href="#ranks">Ranks</a><a href="#start">Start</a></nav>
+ <nav aria-label="Other looks">Looks <a class="on" href="/1/">1</a><a href="/2/">2</a><a href="/3/">3</a><a href="/4/">4</a><a href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></nav>
+</footer>
+<script>
+(function(){
+ var menu=document.getElementById('menu'),sheet=document.getElementById('sheet');
+ function close(){sheet.classList.remove('open');menu.setAttribute('aria-expanded','false');menu.textContent='Menu';}
+ menu.addEventListener('click',function(){var o=sheet.classList.toggle('open');menu.setAttribute('aria-expanded',o);menu.textContent=o?'Close':'Menu';});
+ sheet.querySelectorAll('a').forEach(function(a){a.addEventListener('click',close);});
+ var links=document.querySelectorAll('nav.top a');
+ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)links.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+e.target.id);});});},{rootMargin:'-30% 0px -60% 0px'});
+ document.querySelectorAll('#score,#today,#ranks,#start').forEach(function(s){io.observe(s);});
+ document.getElementById('quiz').addEventListener('click',function(){document.getElementById('note').textContent='This is a preview. In the real site the quiz opens here.';});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confidence</title>
+<meta name="description" content="A daily confidence score, built from what you actually did.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='7' y='18' width='4' height='8' fill='%233CE081'/%3E%3Crect x='14' y='12' width='4' height='14' fill='%233CE081'/%3E%3Crect x='21' y='6' width='4' height='20' fill='%233CE081'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#000;--line:#1d1d1d;--line2:#2a2a2a;--text:#f3f3f1;--muted:#8b8b88;--faint:#55554f;--acc:#3CE081;--g:clamp(16px,3.2vw,56px);
+--cond:'Barlow Condensed',sans-serif;--mono:'IBM Plex Mono',monospace;--body:'Barlow',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+header{display:flex;align-items:center;gap:32px;height:64px;padding:0 var(--g);border-bottom:1px solid var(--line)}
+.mark{font:700 20px/1 var(--cond);letter-spacing:.14em}
+.mark i{display:inline-block;width:8px;height:8px;background:var(--acc);margin-left:4px;vertical-align:2px}
+nav{display:flex;gap:28px;font:500 15px/1 var(--body);color:var(--muted)}
+nav a:hover{color:var(--text)}
+.hr{margin-left:auto;display:flex;align-items:center;gap:22px}
+.btn{display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 20px;font:600 15px/1 var(--cond);letter-spacing:.1em;text-transform:uppercase;border-radius:2px;transition:background .16s,color .16s}
+.btn.p{background:var(--acc);color:#000}
+.btn.p:hover{background:#fff}
+.btn.s{border:1px solid var(--line2)}
+.btn.s:hover{border-color:var(--text)}
+.hero{display:grid;grid-template-columns:repeat(12,1fr);border-bottom:1px solid var(--line)}
+.hero-l{grid-column:1/8;padding:clamp(40px,7vw,112px) var(--g) clamp(40px,6vw,88px);border-right:1px solid var(--line)}
+h1{font:700 clamp(54px,9.2vw,176px)/.86 var(--cond);text-transform:uppercase;letter-spacing:-.01em;margin:22px 0 28px}
+h1 span{color:var(--acc)}
+.lede{max-width:34em;color:var(--muted);font-size:clamp(16px,1.3vw,19px)}
+.lede b{color:var(--text);font-weight:500}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:36px}
+.hero-r{grid-column:8/13;padding:clamp(40px,7vw,112px) var(--g) clamp(40px,6vw,88px);display:flex;flex-direction:column;justify-content:space-between;gap:40px}
+.score{display:flex;align-items:flex-end;gap:18px}
+.score b{font:700 clamp(120px,16vw,280px)/.8 var(--cond);letter-spacing:-.02em}
+.score small{font:500 14px/1.3 var(--mono);color:var(--acc);padding-bottom:10px}
+.pillars{display:grid;gap:18px}
+.pl{display:grid;grid-template-columns:90px 1fr 36px;align-items:center;gap:14px;font:500 14px/1 var(--mono)}
+.pl .lab{color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:12px}
+.bar{height:6px;background:var(--line2);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--text)}
+.pl.top .bar i{background:var(--acc)}
+.pl em{font-style:normal;text-align:right}
+.facts{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}
+.f{padding:28px var(--g) 30px;border-right:1px solid var(--line)}
+.f:last-child{border-right:0}
+.f b{display:block;font:700 clamp(44px,5vw,84px)/.9 var(--cond);margin-bottom:10px}
+.f span{color:var(--muted);font-size:15px}
+section{border-bottom:1px solid var(--line)}
+.sh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px 32px;padding:clamp(40px,5vw,72px) var(--g) 28px}
+h2{font:700 clamp(36px,4.6vw,72px)/.92 var(--cond);text-transform:uppercase}
+.sh p{color:var(--muted);max-width:30em}
+.today{display:grid;grid-template-columns:7fr 5fr;border-top:1px solid var(--line)}
+.tbl{border-right:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);text-align:left;padding:14px 12px;border-bottom:1px solid var(--line)}
+td{padding:14px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{padding-left:var(--g)}
+th:last-child,td:last-child{padding-right:var(--g);text-align:right}
+td.t{white-space:normal;width:100%}
+td.n{font:500 14px/1 var(--mono);color:var(--muted)}
+td.slot{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.ok{font:500 12px/1 var(--mono);color:var(--acc)}
+.op{font:500 12px/1 var(--mono);color:var(--faint)}
+tr.done .t{color:var(--muted)}
+tfoot td{font:600 14px/1 var(--mono);border-bottom:0;padding-top:18px;padding-bottom:24px}
+.week{padding:28px var(--g) 32px;display:flex;flex-direction:column;gap:28px}
+.kv{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.kv div{padding:16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.kv b{display:block;font:700 40px/1 var(--cond);margin-top:8px}
+svg.chart{width:100%;height:auto;display:block}
+.ranks{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}
+.ranks table:first-child{border-right:1px solid var(--line)}
+.ranks table{table-layout:fixed}
+.ranks tr:first-child>:nth-child(1){width:calc(var(--g) + 44px)}.ranks tr:first-child>:nth-child(3){width:96px}.ranks tr:first-child>:nth-child(4){width:42%}
+tr.you td{background:#0b0b0b}
+tr.you td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+.tag{font:600 10px/1 var(--mono);letter-spacing:.1em;background:var(--acc);color:#000;padding:3px 6px;margin-left:10px;vertical-align:2px}
+td.r{font:700 22px/1 var(--cond);text-transform:uppercase;letter-spacing:.04em}
+.xpline{padding:24px var(--g) 34px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:20px;font:500 13px/1 var(--mono);color:var(--muted)}
+.xpline .bar{height:10px}
+.xpline .bar i{background:var(--acc)}
+footer{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;padding:28px var(--g) calc(28px + env(safe-area-inset-bottom));color:var(--faint);font:500 12px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+footer div{display:flex;gap:20px;flex-wrap:wrap}
+footer a:hover{color:var(--text)}
+footer .on{color:var(--acc)}
+@media (max-width:1100px){
+ nav{display:none}
+ .hero-l{grid-column:1/-1;border-right:0;border-bottom:1px solid var(--line)}
+ .hero-r{grid-column:1/-1;flex-direction:row;align-items:flex-end;flex-wrap:wrap}
+ .pillars{flex:1;min-width:260px}
+ .facts{grid-template-columns:repeat(3,1fr)}
+ .f:nth-child(3){border-right:0}
+ .f:nth-child(-n+3){border-bottom:1px solid var(--line)}
+ .today{grid-template-columns:1fr}
+ .tbl{border-right:0;border-bottom:1px solid var(--line)}
+ .week{display:grid;grid-template-columns:3fr 2fr;align-items:end}
+ .ranks{grid-template-columns:1fr}
+ .ranks table:first-child{border-right:0}
+ .ranks table+table thead{display:none}
+}
+@media (max-width:700px){
+ .hr .signin{display:none}
+ .hr .btn{height:38px;padding:0 14px;font-size:13px}
+ .facts{grid-template-columns:1fr 1fr}
+ .f,.f:nth-child(3){border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+ .f:nth-child(2n){border-right:0}
+ .f:last-child{grid-column:1/-1;border-bottom:0}
+ .f b{font-size:52px}
+ .col-min{display:none}
+ .week{display:flex;align-items:stretch}
+ .ranks{grid-template-columns:1fr}
+ .ranks table:first-child{border-right:0}
+ .mot{display:none}
+ .xpline{grid-template-columns:1fr;gap:12px}
+ .cta .btn{flex:1;justify-content:center}
+}
+@media (max-width:400px){th,td{padding-left:7px;padding-right:7px}table{font-size:14px}.ok,.op{font-size:11px}}
+</style>
+</head>
+<body>
+<header>
+ <a class="mark" href="#">CONFIDENCE<i></i></a>
+ <nav><a href="#today">Today</a><a href="#ranks">Ranks</a><a href="#today">Coach</a><a href="#today">Focus</a></nav>
+ <div class="hr"><a class="signin mono" href="#">Sign in</a><a class="btn p" href="#">Take the quiz</a></div>
+</header>
+
+<div class="hero">
+ <div class="hero-l">
+  <p class="mono">Wed 23 Sep · Week 4 · Day 23 of 66</p>
+  <h1>Confidence,<br><span>measured</span> daily.</h1>
+  <p class="lede">A score out of 100, rebuilt every week from <b>what you actually did</b>: tasks done, sessions trained, focus kept, scans taken. Talk does not count. Reps do.</p>
+  <div class="cta"><a class="btn p" href="#">Take the 3-minute quiz</a><a class="btn s" href="#ranks">See how scoring works</a></div>
+ </div>
+ <div class="hero-r">
+  <div>
+   <p class="mono">Confidence score</p>
+   <div class="score"><b>71</b><small>+4 vs<br>last week</small></div>
+  </div>
+  <div class="pillars">
+   <div class="pl top"><span class="lab">Fitness</span><span class="bar"><i style="width:78%"></i></span><em>78</em></div>
+   <div class="pl"><span class="lab">Mindset</span><span class="bar"><i style="width:70%"></i></span><em>70</em></div>
+   <div class="pl"><span class="lab">Social</span><span class="bar"><i style="width:64%"></i></span><em>64</em></div>
+   <div class="pl"><span class="lab">Looks</span><span class="bar"><i style="width:59%"></i></span><em>59</em></div>
+  </div>
+ </div>
+</div>
+
+<div class="facts">
+ <div class="f"><b>120</b><span>daily tasks across social, fitness, mindset and looks</span></div>
+ <div class="f"><b>66</b><span>days in each program, the time a habit takes to stick</span></div>
+ <div class="f"><b>10</b><span>ranks, from Rookie at 0 XP to Mythic at 52,000</span></div>
+ <div class="f"><b>7</b><span>coach tools: physique, food, posture, outfit, voice, chat, recipes</span></div>
+ <div class="f"><b>$0</b><span>no trial, no paywall, no card</span></div>
+</div>
+
+<section id="today">
+ <div class="sh"><h2>Today, line by line</h2><p>Nine tasks, split morning, afternoon and evening. Each one says how long it takes and what it is worth.</p></div>
+ <div class="today">
+  <div class="tbl">
+   <table>
+    <thead><tr><th>Slot</th><th>Task</th><th class="col-min">Min</th><th>XP</th><th>Status</th></tr></thead>
+    <tbody>
+     <tr class="done"><td class="slot">AM</td><td class="t">Wake at the same time</td><td class="n col-min">1</td><td class="n">15</td><td class="ok">Done</td></tr>
+     <tr class="done"><td class="slot">AM</td><td class="t">Make your bed</td><td class="n col-min">2</td><td class="n">10</td><td class="ok">Done</td></tr>
+     <tr class="done"><td class="slot">AM</td><td class="t">Protein breakfast</td><td class="n col-min">10</td><td class="n">15</td><td class="ok">Done</td></tr>
+     <tr class="done"><td class="slot">PM</td><td class="t">Casual conversation with someone new</td><td class="n col-min">10</td><td class="n">30</td><td class="ok">Done</td></tr>
+     <tr><td class="slot">PM</td><td class="t">Firm greeting</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+     <tr><td class="slot">PM</td><td class="t">Self-talk check</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+     <tr><td class="slot">EVE</td><td class="t">Core circuit</td><td class="n col-min">10</td><td class="n">25</td><td class="op">Open</td></tr>
+     <tr><td class="slot">EVE</td><td class="t">4-7-8 breathing</td><td class="n col-min">3</td><td class="n">15</td><td class="op">Open</td></tr>
+     <tr><td class="slot">EVE</td><td class="t">Plan tomorrow's outfit</td><td class="n col-min">5</td><td class="n">15</td><td class="op">Open</td></tr>
+    </tbody>
+    <tfoot><tr><td class="slot">Total</td><td>4 of 9 done</td><td class="col-min">51</td><td>70/155</td><td class="ok">45%</td></tr></tfoot>
+   </table>
+  </div>
+  <div class="week">
+   <div>
+    <p class="mono" style="margin-bottom:18px">Completion this week</p>
+    <svg class="chart" viewBox="0 0 350 180" role="img" aria-label="Completion by day: Monday 100 percent, Tuesday 86, Wednesday 45 so far">
+     <g fill="#2a2a2a"><rect x="0" y="0" width="350" height="1"/><rect x="0" y="80" width="350" height="1"/><rect x="0" y="159" width="350" height="1"/></g>
+     <g fill="#f3f3f1"><rect x="6" y="0" width="34" height="159"/><rect x="56" y="22" width="34" height="137"/></g>
+     <rect x="106" y="87" width="34" height="72" fill="#3CE081"/>
+     <g fill="none" stroke="#2a2a2a"><rect x="156.5" y="140.5" width="33" height="18"/><rect x="206.5" y="140.5" width="33" height="18"/><rect x="256.5" y="140.5" width="33" height="18"/><rect x="306.5" y="140.5" width="33" height="18"/></g>
+     <g font-family="IBM Plex Mono" font-size="11" fill="#8b8b88" text-anchor="middle"><text x="23" y="176">M</text><text x="73" y="176">T</text><text x="123" y="176" fill="#3CE081">W</text><text x="173" y="176">T</text><text x="223" y="176">F</text><text x="273" y="176">S</text><text x="323" y="176">S</text></g>
+    </svg>
+   </div>
+   <div class="kv">
+    <div><span class="mono">Streak</span><b>23 days</b></div>
+    <div><span class="mono">XP this week</span><b>1,140</b></div>
+    <div><span class="mono">Workouts</span><b>3 of 4</b></div>
+    <div><span class="mono">Focus kept</span><b>2h 50m</b></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="ranks">
+ <div class="sh"><h2>Ten ranks. Public thresholds.</h2><p>XP only goes up. Nothing is taken away for a missed day, and one streak freeze a week keeps a bad day from resetting the count.</p></div>
+ <div class="ranks">
+  <table>
+   <thead><tr><th>Lvl</th><th>Rank</th><th>XP</th><th class="mot">Motto</th></tr></thead>
+   <tbody>
+    <tr><td class="n">01</td><td class="r">Rookie</td><td class="n">0</td><td class="mot t">First steps</td></tr>
+    <tr><td class="n">02</td><td class="r">Bronze</td><td class="n">500</td><td class="mot t">Showing up</td></tr>
+    <tr class="you"><td class="n">03</td><td class="r">Silver<span class="tag">YOU</span></td><td class="n">1,500</td><td class="mot t">Habits daily</td></tr>
+    <tr><td class="n">04</td><td class="r">Gold</td><td class="n">3,000</td><td class="mot t">Weeks of work</td></tr>
+    <tr><td class="n">05</td><td class="r">Pro</td><td class="n">5,000</td><td class="mot t">Discipline over mood</td></tr>
+   </tbody>
+  </table>
+  <table>
+   <thead class="col-min"><tr><th>Lvl</th><th>Rank</th><th>XP</th><th class="mot">Motto</th></tr></thead>
+   <tbody>
+    <tr><td class="n">06</td><td class="r">Elite</td><td class="n">8,000</td><td class="mot t">Months strong</td></tr>
+    <tr><td class="n">07</td><td class="r">Prime</td><td class="n">12,000</td><td class="mot t">Built, not born</td></tr>
+    <tr><td class="n">08</td><td class="r">Titan</td><td class="n">15,000</td><td class="mot t">Half-year consistency</td></tr>
+    <tr><td class="n">09</td><td class="r">Legendary</td><td class="n">25,000</td><td class="mot t">Nine months unbroken</td></tr>
+    <tr><td class="n">10</td><td class="r">Mythic</td><td class="n">52,000</td><td class="mot t">One-year consistency</td></tr>
+   </tbody>
+  </table>
+ </div>
+ <div class="xpline"><span>Silver · 2,340 XP</span><span class="bar"><i style="width:56%"></i></span><span>660 XP to Gold</span></div>
+</section>
+
+<footer>
+ <span>© 2026 Confidence</span>
+ <div><a href="#">Terms</a><a href="#">Privacy</a></div>
+ <div>Looks <a class="on" href="/1/">1</a><a href="/2/">2</a><a href="/3/">3</a><a href="/4/">4</a><a href="/5/">5</a><a href="/6/">6</a><a href="/7/">7</a></div>
+</footer>
+</body>
+</html>
