@@ -1,7 +1,8 @@
 # Backend, the rest — everything still to do on the server side
 
-Version 2, 22 September 2026 (evening, Pacific), by Fable 5.1, after
-Astra's review (ASTRA-REVIEW.md, ASTRA-REVIEW-RESPONSE.md). Companion to
+Version 2.1, 23 September 2026. v2 by Fable 5.1 after Astra's review
+(ASTRA-REVIEW.md, ASTRA-REVIEW-RESPONSE.md); v2.1 = the manager's check
+pass (CHECK-REVIEW.md: R2, R5, R8, R10, R11, R12, R15 changed, R17 new). Companion to
 FULL-BUILD-SPEC.md (build order) and to BACKEND-SPEC.md + app/API.md
 (everything already built; API.md wins). This file owns only backend work
 NOT done yet: Phase A of the full build, plus the by-hand items in Phase G.
@@ -74,8 +75,11 @@ week_totals: {
 }
 ```
 Statement budget: the whole request, middleware included, must use at
-most 20 D1 statements (free plan cap is 50 per invocation). `src/lib/db.ts`
-counts statements per request and logs the count in the request log line;
+most 20 D1 statements (free plan cap is 50 per invocation). The code calls
+`c.env.DB` directly everywhere, so a middleware wraps `c.env.DB` once per
+request in a counting wrapper (`src/lib/db.ts`: counts every executed
+`prepare(...).first/run/all/raw` and every statement inside `batch`) and
+logs the count in the request log line;
 the suite asserts the logged count for `/api/plan/today` ≤ 20.
 Suite: 6 checks (shape; delta null for a new user; delta numeric after the
 suite inserts a second history row; xp, workouts and focus counts move
@@ -104,13 +108,19 @@ Why: the calendar on `/app/ranks` (design spec 6.31, 10.6).
 
 ## R5. Static assets on the Worker
 Why: the front end must be served from the same origin (cookies, no CORS).
-- `wrangler.toml`, both `[assets]` and `[env.test.assets]`:
-  `directory = "web/dist"`, `binding = "ASSETS"`,
+- `wrangler.toml`, `[assets]` with `directory = "web/dist"` and
+  `[env.test.assets]` with `directory = "web/dist-test"` (the test build
+  carries dev routes, the live build must not), both `binding = "ASSETS"`,
   `not_found_handling = "single-page-application"`,
   `run_worker_first = ["/api", "/api/*", "/status"]`.
   Array `run_worker_first` needs wrangler ≥ 4.20; pin `"wrangler":
   "^4.136.0"` in package.json (4.136.1 is installed on the Spark).
-- Until Phase B, `web/dist/index.html` is one line: `<!doctype html><title>Confidence</title>Confidence`.
+- Until Phase B, `web/dist/index.html` and `web/dist-test/index.html` are
+  one line: `<!doctype html><title>Confidence</title>Confidence`, written
+  by `npm run build:web` / `build:web:test` (a small script; Phase B
+  replaces them with the Vite builds). `npm run deploy` = `build:web` then
+  `wrangler deploy`; `npm run deploy:test` = `build:web:test` then
+  `wrangler deploy --env test`. Both folders are in `.gitignore`.
 - `wrangler deploy --dry-run` and `--dry-run --env test` both print the
   assets binding before the real deploy.
 - Suite: 6 checks: `/` 200 text/html; `/no-such-page` 200 text/html (SPA
@@ -149,12 +159,13 @@ Why: the magic link is often opened on another device or in the iOS
 home-screen app; browser storage does not follow.
 - `POST /api/auth/magic-link` body gains optional
   `quiz_answers: object` (validated with the same per-step zod schemas the
-  answers route uses; max 8 KB) and optional `program: slug`.
-  Stored on the `magic_links` row (`pending_answers TEXT`, `pending_program
-  TEXT`, in 0010).
+  answers route uses; max 8 KB). The program is already inside the
+  answers (quiz step 20, `program`), which `quiz/complete` reads, so there
+  is no separate `program` field. Stored on the `magic_links` row
+  (`pending_answers TEXT`, in 0010).
 - `GET /api/auth/verify`: after creating or finding the user, if the row
   carries pending answers AND the user has no `confidence_score` yet,
-  upsert them into `quiz_answers` (and set the program). It does NOT run
+  upsert them into `quiz_answers`. It does NOT run
   `quiz/complete` (that needs the 18+ confirmation, which the front end
   sends right after).
 - `GET /api/auth/me` gains `onboarding: { has_answers: bool,
@@ -182,8 +193,9 @@ which nothing sets.
 
 ## R10. Photo storage budget (D1 is 500 MB per database)
 Why: 1.5 MB photos would fill the free database after about 300 photos.
-- Server-side limits, enforced with 400 `photo_too_large` / 409
-  `photo_limit`: any photo ≤ 400 KB after the client's resize (1024 px,
+- Server-side limits, enforced with 413 `photo_too_large` (the existing
+  code and status) / 409 `photo_limit` (new code, add it to the error
+  table): any photo ≤ 400 KB after the client's resize (1024 px,
   JPEG q75 lands at 100–300 KB); per user at most 24 progress photos and
   24 saved scan photos; the oldest is refused, not deleted (the user
   deletes). Avatars ≤ 200 KB.
@@ -199,15 +211,17 @@ Why: the free plan allows 100,000 D1 row writes a day; the current
 limiter writes one row per request, so traffic would exhaust writes
 before the request cap.
 - Keep the D1 limiter only for the `auth` bucket (magic-link, verify,
-  login) and for the model routes (scans, voice, chat messages, recipes,
-  plan generate): these are the ones worth protecting and are few.
+  login; key `auth:<ip>`, 10/min) and for the model routes (scans, voice,
+  chat messages, recipes, plan generate; key `model:<ip>`, 120/min):
+  these are the ones worth protecting and are few.
 - Every other route uses an in-memory per-isolate token bucket (best
   effort, 120/min per IP, resets when the isolate recycles) with no D1
   write. Document that it is best effort.
 - `ops/route-table.ts` reports which limiter each route has; the audit
   still requires one on every route.
-- Suite: the existing 429 checks stay green; add 1 check that a plain GET
-  does not increase `rate_limits` row count.
+- Suite: the existing 429 checks stay green; add 1 check: after the
+  suite deletes the `api:<ip>` row, a plain `GET /api/xp` leaves no row
+  with key `api:<ip>` in `rate_limits` (it would be re-created today).
 
 ## R12. CPU over 10 ms: the plan
 Why: password login (30–45 ms), chat streaming (56–91 ms) and export (up
@@ -217,8 +231,10 @@ to 42 ms) exceed the free plan's nominal 10 ms CPU. Cloudflare let all
   records p50/max per route in PROGRESS.md.
 - Mitigations done in Phase A: export streams table by table with no
   base64 splicing of photos (photos are listed by id and URL, not
-  embedded); chat stream forwards raw bytes without re-encoding per
-  chunk. Password login stays (PBKDF2 is the cost of doing it right);
+  embedded); the chat stream keeps R6's format exactly (the front end
+  depends on it) but decodes upstream with one streaming decoder and
+  sends one `delta` per ≥ 50 ms or ≥ 64 characters instead of one per
+  token. Password login stays (PBKDF2 is the cost of doing it right);
   magic link is the primary sign-in.
 - Trip-wire: if any route ever answers 1102 in the suite or in `wrangler
   tail` during Phases A–G, the manager stops that phase and reports;
@@ -255,15 +271,31 @@ to 42 ms) exceed the free plan's nominal 10 ms CPU. Cloudflare let all
 2. `npm run migrate` → `npm run deploy` → `node ops/backfill-looks.ts`
    → smoke: `/api/health`, `/status`, `/`, `/api/plan/today` on a real
    session shows `confidence` and `week_totals`.
-3. Suite minimum: 647 + 38 new checks (R2 6, R3 5, R4 3, R5 6, R7 2,
-   R8 5, R9 4, R10 4, R11 1, R12 1, plus 1 CPU-count log check) = 685,
+3. Suite minimum: 647 + 39 new checks (R2 6, R3 5, R4 3, R5 6, R7 2,
+   R8 5, R9 4, R10 4, R11 1, R12 1, R17 1, plus 1 CPU-count log check)
+   = 686,
    three green runs in a row; live `/status` reads
-   "Phase A: all checks passed (N checks, 3 runs in a row)".
+   "Phase A: all checks passed (N checks, 3 runs in a row)". The phase
+   label comes from a `--phase <X>` flag (default the last used), not
+   the `PHASE` constant, and is not part of the green-run fingerprint,
+   so later phases relabel `/status` with one green run.
 4. `npm run api:docs` regenerated. PROGRESS.md "Phase A" section: what
    changed, both migration outputs, backfill counts, the three run lines,
    the CPU table, the tunnel recovery time.
 5. One commit: "Phase A: backend additions and assets" + the
    Co-Authored-By line for the builder's model.
+
+## R17. Notification paths match the front end
+Why: push and email notifications carry a `path` that the service worker
+opens; today they are `/`, `/friends`, `/challenges`, which are not
+front-end routes (`/` is marketing).
+- `src/hourly.ts` (morning, evening, streak_risk, plan_ready) and
+  `src/routes/push.ts` (test): `path: "/app"`.
+  `src/routes/friends.ts` (friend request, new friend, accepted):
+  `path: "/app/you/friends"`; challenges: `path: "/app/you/challenges"`.
+- Suite: 1 check (the push-sink payload of `POST /api/push/test`,
+  decrypted with `decryptPush` from `test/push-client.ts`, has `path`
+  "/app").
 
 ## R16. Out of scope (do not build)
 R2 storage, payments, Google Fonts, any paid API, community posts or
