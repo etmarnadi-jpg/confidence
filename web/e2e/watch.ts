@@ -17,6 +17,11 @@ export function watch(page: Page, origin: string, problems: string[]) {
     const u = r.url();
     if (!u.startsWith("data:") && !u.startsWith("blob:") && new URL(u).origin !== origin) problems.push(`external: ${u}`);
   });
+  // No focus request may fail (a 409 means the page talked to a session that had already ended).
+  page.on("response", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith("/api/focus/") && r.status() >= 400) problems.push(`focus ${r.status()}: ${r.request().method()} ${path} ${r.request().postData() ?? ""} @ ${new Date().toISOString()}`);
+  });
 }
 
 export async function shot(page: Page, dir: string, name: string, problems: string[]) {

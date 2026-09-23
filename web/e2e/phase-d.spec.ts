@@ -252,6 +252,45 @@ test("Phase D: workout, break, breathing from a task, Train extras, screenshots"
     await expect(page.getByRole("row", { name: /Daily goal set/ })).toContainText("7 a day");
     expect((await (await ctx.request.get("/api/focus/settings")).json()).settings.daily_goal).toBe(7);
 
+    // 00:00 without waiting 25 minutes: a page with a fake clock runs a session to its end.
+    // The heartbeat timer (every 30 s from the start) fires at 25:00 too, the same moment as
+    // finish: no request may reach the API after the session has ended (no 409), and
+    // finish is sent once.
+    {
+      const fast = await ctx.newPage();
+      watch(fast, origin, problems);
+      const sent: string[] = [];
+      // Real (Node) times: when each focus request left and when its answer came back.
+      const open = new Set<unknown>();
+      let openAtFinish = -1;
+      fast.on("request", (r) => {
+        const p = new URL(r.url()).pathname;
+        if (!p.startsWith("/api/focus/sessions")) return;
+        const name = `${r.method()} ${p.replace(/\/sessions\/[^/]+/, "/sessions/:id")}`;
+        if (name.endsWith("/finish")) openAtFinish = open.size;
+        sent.push(name);
+        open.add(r);
+      });
+      fast.on("requestfinished", (r) => open.delete(r));
+      fast.on("requestfailed", (r) => open.delete(r));
+      await fast.clock.install();
+      await fast.goto("/app/focus/live?length=25");
+      await expect(fast.getByRole("button", { name: "Take a break" })).toBeVisible();
+      const fin = fast.waitForResponse((r) => /\/api\/focus\/sessions\/[^/]+\/finish$/.test(new URL(r.url()).pathname));
+      await fast.clock.runFor(1500_000);
+      expect((await fin).status()).toBe(200);
+      await expect(fast.getByRole("heading", { name: /Session (done|ended early)/ })).toBeVisible();
+      await fast.clock.runFor(120_000);
+      await fast.waitForTimeout(3000);
+      const at = sent.indexOf("POST /api/focus/sessions/:id/finish");
+      console.log(`fake-clock session: ${sent.filter((x) => x.endsWith("heartbeat")).length} heartbeats, finish at request ${at + 1} of ${sent.length}, focus requests still open when finish left: ${openAtFinish}`);
+      expect(sent.filter((x) => x.endsWith("/finish")).length).toBe(1);
+      expect(sent.slice(at + 1)).toEqual([]);
+      // Finish goes out only after every earlier focus request has its answer (no racing beat).
+      expect(openAtFinish).toBe(0);
+      await fast.close();
+    }
+
     // The six states of Train and Focus.
     for (const w of [390, 1440]) {
       await size(page, w);

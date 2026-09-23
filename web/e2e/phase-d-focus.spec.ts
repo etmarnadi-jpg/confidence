@@ -10,7 +10,9 @@
 // - User 2 keeps the tab visible: "Session done", "+30 XP", /app/focus says "Done"
 //   and "+30", the API says result done, xp 30.
 // The client calls finish itself when its timer reaches 00:00 (the test only waits).
-// Heartbeats are counted from the page's own requests (visible true / false).
+// Heartbeats are counted from the page's own requests (visible true / false). No
+// focus request may answer 4xx (e2e/watch.ts), none may still be open when finish
+// leaves, and none may follow it.
 // Screenshots of the done and ended-early tiles at the seven widths go to
 // web/shots/phase-d. Both users are deleted at the end.
 // Run on its own: `npx playwright test e2e/phase-d-focus.spec.ts` (or `npm run e2e:focus`).
@@ -41,13 +43,24 @@ function hiddenTab() {
   }, 500);
 }
 
-type Run = { page: Page; ctx: BrowserContext; beats: Array<{ at: number; visible: boolean }>; sessionId: string; finish: Record<string, unknown> | null };
+type Run = { page: Page; ctx: BrowserContext; beats: Array<{ at: number; visible: boolean }>; sessionId: string; finish: Record<string, unknown> | null; openAtFinish: number; after: string[] };
 
 async function runSession(page: Page, ctx: BrowserContext): Promise<Run> {
   const beats: Run["beats"] = [];
+  // Focus requests still waiting for an answer when finish left, and any sent after it.
+  const open = new Set<unknown>();
+  let openAtFinish = -1;
+  const after: string[] = [];
   page.on("request", (r) => {
-    if (/\/api\/focus\/sessions\/[^/]+\/heartbeat$/.test(new URL(r.url()).pathname)) beats.push({ at: Date.now(), visible: !!r.postDataJSON()?.visible });
+    const path = new URL(r.url()).pathname;
+    if (!path.startsWith("/api/focus/sessions/")) return;
+    if (openAtFinish >= 0) after.push(`${r.method()} ${path}`);
+    if (path.endsWith("/finish")) openAtFinish = open.size;
+    if (path.endsWith("/heartbeat")) beats.push({ at: Date.now(), visible: !!r.postDataJSON()?.visible });
+    open.add(r);
   });
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
   await page.goto("/app/focus");
   await expect(page.getByRole("radio", { name: "25 min" })).toHaveAttribute("aria-checked", "true");
   const started = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/focus/sessions" && r.request().method() === "POST");
@@ -58,7 +71,8 @@ async function runSession(page: Page, ctx: BrowserContext): Promise<Run> {
   await expect(page.locator(".tm .mono")).toHaveText("Focus · 25 min");
   const fin = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/focus/sessions/${sessionId}/finish`, { timeout: 28 * 60_000 });
   const finish = (await (await fin).json()) as Record<string, unknown>;
-  return { page, ctx, beats, sessionId, finish };
+  await page.waitForTimeout(35_000); // one more heartbeat period: nothing may follow finish
+  return { page, ctx, beats, sessionId, finish, openAtFinish, after };
 }
 
 test("Phase D focus: two 25-minute sessions in parallel, one hidden for 5 minutes", async ({ browser, baseURL }) => {
@@ -74,6 +88,12 @@ test("Phase D focus: two 25-minute sessions in parallel, one hidden for 5 minute
     const t0 = Date.now();
     const [r1, r2] = await Promise.all([runSession(u1.page, u1.ctx), runSession(u2.page, u2.ctx)]);
     console.log(`both sessions finished after ${Math.round((Date.now() - t0) / 60_000)} min`);
+    // No heartbeat raced the finish: none was still open when finish left, none came after.
+    for (const [i, r] of [r1, r2].entries()) {
+      console.log(`user ${i + 1}: focus requests open when finish left ${r.openAtFinish}, sent after finish ${r.after.length}`);
+      expect(r.openAtFinish).toBe(0);
+      expect(r.after).toEqual([]);
+    }
 
     // ------------------------------------------------------------ user 1: hidden 5 min
     const log1 = await u1.page.evaluate(() => (window as unknown as { __visLog: string[] }).__visLog);

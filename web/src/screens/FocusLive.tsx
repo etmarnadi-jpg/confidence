@@ -7,7 +7,9 @@
 //   Every 30 s while visible: true. On visibilitychange to hidden: true (the time
 //   before was visible), and the 30 s timer stops. Back to visible: false (the time
 //   before was hidden), and the timer starts again. If the timer reaches 00:00
-//   while hidden, a false beat goes first, then finish.
+//   while hidden, a false beat goes first, then finish. Ending the session (finish,
+//   End, a break) first stops the heartbeats and waits for any still on the way, so
+//   nothing reaches the API after the session has ended.
 // - "Take a break" (the break sheet: "10 push-ups" / "2 minutes of breathing")
 //   shows the push-up counter or the breathing block; when it is done the session
 //   ENDS as a break (POST .../breaks, +10 XP) and the tile shows a 15:00 countdown
@@ -116,12 +118,45 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
     setNote(ui.kind === "note" || ui.kind === "fields" ? ui.text : ui.kind === "offline" ? "Connect to the internet to load this." : "That did not load. Your data is safe.");
   };
 
+  // Once the session is being ended (finish, End, a break) no heartbeat may go out,
+  // and the ending request waits for any heartbeat still on its way: otherwise the
+  // server can get the heartbeat after the session ended and answer 409.
+  const closed = useRef(false);
+  const inflight = useRef(new Set<Promise<unknown>>());
+  const beats = useRef<{ start: () => void; stop: () => void } | null>(null);
+
+  const sendBeat = (visible: boolean) => {
+    if (closed.current) return;
+    const p: Promise<unknown> = heartbeat(s.id, visible)
+      .catch((e: unknown) => {
+        // 409 only when the session was ended somewhere else (another tab, or the
+        // server closed it): stop and ask for its result.
+        if (e instanceof ApiFailure && e.status === 409) void finish();
+      })
+      .finally(() => inflight.current.delete(p));
+    inflight.current.add(p);
+  };
+
+  /** No more heartbeats; resolves when the ones already sent have their answers. */
+  const closeOut = async () => {
+    closed.current = true;
+    beats.current?.stop();
+    await Promise.all([...inflight.current]);
+  };
+
+  /** The ending request failed and the session still runs: heartbeats again. */
+  const reopen = () => {
+    closed.current = false;
+    if (typeof document === "undefined" || document.visibilityState !== "hidden") beats.current?.start();
+  };
+
   const finish = async () => {
     if (finishing.current) return;
     finishing.current = true;
+    await closeOut();
     try {
       // Hidden at the end: the time since the last beat was not visible.
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") await heartbeat(s.id, false).catch(() => undefined);
+      if (!isMock() && typeof document !== "undefined" && document.visibilityState === "hidden") await heartbeat(s.id, false).catch(() => undefined);
       const r = await finishFocus(s.id);
       if (r.result === "done") setPhase({ kind: "done", xp: r.xp_breakdown?.focus ?? r.session.xp_awarded });
       else setPhase({ kind: "early" });
@@ -130,6 +165,7 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
       failNote(e);
       finishing.current = false;
       retryAt.current = Date.now() + 5000;
+      reopen();
     }
   };
 
@@ -150,31 +186,29 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
       return;
     }
     let timer: ReturnType<typeof setInterval> | null = null;
-    const beat = (visible: boolean) =>
-      heartbeat(s.id, visible).catch((e: unknown) => {
-        // 409: the session is no longer running (ended elsewhere): ask for its result.
-        if (e instanceof ApiFailure && e.status === 409) void finish();
-      });
-    const go = () => {
-      if (!timer) timer = setInterval(() => void beat(true), 30_000);
+    const start = () => {
+      if (!timer && !closed.current) timer = setInterval(() => sendBeat(true), 30_000);
     };
     const stop = () => {
       if (timer) clearInterval(timer);
       timer = null;
     };
-    if (document.visibilityState !== "hidden") go();
+    beats.current = { start, stop };
+    if (document.visibilityState !== "hidden") start();
     const onVis = () => {
+      if (closed.current) return;
       if (document.visibilityState === "hidden") {
-        void beat(true);
+        sendBeat(true);
         stop();
       } else {
-        void beat(false);
-        go();
+        sendBeat(false);
+        start();
       }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
       stop();
+      beats.current = null;
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [active, s.id]);
@@ -182,12 +216,14 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
   const end = async () => {
     if (finishing.current) return;
     finishing.current = true;
+    await closeOut();
     try {
       await abandonFocus(s.id);
       setPhase({ kind: "early" });
     } catch (e) {
       finishing.current = false;
       failNote(e);
+      reopen();
     }
   };
   useEffect(() => {
@@ -199,6 +235,7 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
     if (finishing.current) return;
     finishing.current = true;
     setNote("");
+    await closeOut();
     try {
       const r = await takeBreak(s.id, body);
       const span = r.session.ended_at ? Date.parse(r.break_until) - Date.parse(r.session.ended_at) : BREAK_MS;
@@ -209,8 +246,9 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
     } catch (e) {
       finishing.current = false;
       failNote(e);
-      // The session may have ended meanwhile: ask for its result.
+      // The session may have ended meanwhile: ask for its result; else heartbeats again.
       if (e instanceof ApiFailure && e.status === 409) void finish();
+      else reopen();
     }
   };
 
