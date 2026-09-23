@@ -19,8 +19,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 | Phase | State |
 |---|---|
 | A backend additions and assets | GREEN (manager checked 23 Sep, 37/37 own checks, suite 686 ×3, commit 00f408a) |
-| B front-end foundation and marketing | building |
-| C onboarding, sign-in, Today, task sheet, Ranks | not started |
+| B front-end foundation and marketing | GREEN (manager checked 23 Sep: home page pixel-matches the look file at 390/1440, sign-in link not swallowed by the offline cache, zero style/watermark hits; commit b8bc9b0) |
+| C onboarding, sign-in, Today, task sheet, Ranks | building |
 | D Train, workout, Focus, Breathing | not started |
 | E Coach, scans, voice, chat, recipes, Stats | not started |
 | F You, Friends, Challenges, Settings, Admin, push | not started |
@@ -1036,6 +1036,11 @@ Restarted ONLY `confidence-tunnel.service`, once, at 2026-09-23T06:09:29Z (no mo
 - 2026-09-23T07:28:14.562Z test run against confidence-test.etmarnadi.workers.dev: Phase B: 686 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 1ee8335407d8)
 
 ---
+
+## Phase B report for Ethan (manager checked, 23 September 2026)
+- Works (seen): the home page is live and matches the chosen look exactly on phone and computer; the terms, privacy and 404 pages work.
+- Link: https://confidence.etmarnadi.workers.dev
+- Broken: nothing found. The quiz and the app screens are not built yet (next phases).
 
 ## Phase B: front-end foundation and marketing
 
