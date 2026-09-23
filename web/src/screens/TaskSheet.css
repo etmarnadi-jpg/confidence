@@ -1,0 +1,8 @@
+/* 10.5 Task sheet content. */
+.ts-why { display: grid; gap: 8px; }
+.ts-form { display: grid; gap: 18px; }
+.ts-move { display: flex; flex-wrap: wrap; gap: 8px; }
+.dlg-sp { flex: 1; }
+@media (max-width: 560px) {
+  .dlg-act .dlg-sp { display: none; }
+}

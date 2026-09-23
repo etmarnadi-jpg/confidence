@@ -1,14 +1,27 @@
-// The app: one router outlet. Phase B screens: `/`, `/terms`, `/privacy`, `/age`,
-// the 404 screen for everything else, and `/dev/components` in the TEST build
-// only (VITE_DEV_ROUTES=1; the live build does not contain it at all).
+// The app: one router outlet.
+// - `/` marketing (and the `?signed_in=` / `?invite=` handlers, §1.5), `/terms`,
+//   `/privacy`, `/age`, the 404 screen for everything else.
+// - Onboarding (10.2): `/start`, `/start/invite`, `/start/1` to `/start/20`,
+//   `/start/result`, `/start/account`. Sign in (10.3): `/signin`.
+// - The app: `/app` (Today, 10.4) and `/app/ranks` (10.6). Train, Focus, Coach and
+//   You come in later phases; until then their links land on the 404 screen.
+// - `/dev/components` in the TEST build only (VITE_DEV_ROUTES=1).
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { readSwitches } from "./data/mode";
-import { useLoc } from "./router";
+import { navigate, useLoc } from "./router";
+import { linkErrorNote, passNote, readLanding } from "./shell/landing";
+import { Account } from "./screens/Account";
 import { Age } from "./screens/Age";
+import { Landing } from "./screens/Landing";
 import { Legal } from "./screens/Legal";
 import { Marketing } from "./screens/Marketing";
 import { NotFound } from "./screens/NotFound";
+import { InviteStep, QuizStepScreen, StartGate } from "./screens/Quiz";
+import { Ranks } from "./screens/Ranks";
+import { Result } from "./screens/Result";
+import { SignIn } from "./screens/SignIn";
+import { Today } from "./screens/Today";
 
 type Screen = ComponentType<{ search: string }>;
 
@@ -32,18 +45,51 @@ if (import.meta.env.VITE_DEV_ROUTES === "1") {
 const Terms: Screen = ({ search }) => <Legal page="terms" search={search} />;
 const Privacy: Screen = ({ search }) => <Legal page="privacy" search={search} />;
 
-function pick(path: string): Screen {
-  const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  if (p === "/") return Marketing;
-  if (p === "/terms") return Terms;
-  if (p === "/privacy") return Privacy;
-  if (p === "/age") return Age;
-  return devRoutes[p] ?? NotFound;
+/** `/?signed_in=0&error=<code>` → /signin with the note for that code (§1.5). */
+function LinkFailed({ search }: { search: string }) {
+  useEffect(() => {
+    passNote(linkErrorNote(readLanding(search).error));
+    navigate("/signin", { replace: true });
+  }, []);
+  return null;
+}
+
+/** `/`: the marketing page, or the sign-in link's landing. */
+const Home: Screen = ({ search }) => {
+  const l = readLanding(search);
+  if (l.signedIn === "1") return <Landing />;
+  if (l.signedIn === "0") return <LinkFailed search={search} />;
+  return <Marketing search={search} />;
+};
+
+const STATIC: Record<string, Screen> = {
+  "/": Home,
+  "/terms": Terms,
+  "/privacy": Privacy,
+  "/age": Age,
+  "/start": StartGate,
+  "/start/invite": InviteStep,
+  "/start/result": Result,
+  "/start/account": Account,
+  "/signin": SignIn,
+  "/app": Today,
+  "/app/ranks": Ranks,
+};
+
+function norm(path: string): string {
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
 export function App() {
   const loc = useLoc();
   readSwitches(loc.search);
-  const Screen = pick(loc.path);
-  return <Screen key={loc.path} search={loc.search} />;
+  const p = norm(loc.path);
+  const step = /^\/start\/(\d{1,2})$/.exec(p);
+  const n = step ? Number(step[1]) : 0;
+  if (n >= 1 && n <= 20) return <QuizStepScreen key={p} n={n} search={loc.search} />;
+  const Screen = STATIC[p] ?? devRoutes[p] ?? NotFound;
+  // `/` keys on its landing state too, so the marketing page and the sign-in
+  // landing never share one mounted screen.
+  const key = p === "/" ? `/${readLanding(loc.search).signedIn ?? ""}` : p;
+  return <Screen key={key} search={loc.search} />;
 }

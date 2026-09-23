@@ -1,0 +1,428 @@
+// 10.4 Today `/app`. Header nav current: TODAY; header primary "Start workout".
+// 1. Top row 7fr 5fr: left tile "WED 23 SEP · DAY 23 OF 66", H2 "Today's plan", the
+//    program line "FOUNDATION FITNESS · 45% TODAY", Quiet "Stats" and "Ranks"; right
+//    tile the big number block (confidence score, change vs last week) and the four
+//    pillar bars (§8.15). A user with no confidence row shows "—" and empty bars.
+// 2. Plan row 7fr 5fr: the task table with checkboxes (6.17), Morning / Afternoon /
+//    Evening groups, Task | Min | XP | Status, the summary strip, Quiet "Add a task".
+//    Ticking a row completes it; tapping the title opens the task sheet (10.5).
+//    Right: this week's completion bars and key-values Streak, XP this week,
+//    Workouts, Focus kept (R2 week_totals).
+// 3. Quests: "This week's quests" / "<n> goals. 150 XP each." (§8.29), a table
+//    Quest | Progress | XP | Status with an inline 8px bar and "2 of 3".
+// 4. The XP line (6.11) as the last tile.
+import { useEffect, useState } from "preact/hooks";
+import { failureOf } from "../api";
+import { Bar } from "../components/Bar";
+import { BigNumber } from "../components/BigNumber";
+import { Button } from "../components/Button";
+import { Box } from "../components/Checkbox";
+import { KeyValues } from "../components/KeyValues";
+import { Note } from "../components/Note";
+import { Pillars } from "../components/Pillars";
+import { SectionHead } from "../components/SectionHead";
+import { Sk, StateTile } from "../components/StateTile";
+import { statusClass, type StatusWord } from "../components/Status";
+import { SummaryStrip } from "../components/SummaryStrip";
+import { Table, type Group } from "../components/Table";
+import { WeekBars } from "../components/WeekBars";
+import { XpLine } from "../components/XpLine";
+import { completeTask, donePct, loadToday, skipTask, uncompleteTask, type TodayData } from "../data/today";
+import type { CompleteResult, PlanToday, Slot, Task } from "../data/types";
+import { SLOTS } from "../data/types";
+import { useData } from "../data/use";
+import { DataView } from "../data/view";
+import { useTitle } from "../router";
+import { AppShell } from "../shell/AppShell";
+import { useOnline } from "../shell/online";
+import { num } from "../text";
+import { TaskSheet, type SheetMode } from "./TaskSheet";
+import "../components/WeekBars.css";
+import "./Marketing.css";
+import "./Today.css";
+
+const SLOT_NAME: Record<Slot, string> = { morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
+const DAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-09-23" → "Wed 23 Sep". */
+export function dayLabel(date: string): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${DOW[dow]} ${d} ${MON[m - 1]}`;
+}
+
+/** 170 → "2h 50m"; 45 → "45m"; 0 → "0m". */
+export function hoursMinutes(total: number): string {
+  const t = Math.max(0, Math.round(total));
+  const h = Math.floor(t / 60);
+  const m = t % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** "Level 04. Gold." (design spec §7). */
+export function levelNote(level: number, name: string): string {
+  return `Level ${String(level).padStart(2, "0")}. ${name}.`;
+}
+
+function allTasks(p: PlanToday): Task[] {
+  return SLOTS.flatMap((s) => p.slots[s] ?? []);
+}
+
+/** Recomputes today's completion and today's week bar after a task changes. */
+function withTask(d: TodayData, t: Task): TodayData {
+  const slots = { ...d.plan.slots };
+  for (const s of SLOTS) slots[s] = (slots[s] ?? []).map((x) => (x.id === t.id ? { ...x, ...t } : x));
+  const plan = { ...d.plan, slots };
+  const pct = donePct(allTasks(plan));
+  plan.completion_pct = pct;
+  plan.week = plan.week.map((w) => (w.date === plan.date ? { ...w, done_pct: pct } : w));
+  return { ...d, plan };
+}
+
+function withComplete(d: TodayData, r: CompleteResult): TodayData {
+  const next = withTask(d, r.task);
+  next.plan = {
+    ...next.plan,
+    rank: r.rank,
+    streak: r.streak,
+    week_totals: { ...next.plan.week_totals, streak_days: r.streak, xp_this_week: next.plan.week_totals.xp_this_week + r.xp_awarded },
+  };
+  next.xp = { ...next.xp, total: r.xp_total, level: r.rank.level, rank_name: r.rank.rank_name, motto: r.rank.motto, next_rank: r.rank.next_rank, xp_to_next: r.rank.xp_to_next, pct: r.rank.pct };
+  const adv = new Map(r.quests_advanced.map((q) => [q.key, q]));
+  next.quests = {
+    ...next.quests,
+    items: next.quests.items.map((q) => {
+      const a = adv.get(q.key);
+      return a ? { ...q, progress: a.progress, completed_at: a.completed ? q.completed_at ?? new Date().toISOString() : q.completed_at } : q;
+    }),
+  };
+  return next;
+}
+
+/** A new user's Today (`?state=empty`): no tasks, no score yet, Rookie at 0 XP. */
+function emptyToday(): TodayData {
+  const today = new Date();
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const dow = (today.getDay() + 6) % 7;
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - dow);
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const x = new Date(monday);
+    x.setDate(monday.getDate() + i);
+    return { date: iso(x), done_pct: 0 };
+  });
+  return {
+    plan: {
+      date: iso(today),
+      week_start: week[0]!.date,
+      plan_id: "",
+      source: "program",
+      focus_label: null,
+      focus_pct: null,
+      completion_pct: 0,
+      week,
+      slots: { morning: [], afternoon: [], evening: [] },
+      program: null,
+      rank: { level: 1, rank_name: "Rookie", motto: "First steps", xp_total: 0, next_rank: "Bronze", xp_to_next: 500, pct: 0 },
+      streak: 0,
+      confidence: { score: null, delta_vs_last_week: null, bars: null },
+      week_totals: { streak_days: 0, xp_this_week: 0, workouts_done: 0, workouts_goal: 3, focus_minutes: 0 },
+    },
+    quests: { week_start: week[0]!.date, items: [], max_active: 6 },
+    xp: { total: 0, level: 1, rank_name: "Rookie", motto: "First steps", next_rank: "Bronze", xp_to_next: 500, pct: 0, ranks: [] },
+  };
+}
+
+const skeleton = (
+  <div class="sk-set">
+    <Sk w="220px" h={12} />
+    <Sk w="45%" h={44} />
+    <Sk w="180px" h={12} />
+    <Sk w="100%" h={40} />
+    <Sk w="100%" h={40} />
+    <Sk w="100%" h={40} />
+  </div>
+);
+
+export function Today({ search }: { search: string }) {
+  useTitle("Today");
+  const { view, retry } = useData<TodayData>("today", (signal) => loadToday(signal), search);
+  const online = useOnline();
+  const [d, setD] = useState<TodayData | null>(null);
+  useEffect(() => {
+    if (view.status === "ready") setD(view.data);
+    else if (view.status !== "loading") setD(null);
+  }, [view]);
+  return (
+    <AppShell
+      area="/app"
+      action={
+        <Button kind="p" href="/app/train">
+          Start workout
+        </Button>
+      }
+      note={d && !online ? <Note text="OFFLINE. SHOWING WHAT LOADED LAST." /> : null}
+    >
+      {d && view.status === "ready" ? (
+        <TodayView d={d} setD={setD} />
+      ) : (
+        <DataView view={view} retry={retry} skeleton={skeleton} emptyData={emptyToday()}>
+          {(data) => <TodayView d={data} setD={() => undefined} />}
+        </DataView>
+      )}
+    </AppShell>
+  );
+}
+
+type Open = { mode: SheetMode; id: string | null } | null;
+
+function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: TodayData | null) => TodayData | null)) => void }) {
+  const p = d.plan;
+  const [open, setOpen] = useState<Open>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<Set<string>>(new Set());
+  const tasks = allTasks(p);
+
+  const refresh = async () => {
+    try {
+      const fresh = await loadToday(new AbortController().signal);
+      setD(fresh);
+    } catch (e) {
+      const ui = failureOf(e);
+      if (ui.kind === "note") setNote(ui.text);
+    }
+  };
+
+  const fail = (e: unknown) => {
+    const ui = failureOf(e);
+    if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
+    else if (ui.kind === "offline") setNote("OFFLINE. SHOWING WHAT LOADED LAST.");
+    else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+  };
+
+  const mark = (id: string, on: boolean) =>
+    setBusy((b) => {
+      const n = new Set(b);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+
+  /** Mark done (row tick or the sheet). Resolves true when it saved. */
+  const complete = async (t: Task, journal = ""): Promise<boolean> => {
+    mark(t.id, true);
+    setNote("");
+    const before = d;
+    setD((cur) => (cur ? withTask(cur, { ...t, status: "done" }) : cur));
+    try {
+      const r = await completeTask(t, journal);
+      setD((cur) => (cur ? withComplete(cur, r) : cur));
+      if (r.level_up) setNote(levelNote(r.rank.level, r.rank.rank_name));
+      return true;
+    } catch (e) {
+      setD(before);
+      fail(e);
+      return false;
+    } finally {
+      mark(t.id, false);
+    }
+  };
+
+  const undo = async (t: Task) => {
+    mark(t.id, true);
+    setNote("");
+    const before = d;
+    setD((cur) => (cur ? withTask(cur, { ...t, status: "todo" }) : cur));
+    try {
+      const r = await uncompleteTask(t);
+      setD((cur) => (cur ? withTask(cur, r.task) : cur));
+    } catch (e) {
+      setD(before);
+      fail(e);
+    } finally {
+      mark(t.id, false);
+    }
+  };
+
+  const skip = async (t: Task): Promise<boolean> => {
+    setNote("");
+    try {
+      const r = await skipTask(t);
+      setD((cur) => (cur ? withTask(cur, r.task) : cur));
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  };
+
+  const toggle = (t: Task) => {
+    if (busy.has(t.id)) return;
+    if (t.status === "done") void undo(t);
+    else void complete(t);
+  };
+
+  const groups: Group[] = SLOTS.filter((s) => (p.slots[s] ?? []).length).map((s) => ({
+    label: SLOT_NAME[s],
+    rows: (p.slots[s] ?? []).map((t) => {
+      const word: StatusWord = t.status === "done" ? "Done" : t.status === "skipped" ? "Skipped" : "Open";
+      return {
+        key: t.id,
+        cls: t.status === "done" ? "done" : undefined,
+        onClick: () => toggle(t),
+        label: `${t.title}, ${word}`,
+        cells: [
+          { v: <Box on={t.status === "done"} />, cls: "cbx" },
+          <button
+            type="button"
+            class="tt"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen({ mode: "view", id: t.id });
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {t.title}
+          </button>,
+          String(t.minutes),
+          String(t.xp),
+          { v: word, cls: statusClass(word) },
+        ],
+      };
+    }),
+  }));
+
+  const doneTasks = tasks.filter((t) => t.status === "done");
+  const xpDone = doneTasks.reduce((s, t) => s + t.xp, 0);
+  const xpAll = tasks.reduce((s, t) => s + t.xp, 0);
+  const todayIdx = Math.max(0, p.week.findIndex((w) => w.date === p.date));
+  const weekVals = p.week.map((w, i) => (i <= todayIdx ? w.done_pct : null));
+  const aria = `Completion by day: ${p.week
+    .slice(0, todayIdx + 1)
+    .map((w, i) => `${DAY[i]} ${w.done_pct} percent`)
+    .join(", ")} so far`;
+  const wt = p.week_totals;
+  const prog = p.program;
+  const conf = p.confidence;
+  const openTask = open?.id ? tasks.find((t) => t.id === open.id) ?? null : null;
+  const siblings = openTask ? [...(p.slots[openTask.slot] ?? [])].sort((a, b) => a.position - b.position) : [];
+  const x = d.xp;
+
+  return (
+    <>
+      <section class="row split">
+        <div class="tile pd td-top">
+          <p class="mono">
+            {dayLabel(p.date)}
+            {prog ? ` · Day ${prog.day} of ${prog.days}` : ""}
+          </p>
+          <h1 class="h2">Today's plan</h1>
+          <p class="mono">
+            {prog ? `${prog.program.name} · ` : ""}
+            {p.completion_pct}% today
+          </p>
+          <div class="td-links">
+            <Button kind="q" href="/app/stats">
+              Stats
+            </Button>
+            <Button kind="q" href="/app/ranks">
+              Ranks
+            </Button>
+          </div>
+        </div>
+        <div class="tile td-score">
+          <BigNumber label="Confidence score" value={conf.score} delta={conf.delta_vs_last_week} />
+          <Pillars bars={conf.bars} />
+        </div>
+      </section>
+
+      <section class="row today" aria-label="Today's tasks">
+        <div class="tile tw td-plan">
+          {tasks.length ? (
+            <Table
+              caption="Today's tasks"
+              cols={[{ label: "Done", hide: true }, { label: "Task", cls: "t" }, { label: "Min", cls: "n", min: true }, { label: "XP", cls: "n" }, { label: "Status" }]}
+              groups={groups}
+            />
+          ) : (
+            <div class="td-empty">
+              <p class="mono">Today</p>
+              <p class="h2">No tasks yet</p>
+              <p class="muted">Add a task to start the day.</p>
+            </div>
+          )}
+          <SummaryStrip left={`${doneTasks.length} of ${tasks.length} done`} right={`${num(xpDone)} / ${num(xpAll)} XP · ${p.completion_pct}%`} />
+          <div class="td-add">
+            <Button kind="q" onClick={() => setOpen({ mode: "new", id: null })}>
+              Add a task
+            </Button>
+            <Note text={note} />
+          </div>
+        </div>
+        <div class="week">
+          <div class="tile chart">
+            <p class="mono">This week, completion</p>
+            <WeekBars values={weekVals} labels={["M", "T", "W", "T", "F", "S", "S"]} current={todayIdx} ariaLabel={aria} />
+          </div>
+          <KeyValues
+            items={[
+              { label: "Streak", value: `${wt.streak_days} ${wt.streak_days === 1 ? "day" : "days"}` },
+              { label: "XP this week", value: num(wt.xp_this_week) },
+              { label: "Workouts", value: `${wt.workouts_done} of ${wt.workouts_goal}` },
+              { label: "Focus kept", value: hoursMinutes(wt.focus_minutes) },
+            ]}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="quests-h">
+        <SectionHead id="quests-h" title="This week's quests" sub={`${d.quests.items.length} goals. 150 XP each.`} />
+        {d.quests.items.length > 0 && (
+          <div class="tile tw">
+            <Table
+              caption="This week's quests"
+              cols={[{ label: "Quest", cls: "t" }, { label: "Progress" }, { label: "XP", cls: "n", min: true }, { label: "Status" }]}
+              rows={d.quests.items.map((q) => {
+                const done = !!q.completed_at;
+                const word: StatusWord = done ? "Done" : "Open";
+                return {
+                  key: q.key,
+                  cls: done ? "done" : undefined,
+                  cells: [
+                    q.title,
+                    <span class="qp">
+                      <Bar pct={q.target ? (Math.min(q.progress, q.target) / q.target) * 100 : 0} />
+                      <span class="data">
+                        {Math.min(q.progress, q.target)} of {q.target}
+                      </span>
+                    </span>,
+                    String(q.xp),
+                    { v: word, cls: statusClass(word) },
+                  ],
+                };
+              })}
+            />
+          </div>
+        )}
+      </section>
+
+      <XpLine class="td-xp" rank={x.rank_name} xp={`${num(x.total)} XP`} pct={x.pct} next={x.next_rank ? `${num(x.xp_to_next)} to ${x.next_rank}` : "—"} />
+
+      {open && (
+        <TaskSheet
+          mode={open.mode}
+          task={openTask}
+          date={p.date}
+          siblings={siblings}
+          onMode={(m) => setOpen((o) => (o ? { ...o, mode: m } : o))}
+          onClose={() => setOpen(null)}
+          onDone={complete}
+          onSkip={skip}
+          onChanged={refresh}
+        />
+      )}
+    </>
+  );
+}

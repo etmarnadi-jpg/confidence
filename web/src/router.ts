@@ -87,6 +87,10 @@ export function useLoc(): Loc {
   useEffect(() => {
     const fn = () => setLoc(here());
     listeners.add(fn);
+    // A child's effect may navigate before this parent effect subscribes (effects
+    // run children first): catch up with anything that changed since the render.
+    const now = here();
+    if (now.path !== loc.path || now.search !== loc.search || now.hash !== loc.hash) fn();
     return () => {
       listeners.delete(fn);
     };

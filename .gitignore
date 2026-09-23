@@ -7,3 +7,4 @@ log/
 web/dist/
 web/dist-test/
 web/shots/
+web/e2e-results/

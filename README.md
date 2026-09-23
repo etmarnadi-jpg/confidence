@@ -88,11 +88,12 @@ Vite + TypeScript + Preact, no UI library. Its own `package.json`; run these in 
 | `npm run dev` | dev server on http://localhost:5173 with `/dev/components`; `/api` and `/status` are passed to the TEST Worker. Add `?mock=1` for sample data. |
 | `npm run build` | live build → `web/dist` (no dev routes) |
 | `npm run build:test` | test build → `web/dist-test` (`VITE_DEV_ROUTES=1`: `/dev/components`) |
-| `npm test` | unit tests: `clean()`, units, the markdown renderer, the API client's error mapping and SSE parser |
+| `npm test` | unit tests: `clean()`, units, the markdown renderer, the API client's error mapping and SSE parser, the score preview against `test/fixtures/score-fixtures.json` |
 | `node scripts/check-style.mjs` | the §8.20 searches (border, shadows, gradients, outline, `<hr`, hex colours) plus watermarks, logs, the word Critique, the Mac user's name, home paths and source maps, over `src`, `public`, `dist`, `dist-test` |
 | `node scripts/shots.mjs <url> <out> <paths> [widths]` | full-page screenshots (default widths 320, 360, 390, 768, 1024, 1440, 1920), and fails on sideways scroll, console output or any request to another origin |
 | `node scripts/sw-check.mjs <url>` | service worker: installs; `/api/auth/verify?token=x`, `/status` and `/api/*` still reach the Worker; offline pages load with the Offline tile |
 | `node scripts/phase-b-check.mjs <url> [--live]` | clicks through the Phase B pages (menu sheet, nav, links, `/age`, sheet focus trap, `?mock=1`) |
+| `npm run e2e` | Playwright specs in `e2e/` against the TEST Worker (`E2E_BASE_URL` to override; the live Worker is refused): `phase-c.spec.ts` is the Phase C check (quiz → sign-in link → `/app`, frozen day, tick, second browser), `phase-c-screens.spec.ts` the task sheet on the live API plus screenshots into `shots/phase-c/live`. `e2e/magic.ts` adds the test bypass header to the page's own magic-link request, reading `~/ethan/secrets/test-magic-bypass` in the runner only. Every test user is deleted at the end. |
 
 Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `npm run deploy`
 (builds `web/dist`). The edge serves the new files within about a minute.

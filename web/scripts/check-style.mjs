@@ -39,7 +39,8 @@ for (const f of files) {
     for (const m of line.matchAll(/%23([0-9a-fA-F]{3,8})/g)) {
       if (!ALLOWED_HEX.has(`#${m[1].toLowerCase()}`)) hit(f, `hex %23${m[1]}`, line);
     }
-    if (/console\.(log|debug|info|warn|error)|\bTODO\b|Test User|Made with|Built with|Powered by|generator/i.test(line)) hit(f, "watermark or log", line);
+    // TODO notes are upper case; the API's task status "todo" (API.md) is not one.
+    if (/console\.(log|debug|info|warn|error)|Test User|Made with|Built with|Powered by|generator/i.test(line) || /\bTODO\b/.test(line)) hit(f, "watermark or log", line);
     if (/critique/i.test(line)) hit(f, "the word Critique", line);
     if (user && line.toLowerCase().includes(user.toLowerCase())) hit(f, "the Mac user's name", line);
     if (/\/home\//.test(line)) hit(f, "a home path", line);

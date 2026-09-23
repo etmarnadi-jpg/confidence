@@ -35,8 +35,11 @@ seen.length = 0;
 const nav = await page.goto(base + "/api/auth/verify?token=x", { waitUntil: "networkidle" });
 const verify = seen.find((r) => r.url.includes("/api/auth/verify"));
 ok(!!verify && verify.status === 302 && !verify.sw, `verify navigation reached the Worker: ${verify ? `${verify.status}, from service worker ${verify.sw}` : "no response"}`);
-ok(page.url() === base + "/?signed_in=0&error=invalid_link", `landed on ${page.url()}`);
-ok((await page.title()) === "Confidence" && (await page.locator("h1").first().innerText()).includes("CONFIDENCE"), "the marketing page shows after the redirect");
+// The Worker sends a bad link to /?signed_in=0&error=invalid_link; since Phase C the
+// shell turns that into /signin with the note (FULL-BUILD-SPEC §1.5).
+await page.waitForURL(base + "/signin", { timeout: 10000 }).catch(() => undefined);
+ok(page.url() === base + "/signin", `landed on ${page.url()} (via /?signed_in=0&error=invalid_link)`);
+ok((await page.locator(".note").first().innerText()) === "That link has expired. Send a new one.", "/signin shows the note for the failed link");
 ok(nav !== null, "navigation finished");
 
 seen.length = 0;

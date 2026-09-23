@@ -1,0 +1,38 @@
+/* 10.4 Today. The plan row reuses the look file's `.today` / `.week` (Marketing.css). */
+.td-top { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.td-top h1 { margin: 4px 0 0; }
+.td-links { display: flex; flex-wrap: wrap; gap: 8px; margin: auto 0 0 -20px; padding-top: 8px; }
+.td-score { padding: clamp(20px, 2.4vw, 36px) clamp(20px, 2.4vw, 36px); display: flex; flex-direction: column; justify-content: center; gap: 28px; }
+
+/* The task title opens the sheet; the rest of the row ticks the task. */
+.tt { display: inline; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: color .16s; }
+.tt:hover { color: var(--text); }
+td.cbx + td.t { padding-left: 12px; }
+
+.td-empty { padding: 16px 10px 8px; display: grid; gap: 12px; }
+.td-add { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0 0; }
+.td-add .note { margin-top: 0; }
+
+/* Quest progress: an inline 8px bar and "2 of 3" in the data style. */
+.qp { display: inline-flex; align-items: center; gap: 12px; }
+.qp .bar { width: 120px; }
+
+.td-xp { margin-top: 30px; }
+
+@media (max-width: 1100px) {
+  .td-score { flex-direction: row; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; }
+  .td-score .pillars { flex: 1; min-width: 250px; }
+}
+@media (max-width: 560px) {
+  .td-score { flex-direction: column; align-items: stretch; padding: 16px; }
+  .td-score .pillars { min-width: 0; }
+  .td-links { margin-left: -16px; }
+  .qp { gap: 8px; }
+  .qp .bar { width: 48px; }
+  .td-xp { margin-top: 22px; }
+}
+/* 400px and under: the quest bar goes under "2 of 3" so the table never scrolls sideways. */
+@media (max-width: 400px) {
+  .qp { display: inline-grid; gap: 8px; justify-items: start; }
+  .qp .bar { width: 64px; grid-row: 2; }
+}

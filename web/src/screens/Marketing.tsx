@@ -2,8 +2,9 @@
 // changes: the footer "Looks 1 2 3..." links are gone; "Take the quiz" buttons
 // go to /start and the preview note script is gone; the footer has Terms,
 // Privacy and Sign in beside the section links. It reads nothing (static).
-// The `?signed_in=` and `?invite=` handlers are Phase C stubs (shell/landing.ts).
-import { useEffect } from "preact/hooks";
+// `?invite=<CODE>` is kept for the quiz and redeemed at once when the visitor is
+// signed in (shell/landing.ts); `?signed_in=` is handled by App.tsx.
+import { useEffect, useState } from "preact/hooks";
 import { BigNumber } from "../components/BigNumber";
 import { Fact, Facts } from "../components/Fact";
 import { Footer } from "../components/Footer";
@@ -21,16 +22,23 @@ import { XpLine } from "../components/XpLine";
 import { Button } from "../components/Button";
 import { marketing as m } from "../mock";
 import { useTitle } from "../router";
-import { onInvite, onSignedIn, readLanding } from "../shell/landing";
+import { onInvite, readLanding } from "../shell/landing";
 import { siteNav } from "../shell/site";
 import "./Marketing.css";
 
 export function Marketing({ search }: { search: string }) {
   useTitle(null);
+  const [note, setNote] = useState("");
   useEffect(() => {
     const l = readLanding(search);
-    if (l.signedIn) void onSignedIn(l);
-    if (l.invite) void onInvite(l);
+    if (!l.invite) return;
+    let live = true;
+    void onInvite(l).then((text) => {
+      if (live && text) setNote(text);
+    });
+    return () => {
+      live = false;
+    };
   }, [search]);
   const nav = siteNav(true);
   return (
@@ -127,7 +135,7 @@ export function Marketing({ search }: { search: string }) {
           <div>
             <h2>Free. No card. No trial.</h2>
             <p>Three minutes of questions, then your first plan and your first score.</p>
-            <Note id="note" />
+            <Note id="note" text={note} />
           </div>
           <Button kind="p" href="/start">
             Take the 3-minute quiz

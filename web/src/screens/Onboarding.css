@@ -1,0 +1,27 @@
+/* 10.2 Onboarding: quiz steps, invite step, result, account. */
+.qz-prog { display: grid; gap: 8px; padding: 4px 0 6px; }
+.qz-row { grid-template-columns: 1fr; }
+.qz-q { display: flex; flex-direction: column; gap: 18px; min-height: max(520px, calc(var(--vh) - var(--hh) - var(--safe-t) - 46px)); }
+.qz-q h1 { max-width: 16em; }
+.qz-a { display: grid; gap: 14px; min-width: 0; max-width: 44em; }
+.qz-act { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 20px; }
+.qz-act .sp { flex: 1; }
+.qz-pre { display: none; }
+.qz-hw { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.qz-no { color: var(--text); }
+@media (min-width: 1101px) {
+  .qz-row { grid-template-columns: 7fr 5fr; }
+  .qz-pre { display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: clamp(28px, 3.4vw, 56px); }
+}
+@media (max-width: 560px) {
+  .qz-hw { grid-template-columns: 1fr; }
+  .qz-act .btn.p { flex: 1; }
+}
+
+/* Result: the hero pattern (Marketing.css) with the facts row under it. */
+.res h1 { margin: 18px 0 22px; }
+
+/* Account and the invite step: one tile, the form at reading width. */
+.acc { display: grid; gap: 18px; align-content: start; }
+.acc .form { display: grid; gap: 18px; max-width: 34em; }
+.acc .cta { margin-top: 4px; }

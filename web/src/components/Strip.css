@@ -4,3 +4,4 @@
 .strip button.on { color: var(--text); background: var(--t3); }
 .tile .strip { background: var(--t2); }
 .tile .strip button.on { background: var(--t3); }
+.dlg .strip { background: var(--t2); }

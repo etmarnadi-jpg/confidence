@@ -1147,3 +1147,99 @@ In `web/` (`export PATH="$HOME/.local/bin:$PATH"`): `npm run dev` (dev server wi
 - One run of `phase-b-check.mjs` against the test Worker, made while the API suite was running,
   stopped on a Playwright TimeoutError (which step was not captured; the cause is not known);
   the three runs after it passed, and the live run passed.
+
+- 2026-09-23T08:14:15.526Z test run against confidence-test.etmarnadi.workers.dev: Phase C: 686 checks passed, 0 failed, 0 skipped — green run 2 in a row (code 1ee8335407d8)
+
+---
+
+## Phase C: onboarding, sign-in, Today, task sheet, Ranks
+
+Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase C, §1.4, §1.5, §8
+(8.1, 8.2, 8.12, 8.15, 8.17, 8.22–8.25, 8.29); design spec 10.2–10.6. Mock first, then live.
+
+### What was built (`web/src`)
+- Onboarding (10.2): `/start` (invite step first when `GET /api/health` says invite-only, else
+  question 1), `/start/invite` (the invite-code step; also where 403 `invite_required` lands,
+  prefilled from `localStorage.pending_invite`), `/start/1`…`/start/20` from the public
+  `GET /api/quiz` (answers in `localStorage.pending_quiz`; boolean / multi / single as choice
+  tiles, scale 1–10, number stepper, text, height + weight in the quiz unit, kept in kg;
+  "Pick any" on multi; optional steps have Skip; step 1 "No" shows "This app is for adults."
+  and Next stays disabled; over 1100px a live pillar preview tile), `/start/result` (local
+  score from `src/score.ts`, "Average 62", four pillars, the §8.22 facts row), `/start/account`
+  (email + 18+ tick → `POST /api/auth/magic-link { email, invite_code?, quiz_answers }`; the
+  signed-in variant "Save my plan" runs "save the plan" directly).
+- Shell (§1.5): `/?signed_in=1` → `screens/Landing.tsx` + `shell/save.ts` (me → confirm-age or
+  `/age` → `PATCH /api/profile { timezone, units }` → `PUT /api/quiz/answers` when the server
+  has none → `POST /api/quiz/complete` with the Loading tile → username from the quiz name +
+  4 digits, 3 tries on 409 → `/app`; has_score → `return_to` or `/app`; nothing → `/start`);
+  `/?signed_in=0&error=` → `/signin` with the note; `/?invite=` keeps the code and, when signed
+  in, redeems it with the note "You and <username> are friends." in the start tile.
+- Sign in (10.3) `/signin`: magic link, or "Use a password instead" → `POST /api/auth/login`
+  (sent as a probe so a wrong password is a note, not a jump to /signin) → `return_to` or `/app`.
+- App shell: header with the five-area nav following the route, "Start workout" primary,
+  bottom bar at 860px and under; Train/Focus/Coach/You/Stats links land on the 404 screen
+  until their phases. Offline note line (§8.16) when a loaded screen goes offline.
+- Today (10.4) `/app`: plan/today + quests + xp; top row (date · day of program, program ·
+  % today, Stats / Ranks links; score, change, four pillars, nulls as "—" and empty bars); task
+  table with checkbox rows (tick = complete / untick = uncomplete, title opens the sheet),
+  summary strip, "Add a task", week bars and the four week-total key-values; quests
+  ("<n> goals. 150 XP each."); XP line; "Level 04. Gold." note on a level-up.
+- Task sheet (10.5, §8.2, §8.24): view (label, H2, Why it matters, journal textarea, Edit /
+  Skip today / Mark done), edit (title, slot, XP 10–50 by 5, minutes, Move up / Move down →
+  `PUT /api/tasks/reorder`, Delete, Save → PATCH), new (+ repeat Every day / Weekdays /
+  Once), delete ("This one" / "Every time" for a repeating task).
+- Ranks (10.6) `/app/ranks`: rank mark 88, level, name, motto; Current XP + XP line; the rank
+  table with 28px marks and the you-row; badges with All / Fitness / Social / Appearance
+  chips; streak key-values, "Freeze yesterday" → `POST /api/streak/freeze`, and the month
+  calendar from `GET /api/streak/calendar` with Prev / Next and the ACTIVE / FROZEN key.
+- Data: `src/data/{onboarding,today,ranks,types}.ts` (each with a `?mock=1` implementation
+  that changes a copy of `src/mock.ts`), `src/quiz.ts`, `src/score.ts`.
+- Tests: `web/test/score.test.ts` (the five backend fixtures, `npm test` 41/41);
+  `web/e2e/magic.ts`, `web/e2e/flow.ts`, `web/e2e/phase-c.spec.ts` (the Check),
+  `web/e2e/phase-c-screens.spec.ts` (sheet on the live API + screenshots); `npm run e2e`.
+
+### Verified (run and seen)
+- `npm run e2e` against the test Worker: 2 passed (phase-c 33.9 s, screens 2.3 min). The Check:
+  page's own magic-link request caught, verify_url navigated, `/?signed_in=1`, the next
+  `GET /api/auth/me` carried `sid`, `/app` with plan `source: "model"`, username `sam_NNNN`;
+  task dated today − 2 added (201) and completed (200), freeze 200 with `frozen_date` =
+  yesterday, `/app/ranks` shows yesterday with aria-label "<day>, frozen" and class `fz`;
+  ticking a row changed the summary strip, the XP line and grew today's week bar; the second
+  email's link opened in a fresh context (no `pending_quiz`) went through `/age` and landed on
+  `/app` with `maya_NNNN`. Every user deleted (DELETE /api/account 200 each); the test D1 had
+  0 users matching the e2e emails afterwards.
+- Screens spec: sheet view/edit/save, move down (position read back), delete, add a daily task
+  and delete "every time" (no copy left this week), journal text saved with Mark done, skip,
+  badge filter 24 → 8; 125 screenshots in `web/shots/phase-c/live` (Today, Ranks, the signed-in
+  account tile at 320/360/390/768/1024/1440/1920; quiz invite / boolean / scale / multi / stepper
+  / height-weight / text, result, account, signin at the same 7 widths; six `?state=` of Today
+  and Ranks and four sheet modes at 390 and 1440): no sideways scroll, no console output
+  except Chromium's own log of the expected 401 of the signed-out probe on /start/account, no
+  request to another origin. Mock screens and mock `?state=` views in `web/shots/phase-c/mock*`.
+- `node scripts/check-style.mjs`: 0 hits (152 files). `phase-b-check.mjs` and `sw-check.mjs` on
+  the test Worker: all passed.
+- API suite `--phase C`: see the run line above (686 passed, 0 failed, 0 skipped, green run 2).
+
+### Deviations and choices
+- The frozen-day part of the Check runs before any task of today is ticked: the server's freeze
+  needs the last active day to be today − 2, so a tick today first makes it `nothing_to_freeze`.
+- The second browser goes through `/age` before `/app`: the 18+ tick is local (§1.5 step 1).
+- Quiz questions without a pillar (age, goals, name, confident you, program) carry the mono
+  label "About you". Option keys are shown as words ("Talking to strangers", "10 min",
+  "Foundation fitness"). A number stepper counts as answered with the number it shows.
+- `pending_invite` is cleared after "save the plan" (the code went with the sign-in link).
+- Not built (no design for them yet): adding or removing quests, regenerating the plan, the
+  week note. Sounds are Phase F; a level-up shows only the note.
+- Streak key-values sit beside the calendar over 1100px (7fr 5fr), stacked under it.
+- Component CSS: choice tiles, the scale and strips step to `--t2` inside a tile or a sheet
+  (they were invisible `--t1` on `--t1`); badge tiles are at least 110px tall and long names
+  wrap (they were clipped at 320px). Router: `useLoc` catches up with a navigation a child
+  made before the parent subscribed (`/?signed_in=0` rendered nothing without it).
+- `check-style.mjs`: TODO is matched in upper case only (the API's task status is "todo");
+  `sw-check.mjs`: a bad link now ends on `/signin` with the note (Phase C behaviour).
+
+### Not verified
+- Keyboard-open layout of the sheet's pinned action row at 390px (headless has no keyboard).
+- A real sign-in on the LIVE Worker (no bypass there, no test mail may be sent).
+- Real iPhone behaviour; the `/?invite=` redeem path with a friend's code in a browser (the
+  handler is written; no e2e covers it).

@@ -5,3 +5,4 @@
 .sc-strip button.on { background: var(--acc); color: #000; }
 .sc-ends { display: flex; justify-content: space-between; margin-top: 8px; }
 .tile .sc-strip { background: var(--t2); }
+.dlg .sc-strip { background: var(--t2); }

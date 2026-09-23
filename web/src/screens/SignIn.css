@@ -1,0 +1,12 @@
+/* 10.3 Sign in: the hero pattern; the form under the Display headline. */
+.si .hero-l h1 { margin: 0 0 28px; }
+.si-form { display: grid; gap: 18px; max-width: 34em; }
+.si-form .cta { margin-top: 4px; }
+.si-facts { justify-content: center; gap: 28px; }
+.si-facts .f { padding: 0; }
+@media (max-width: 1100px) {
+  .si-facts { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; }
+}
+@media (max-width: 860px) {
+  .si-facts { display: none; }
+}

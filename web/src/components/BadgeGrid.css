@@ -1,6 +1,6 @@
 .bg { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap); }
-.bdg { position: relative; height: 110px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-.bdg-n { font: 700 22px/1 var(--cond); text-transform: uppercase; padding-right: 16px; }
+.bdg { position: relative; min-height: 110px; gap: 8px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.bdg-n { font: 700 22px/1 var(--cond); text-transform: uppercase; padding-right: 16px; overflow-wrap: anywhere; hyphens: auto; }
 .bdg-s { font: 500 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .bdg.not .bdg-n, .bdg.not .bdg-s { color: var(--faint); }
 .bdg i { position: absolute; top: 16px; right: 16px; width: 8px; height: 8px; background: var(--acc); }

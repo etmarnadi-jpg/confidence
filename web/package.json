@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build --outDir dist",
     "build:test": "tsc --noEmit && VITE_DEV_ROUTES=1 vite build --outDir dist-test",
     "preview": "vite preview",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "preact": "^10.29.8"

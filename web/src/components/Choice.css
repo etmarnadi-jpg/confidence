@@ -8,3 +8,7 @@
 @media (max-width: 560px) {
   .chs.cols { grid-template-columns: 1fr; }
 }
+/* Inside a tile or a sheet the choices step to --t2 so they stay visible (rule 2: tone steps). */
+.tile .ch, .dlg .ch { background: var(--t2); }
+.tile .ch:hover, .dlg .ch:hover { background: var(--t3); }
+.tile .ch.on, .dlg .ch.on { background: var(--accbg); }

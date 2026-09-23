@@ -1,0 +1,29 @@
+/* 10.6 Ranks. The rank table reuses the look file's `.ranks` widths (Marketing.css). */
+.rk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
+.rk-name-block { display: grid; gap: 8px; min-width: 0; }
+.rk-name-block h1 { margin-top: 4px; }
+.rk-xp { display: flex; flex-direction: column; justify-content: center; gap: 22px; }
+.rk-cell { display: inline-flex; align-items: center; gap: 12px; }
+.rk-chips { margin-bottom: var(--gap); }
+.rk-kv { margin-bottom: var(--gap); }
+.rk-fz { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.rk-fz .note:not(:empty) { margin-top: 8px; }
+@media (max-width: 560px) {
+  .rk-top { gap: 16px; }
+  .rk-cell { gap: 8px; }
+  .rk-fz .btn { width: 100%; padding: 0 12px; }
+}
+/* Streak: key-values beside the month calendar on wide screens (7fr 5fr), stacked below 1100px. */
+.rk-streak { grid-template-columns: 7fr 5fr; align-items: start; }
+.rk-streak .rk-kv { margin-bottom: 0; }
+.rk-cal { min-width: 0; }
+.rk-cal .cal-head { padding-top: 0; }
+@media (max-width: 1100px) {
+  .rk-streak { grid-template-columns: 1fr; }
+  .rk-cal .cal-head { padding-top: 12px; }
+}
+/* The rank table at 400px and under: narrower number columns so the rank name and its mark fit. */
+@media (max-width: 400px) {
+  .rk-ranks th:nth-child(1) { width: 40px; }
+  .rk-ranks th:nth-child(3) { width: 76px; }
+}

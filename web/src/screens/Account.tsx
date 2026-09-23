@@ -1,0 +1,176 @@
+// 10.2 Sign-up `/start/account`: one tile, H2 "Save your plan", the email input,
+// the 18+ checkbox "I am 18 or older." and Primary "Send my sign-in link". After:
+// the note "Link sent to <email>. It works for 15 minutes." and a Quiet "Use a
+// different email". It sends POST /api/auth/magic-link { email, invite_code?,
+// quiz_answers } so the answers travel with the link (§1.5, R8). The tick is kept
+// as localStorage.age_ticked = "1".
+// Already signed in (GET /api/auth/me answers 200): the same tile without the email
+// field and Primary "Save my plan", which runs "save the plan" directly.
+import { useEffect, useState } from "preact/hooks";
+import { failureOf } from "../api";
+import { Button } from "../components/Button";
+import { Checkbox } from "../components/Checkbox";
+import { Field, Input } from "../components/Field";
+import { Note } from "../components/Note";
+import { StateTile } from "../components/StateTile";
+import { forcedState, isMock } from "../data/mode";
+import { loadQuiz, probeMe, sendLink } from "../data/onboarding";
+import type { Me } from "../data/types";
+import { quizAnswers } from "../mock";
+import { cleanAnswers, isComplete, readInvite, readPending, setAgeTicked } from "../quiz";
+import { navigate, useTitle } from "../router";
+import { saveThePlan } from "../shell/save";
+import { OnboardingHeader } from "./Quiz";
+import "./Onboarding.css";
+
+type Who = { status: "checking" } | { status: "out" } | { status: "in"; me: Me } | { status: "offline" };
+
+export function Account({ search }: { search: string }) {
+  useTitle("Account");
+  const [who, setWho] = useState<Who>({ status: "checking" });
+  const [round, setRound] = useState(0);
+  const forced = forcedState(search);
+  useEffect(() => {
+    const ctl = new AbortController();
+    probeMe(ctl.signal)
+      .then((me) => setWho(me ? { status: "in", me } : { status: "out" }))
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name === "AbortError") return;
+        setWho(failureOf(e).kind === "offline" ? { status: "offline" } : { status: "out" });
+      });
+    return () => ctl.abort();
+  }, [round]);
+  let body;
+  if (forced === "loading" || who.status === "checking") body = <StateTile kind="loading" />;
+  else if (forced === "offline" || who.status === "offline") body = <StateTile kind="offline" onRetry={() => setRound((r) => r + 1)} />;
+  else if (forced === "error") body = <StateTile kind="error" onRetry={() => setRound((r) => r + 1)} />;
+  else if (who.status === "in") body = <SignedInTile me={who.me} />;
+  else body = <EmailTile />;
+  return (
+    <>
+      <OnboardingHeader />
+      <main>{body}</main>
+    </>
+  );
+}
+
+function EmailTile() {
+  const [email, setEmail] = useState("");
+  const [ticked, setTicked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [fieldErr, setFieldErr] = useState<string | null>(null);
+  const [waitUntil, setWaitUntil] = useState(0);
+  useEffect(() => {
+    if (!waitUntil) return;
+    const t = setTimeout(() => setWaitUntil(0), Math.max(0, waitUntil - Date.now()));
+    return () => clearTimeout(t);
+  }, [waitUntil]);
+  const send = async () => {
+    const to = email.trim();
+    setBusy(true);
+    setNote("");
+    setFieldErr(null);
+    try {
+      const steps = await loadQuiz();
+      const raw = readPending() ?? (isMock() ? quizAnswers : null);
+      if (!isComplete(steps, raw)) {
+        navigate("/start");
+        return;
+      }
+      setAgeTicked(true);
+      const invite = readInvite();
+      await sendLink({ email: to, ...(invite ? { invite_code: invite } : {}), quiz_answers: cleanAnswers(steps, raw!) });
+      setSent(to);
+      setNote(`Link sent to ${to}. It works for 15 minutes.`);
+    } catch (e) {
+      const ui = failureOf(e);
+      if (ui.kind === "fields") setFieldErr(ui.fields.email ?? ui.text);
+      else if (ui.kind === "note") {
+        setNote(ui.text);
+        if (ui.retryAfter) setWaitUntil(Date.now() + ui.retryAfter * 1000);
+      } else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
+      else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const again = () => {
+    setSent(null);
+    setNote("");
+    setEmail("");
+  };
+  const ready = !!email.trim() && ticked && !waitUntil;
+  return (
+    <div class="tile ph acc">
+      <h1 class="h2">Save your plan</h1>
+      <form
+        class="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !sent) void send();
+        }}
+      >
+        <Field label="Email" id="acc-email" error={fieldErr}>
+          <Input id="acc-email" type="email" autoComplete="email" inputMode="email" value={email} onValue={setEmail} disabled={!!sent} invalid={!!fieldErr} />
+        </Field>
+        <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={!!sent} />
+        <div class="cta">
+          {sent ? (
+            <Button kind="q" onClick={again}>
+              Use a different email
+            </Button>
+          ) : (
+            <Button kind="p" type="submit" disabled={!ready} busy={busy ? "Sending" : null}>
+              Send my sign-in link
+            </Button>
+          )}
+        </div>
+      </form>
+      <Note text={note} />
+    </div>
+  );
+}
+
+function SignedInTile({ me }: { me: Me }) {
+  const [ticked, setTicked] = useState(me.user.age_confirmed);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [offline, setOffline] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setNote("");
+    setOffline(false);
+    setAgeTicked(ticked);
+    try {
+      const r = await saveThePlan(me, "/start/account");
+      navigate(r.go, { replace: true });
+    } catch (e) {
+      const ui = failureOf(e);
+      if (ui.kind === "offline") setOffline(true);
+      else if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
+      else if (ui.kind === "coach") setNote("The coach is resting. Everything else works.");
+      else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+      setBusy(false);
+    }
+  };
+  if (offline) return <StateTile kind="offline" onRetry={save} />;
+  return (
+    <>
+      <div class="tile ph acc">
+        <h1 class="h2">Save your plan</h1>
+        <div class="form">
+          <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={busy} />
+          <div class="cta">
+            <Button kind="p" disabled={!ticked} busy={busy ? "Saving" : null} onClick={save}>
+              Save my plan
+            </Button>
+          </div>
+        </div>
+        <Note text={note} />
+      </div>
+      {busy && <StateTile kind="loading" />}
+    </>
+  );
+}
