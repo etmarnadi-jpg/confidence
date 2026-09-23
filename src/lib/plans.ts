@@ -18,7 +18,7 @@ import { LIBRARY, PROGRAM_BY_SLUG } from "./seed";
 import { PREFILL } from "../prompts/common";
 import { mergePlanParts, PLAN_MAX_TOKENS, PLAN_PARTS, PLAN_SYSTEM, planJsonSchema, planUserMessage, validatePlan, type PlanContext } from "../prompts/plan";
 import { DEFAULT_TIMEZONE } from "./users";
-import { barForGoal, weeklyBars, scoreFromBars, type Bars } from "./score";
+import { barForGoal, weeklyBars, weeklyLooks, scoreFromBars, type Bars } from "./score";
 
 export interface UserCtx {
   id: string;
@@ -102,6 +102,8 @@ interface LastWeek {
   completion_pct: number | null;
   skipped: string[];
   byBar: Partial<Record<keyof Bars, number | null>>;
+  /** Completion % of last week's tasks with goal "looks" (R1); null when there were none. */
+  looksPct: number | null;
   note: string | null;
 }
 
@@ -117,7 +119,7 @@ async function lastWeekStats(env: Env, userId: string, weekStart: string): Promi
   ]);
   const rows = (tasks?.results ?? []) as { title: string; goal: string | null; status: string | null }[];
   const note = ((plan?.results ?? [])[0] as { note: string | null } | undefined)?.note ?? null;
-  if (!rows.length) return { completion_pct: null, skipped: [], byBar: {}, note };
+  if (!rows.length) return { completion_pct: null, skipped: [], byBar: {}, looksPct: null, note };
   const done = rows.filter((r) => r.status === "done").length;
   const skipped = [...new Set(rows.filter((r) => r.status !== "done").map((r) => r.title))].slice(0, 10);
   const byBar: Record<string, { n: number; d: number }> = {};
@@ -127,10 +129,12 @@ async function lastWeekStats(env: Env, userId: string, weekStart: string): Promi
     byBar[b]!.n++;
     if (r.status === "done") byBar[b]!.d++;
   }
+  const looks = rows.filter((r) => r.goal === "looks");
   return {
     completion_pct: Math.round((done / rows.length) * 100),
     skipped,
     byBar: Object.fromEntries(Object.entries(byBar).map(([k, v]) => [k, Math.round((v.d / v.n) * 100)])),
+    looksPct: looks.length ? Math.round((looks.filter((r) => r.status === "done").length / looks.length) * 100) : null,
     note,
   };
 }
@@ -463,26 +467,30 @@ export function groupSlots(tasks: TaskRow[]) {
 
 // ------------------------------------------------------------------ weekly confidence (§6.1)
 
-/** score_week = 0.7*prev + 0.3*completion per bar, from last week's tasks. Written once per week. */
-export async function recomputeConfidence(env: Env, u: UserCtx, weekStart: string): Promise<{ score: number; bars: Bars } | null> {
+/**
+ * score_week = 0.7*prev + 0.3*completion per bar, from last week's tasks. Written once per week.
+ * Looks (R1) follows the same rule on "looks" tasks only; it is shown, not weighted in the score.
+ */
+export async function recomputeConfidence(env: Env, u: UserCtx, weekStart: string): Promise<{ score: number; bars: Bars; looks: number } | null> {
   const prevRow = await env.DB.prepare(
-    "SELECT week_start, score, social, fitness, mindset FROM confidence_history WHERE user_id = ? ORDER BY week_start DESC LIMIT 1",
+    "SELECT week_start, score, social, fitness, mindset, looks FROM confidence_history WHERE user_id = ? ORDER BY week_start DESC LIMIT 1",
   )
     .bind(u.id)
-    .first<{ week_start: string; score: number; social: number; fitness: number; mindset: number }>();
+    .first<{ week_start: string; score: number; social: number; fitness: number; mindset: number; looks: number | null }>();
   if (!prevRow || prevRow.week_start >= weekStart) return null;
   const last = await lastWeekStats(env, u.id, weekStart);
   const bars = weeklyBars({ social: prevRow.social, fitness: prevRow.fitness, mindset: prevRow.mindset }, last.byBar);
+  const looks = weeklyLooks(prevRow.looks, last.looksPct, prevRow.looks === null ? await quizAnswers(env, u.id) : {});
   const score = scoreFromBars(bars);
   const now = nowIso();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO confidence_history (id, user_id, week_start, score, social, fitness, mindset, completion_pct, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, week_start) DO NOTHING`,
-    ).bind(ulid(), u.id, weekStart, score, bars.social, bars.fitness, bars.mindset, last.completion_pct, now, now),
+      `INSERT INTO confidence_history (id, user_id, week_start, score, social, fitness, mindset, looks, completion_pct, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, week_start) DO NOTHING`,
+    ).bind(ulid(), u.id, weekStart, score, bars.social, bars.fitness, bars.mindset, looks, last.completion_pct, now, now),
     env.DB.prepare("UPDATE profiles SET confidence_score = ?, updated_at = ? WHERE user_id = ?").bind(score, now, u.id),
   ]);
-  return { score, bars };
+  return { score, bars, looks };
 }
 
 export { mondayOf, weekDates };

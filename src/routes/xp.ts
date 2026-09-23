@@ -4,7 +4,8 @@ import { q, query } from "../lib/validate";
 import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { fail } from "../lib/errors";
-import { loadStreak, saveStreak, xpTotal } from "../lib/progress";
+import { loadStreak, saveStreakStmt, xpTotal } from "../lib/progress";
+import { nowIso, ulid } from "../lib/ids";
 import { applyFreeze, currentStreak, freezeAvailable, RANKS, rankFor } from "../lib/xp";
 import { BADGES } from "../lib/seed";
 import { todayFor, userCtx } from "../lib/plans";
@@ -63,8 +64,43 @@ xp.post("/api/streak/freeze", async (c) => {
       ? fail(c, "no_freeze_left", "This week's streak freeze is already used.")
       : fail(c, "nothing_to_freeze", "There is no missed day to cover: a freeze covers yesterday when the day before was active.");
   }
-  await saveStreak(c.env, u.id, r.state);
+  // R3: the covered day (yesterday) goes into streak_freezes in the same batch, for the calendar.
+  await c.env.DB.batch([
+    saveStreakStmt(c.env, u.id, r.state),
+    c.env.DB.prepare("INSERT INTO streak_freezes (id, user_id, date, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, date) DO NOTHING").bind(
+      ulid(),
+      u.id,
+      r.state.last_active_date,
+      nowIso(),
+    ),
+  ]);
   return c.json({ ...streakOut(r.state, today), frozen_date: r.state.last_active_date });
+});
+
+// GET /api/streak/calendar?month=YYYY-MM (Phase A, R3) → every day of the month: tasks done, active, frozen
+const monthQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a month like 2026-09.").optional() });
+xp.get("/api/streak/calendar", async (c) => {
+  const { month: asked } = query(c, monthQuery);
+  const u = await userCtx(c.env, c.get("userId"));
+  const today = todayFor(u);
+  const month = asked ?? today.slice(0, 7);
+  const first = `${month}-01`;
+  const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const last = `${month}-${String(days).padStart(2, "0")}`;
+  const [done, frozen] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT date, COUNT(*) AS n FROM task_completions WHERE user_id = ? AND status = 'done' AND date BETWEEN ? AND ? GROUP BY date").bind(u.id, first, last),
+    c.env.DB.prepare("SELECT date FROM streak_freezes WHERE user_id = ? AND date BETWEEN ? AND ?").bind(u.id, first, last),
+  ]);
+  const n = new Map(((done?.results ?? []) as { date: string; n: number }[]).map((r) => [r.date, r.n]));
+  const f = new Set(((frozen?.results ?? []) as { date: string }[]).map((r) => r.date));
+  return c.json({
+    month,
+    days: Array.from({ length: days }, (_, i) => {
+      const date = `${month}-${String(i + 1).padStart(2, "0")}`;
+      const tasksDone = date > today ? 0 : (n.get(date) ?? 0);
+      return { date, tasks_done: tasksDone, active: tasksDone >= 1, frozen: f.has(date) };
+    }),
+  });
 });
 
 xp.get("/api/badges", async (c) => {

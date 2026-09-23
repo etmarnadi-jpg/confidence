@@ -70,7 +70,7 @@ push.post("/api/push/test", async (c) => {
     .first<{ n: number }>();
   if ((recent?.n ?? 0) >= 3) return fail(c, "limit_reached", "Three test messages in ten minutes is the limit.", { retry_after_seconds: 600 });
   const subs = (await loadSubs(env, [me])).get(me) ?? [];
-  const r = await notifyUser(env, me, { kind: "test", title: "Confidence", body: "Test notification: it works.", path: "/" }, { ignoreMute: true });
+  const r = await notifyUser(env, me, { kind: "test", title: "Confidence", body: "Test notification: it works.", path: "/app" }, { ignoreMute: true });
   if (!r) return fail(c, "not_found", "No such user.");
   return c.json({
     sent: r.ok,

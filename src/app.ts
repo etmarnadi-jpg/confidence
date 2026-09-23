@@ -22,13 +22,21 @@ import { push } from "./routes/push";
 import { admin } from "./routes/admin";
 import { ApiError, fail } from "./lib/errors";
 import { rateLimit } from "./lib/ratelimit";
+import { countingDb, type D1Counter } from "./lib/db";
 
 /** The whole API. ops/gen-api.ts reads `app.routes` from this to write API.md. */
 export const app = new Hono<AppEnv>();
 
-/** One structured log line per request: route, status, ms, user id. No bodies, photos, keys or query strings. */
+/**
+ * One structured log line per request: route, status, ms, user id, and `d1` = the D1
+ * statements this request ran (R2: the free plan allows 50 per invocation). No bodies,
+ * photos, keys or query strings.
+ */
 app.use("*", async (c, next) => {
   const started = Date.now();
+  const d1: D1Counter = { n: 0 };
+  // A new env object per request (the Worker's env is shared by concurrent requests).
+  c.env = { ...c.env, DB: countingDb(c.env.DB, d1) };
   await next();
   let userId: string | null = null;
   try {
@@ -43,6 +51,7 @@ app.use("*", async (c, next) => {
       status: c.res.status,
       ms: Date.now() - started,
       user_id: userId,
+      d1: d1.n,
     }),
   );
 });

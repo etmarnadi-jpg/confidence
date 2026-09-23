@@ -36,11 +36,11 @@ interface HonoRoute {
 }
 
 /** Bundles the app and returns Hono's route table plus the rate-limit buckets. */
-async function loadApp(): Promise<{ routes: HonoRoute[]; bucketFor: (m: string, p: string) => string; limits: Record<string, number> }> {
+async function loadApp(): Promise<{ routes: HonoRoute[]; bucketFor: (m: string, p: string) => string; limits: Record<string, number>; limiter: Record<string, string> }> {
   const outfile = join(APP_DIR, "log", "route-table.bundle.mjs");
   await build({
     stdin: {
-      contents: `export { app } from "./src/app.ts"; export { bucketFor, LIMITS } from "./src/lib/ratelimit.ts";`,
+      contents: `export { app } from "./src/app.ts"; export { bucketFor, LIMITS, LIMITER } from "./src/lib/ratelimit.ts";`,
       resolveDir: APP_DIR,
       loader: "ts",
     },
@@ -52,7 +52,7 @@ async function loadApp(): Promise<{ routes: HonoRoute[]; bucketFor: (m: string, 
     logLevel: "error",
   });
   const mod = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`);
-  return { routes: mod.app.routes, bucketFor: mod.bucketFor, limits: mod.LIMITS };
+  return { routes: mod.app.routes, bucketFor: mod.bucketFor, limits: mod.LIMITS, limiter: mod.LIMITER };
 }
 
 /** Does a `use()` path cover this route path? Hono: "/a/*" covers "/a" and everything under it. */
@@ -232,7 +232,7 @@ function authLabel(mw: string[], path: string): string {
 }
 
 export async function routeTable(): Promise<Route[]> {
-  const { routes, bucketFor, limits } = await loadApp();
+  const { routes, bucketFor, limits, limiter } = await loadApp();
   const mws = routes.filter((r) => r.method === "ALL");
   const decls = declarations();
   const seen = new Set<string>();
@@ -278,7 +278,8 @@ export async function routeTable(): Promise<Route[]> {
       path: r.path,
       middleware,
       auth: authLabel(middleware, r.path),
-      rate_limit: middleware.includes("rateLimit") ? `${bucket}: ${limits[bucket]}/min per IP` : "none",
+      // R11: which limiter each route has (D1 for auth and model routes, in memory for the rest).
+      rate_limit: middleware.includes("rateLimit") ? `${bucket}: ${limits[bucket]}/min per IP (${limiter[bucket]})` : "none",
       file: d?.file ?? null,
       comment: d?.comment ?? "",
       body_schema,
@@ -297,6 +298,7 @@ export async function routeTable(): Promise<Route[]> {
 export const PUBLIC = new Set([
   "GET /api/health",
   "GET /status",
+  "GET /api/quiz",
   "GET /api/legal/terms",
   "GET /api/legal/privacy",
   "POST /api/auth/magic-link",

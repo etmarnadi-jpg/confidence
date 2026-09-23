@@ -104,7 +104,8 @@ L.push("- JSON in, JSON out. Send `Content-Type: application/json` with a body."
 L.push("- Session: cookie `sid` (set by `/api/auth/verify` and `/api/auth/login`) or `Authorization: Bearer <session_token>`.");
 L.push("- 18+: every route marked *session + 18+ confirmed* answers 403 `age_required` until `POST /api/auth/confirm-age`.");
 L.push("- Admin routes: `Authorization: Bearer <ADMIN_TOKEN>` or the session of a user with `is_admin`.");
-L.push("- Rate limits per IP, fixed 60 s windows: `auth` bucket (magic-link, verify, login) 10/min, everything else 120/min. Every answer carries `X-RateLimit-Limit/Remaining/Reset`; over the limit → 429 `rate_limited` with `retry_after_seconds` and `Retry-After`.");
+L.push("- Rate limits per IP (Phase A, R11): `auth` bucket (magic-link, verify, login) 10/min and `model` bucket (scans, voice, chat messages, recipes, plan generate) 120/min, both counted in D1 in fixed 60 s windows; every other route 120/min in an in-memory token bucket per Worker isolate (best effort: no D1 write per request). Every answer carries `X-RateLimit-Limit/Remaining/Reset`; over the limit → 429 `rate_limited` with `retry_after_seconds` and `Retry-After`.");
+L.push("- The Worker also serves the front end (Workers Static Assets, R5): only `/api`, `/api/*` and `/status` run the Worker; any other path is a file from the build, and an unknown path gets `index.html`. An unknown `/api/...` path is a JSON 404 `not_found`.");
 L.push("- Lists: `?limit=&cursor=<id>` → `{ items, next_cursor }`.");
 L.push("- Times are ISO 8601 UTC; dates are `YYYY-MM-DD` in the user's time zone.");
 L.push("- Bodies are `.strict()` zod objects unless shown otherwise: an unknown field is a 400. Query strings are not strict (unknown parameters are ignored).");

@@ -75,7 +75,8 @@ async function pushOne(env: Env, sub: SubRow, payload: string): Promise<{ status
  */
 export async function deliver(env: Env, t: Target, m: Message): Promise<DeliverResult> {
   const out: DeliverResult = { channel: null, ok: false, error: null, provider_id: null, push: [] };
-  const payload = JSON.stringify({ title: m.title, body: m.body, kind: m.kind, url: `${env.APP_ORIGIN}${m.path ?? "/"}` });
+  // R17: `path` is a front-end route the service worker opens (/app, /app/you/friends, /app/you/challenges).
+  const payload = JSON.stringify({ title: m.title, body: m.body, kind: m.kind, path: m.path ?? "/app", url: `${env.APP_ORIGIN}${m.path ?? "/app"}` });
   const usable = t.subs.filter((s) => s.failed_count < MAX_PUSH_FAILURES);
   const updates: D1PreparedStatement[] = [];
   const now = nowIso();
@@ -102,7 +103,7 @@ export async function deliver(env: Env, t: Target, m: Message): Promise<DeliverR
     out.error = `${pushNote}; no_email`;
     return out;
   }
-  const mail = await sendEmail(env, t.email, m.title, `${m.body}\n\nOpen Confidence: ${env.APP_ORIGIN}${m.path ?? "/"}\n\nTo stop these, turn notifications off in your profile.`);
+  const mail = await sendEmail(env, t.email, m.title, `${m.body}\n\nOpen Confidence: ${env.APP_ORIGIN}${m.path ?? "/app"}\n\nTo stop these, turn notifications off in your profile.`);
   out.channel = "email";
   if (mail.ok) {
     out.ok = true;

@@ -8,7 +8,7 @@
 //
 // Plain Node 22 (type stripping). No dependencies.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,7 +20,6 @@ import { checkVapid, decryptPush, newBrowserKeys, type FakeBrowser } from "./pus
 
 // ------------------------------------------------------------------ config
 
-const PHASE = 6;
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
@@ -36,6 +35,25 @@ function arg(name: string, fallback?: string): string | undefined {
 }
 
 const BASE = (arg("url") ?? "").replace(/\/+$/, "");
+// R15: the phase label comes from --phase <X> (default: the last one used), not a
+// constant, and is not part of the green-run fingerprint (log/ is outside it).
+const PHASE_FILE = join(APP_DIR, "log", "phase.json");
+const PHASE = (() => {
+  const given = arg("phase");
+  if (given) {
+    try {
+      writeFileSync(PHASE_FILE, JSON.stringify({ phase: given }));
+    } catch {
+      /* label only */
+    }
+    return given;
+  }
+  try {
+    return String(JSON.parse(readFileSync(PHASE_FILE, "utf8")).phase ?? "6");
+  } catch {
+    return "6";
+  }
+})();
 const WRITE = !process.argv.includes("--no-write");
 if (!BASE) {
   console.error("usage: npm test -- --url https://confidence-test.etmarnadi.workers.dev");
@@ -156,6 +174,7 @@ async function callOnce(method: string, path: string, o: Opts = {}): Promise<Res
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   const text = new TextDecoder().decode(bytes);
+  note1102(method, path, res.status, text);
   let json: any = null;
   try {
     json = JSON.parse(text);
@@ -164,6 +183,13 @@ async function callOnce(method: string, path: string, o: Opts = {}): Promise<Res
   }
   record(method, path, o, res.status, res.headers.get("content-type") ?? "", json, text);
   return { status: res.status, headers: res.headers, json, text, bytes, cookies: res.headers.getSetCookie() };
+}
+
+// R12 trip-wire: Cloudflare answers "Error 1102 · Worker exceeded resource limits"
+// when a request goes over its CPU. Every response of the run is looked at.
+const seen1102: string[] = [];
+function note1102(method: string, path: string, status: number, text: string) {
+  if (/error\s*(code:?\s*)?1102|exceeded resource limits/i.test(text.slice(0, 20_000))) seen1102.push(`${method} ${path.split("?")[0]} → ${status}`);
 }
 
 // ------------------------------------------------------------------ API.md examples
@@ -289,6 +315,50 @@ function d1Query(db: string, sql: string, testEnv: boolean): any[] {
   return parsed[0]?.results ?? [];
 }
 
+/**
+ * R2: the request log line carries `d1` = the D1 statements the request ran. This
+ * tails the TEST Worker (`wrangler tail --format json`), makes the request until a
+ * log line for `route` shows up, and returns that line's `d1` (null if none came).
+ */
+async function loggedD1Count(route: string, doRequest: () => Promise<unknown>, timeoutMs = 90_000): Promise<{ d1: number | null; seen: number }> {
+  const env = { ...process.env };
+  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
+  const child = spawn(join(APP_DIR, "node_modules", ".bin", "wrangler"), ["tail", "--env", "test", "--format", "json"], { cwd: APP_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (b) => (out += String(b)));
+  child.stderr.on("data", () => undefined);
+  const find = (): { d1: number | null; seen: number } => {
+    let seen = 0;
+    for (const m of out.matchAll(/"message":\s*\[\s*"((?:[^"\\]|\\.)*)"/g)) {
+      let line: any = null;
+      try {
+        line = JSON.parse(JSON.parse(`"${m[1]}"`));
+      } catch {
+        continue;
+      }
+      seen++;
+      if (line?.route === route && typeof line?.d1 === "number") return { d1: line.d1, seen };
+    }
+    return { d1: null, seen };
+  };
+  const until = Date.now() + timeoutMs;
+  let got = { d1: null as number | null, seen: 0 };
+  try {
+    await sleep(6000); // the tail needs a few seconds to attach
+    while (Date.now() < until) {
+      await doRequest();
+      for (let i = 0; i < 10 && got.d1 === null; i++) {
+        await sleep(1000);
+        got = find();
+      }
+      if (got.d1 !== null) break;
+    }
+  } finally {
+    child.kill("SIGTERM");
+  }
+  return got;
+}
+
 // ------------------------------------------------------------------ the suite
 
 async function suite() {
@@ -311,6 +381,19 @@ async function suite() {
     check("unknown route → 404 not_found (error shape)", isErr(nf, 404, "not_found"), nf.json);
     const bad = await call("POST", "/api/auth/magic-link", { body: "{not json" });
     check("magic-link with broken JSON → 400 validation_failed", isErr(bad, 400, "validation_failed"), bad.json);
+  }
+
+  section("phase A (R5): static assets on the Worker; /api, /api/* and /status run the Worker first");
+  {
+    const html = (r: Res) => (r.headers.get("content-type") ?? "").startsWith("text/html");
+    let r = await call("GET", "/", { headers: { accept: "text/html" } });
+    check("GET / → 200 text/html (the front-end build)", r.status === 200 && html(r) && r.text.includes("Confidence"), { status: r.status, type: r.headers.get("content-type") });
+    r = await call("GET", `/no-such-page-${RUN}`, { headers: { accept: "text/html" } });
+    check("GET /no-such-page → 200 text/html (single-page-app fallback)", r.status === 200 && html(r), { status: r.status, type: r.headers.get("content-type") });
+    for (const p of ["/api", "/api/", `/api/no-such-route-${RUN}`, "/api/health.js"]) {
+      r = await call("GET", p);
+      check(`GET ${p.replace(RUN, "…")} → 404 JSON not_found (the Worker answered, not the app shell)`, isErr(r, 404, "not_found") && (r.headers.get("content-type") ?? "").startsWith("application/json"), { status: r.status, type: r.headers.get("content-type"), body: r.text.slice(0, 80) });
+    }
   }
 
   section("magic link: validation and invite codes");
@@ -380,6 +463,7 @@ async function suite() {
     userA = r.json?.user;
     check("me A (Bearer) → { user, profile }", r.status === 200 && userA?.email === EMAIL_A && typeof r.json?.profile === "object" && r.json.profile !== null, r.json);
     check("me: user has exactly id,email,username,age_confirmed,is_admin,created_at", JSON.stringify(Object.keys(userA ?? {}).sort()) === JSON.stringify(["age_confirmed", "created_at", "email", "id", "is_admin", "username"]), Object.keys(userA ?? {}));
+    check("R8: me.onboarding for a link sent without quiz answers → { has_answers: false, has_score: false }", JSON.stringify(r.json?.onboarding) === '{"has_answers":false,"has_score":false}', r.json?.onboarding);
     r = await call("GET", "/api/auth/me", { cookie: cookieB });
     userB = r.json?.user;
     check("me B (cookie) → 200", r.status === 200 && userB?.email === EMAIL_B, r.json);
@@ -467,6 +551,14 @@ async function suite() {
     check("A re-saves own username → 200", r.status === 200, r.json);
     r = await call("GET", "/api/profile", { cookie: cookieB });
     check("B's profile is untouched by A's changes", r.status === 200 && r.json?.profile?.username === null && r.json?.profile?.units === "imperial", r.json?.profile);
+
+    // Phase A (R9): the two reminder switches in Settings.
+    check("R9: GET /api/profile → notify_streak_risk and notify_plan_ready default to true", r.json?.profile?.notify_streak_risk === true && r.json?.profile?.notify_plan_ready === true, r.json?.profile);
+    r = await call("PATCH", "/api/profile", { token: tokenA, body: { notify_streak_risk: false, notify_plan_ready: false } });
+    const off = await call("GET", "/api/profile", { token: tokenA });
+    const badSwitch = await call("PATCH", "/api/profile", { token: tokenA, body: { notify_plan_ready: "no" } });
+    check("R9: PATCH both switches off → saved and read back false; a non-boolean → 400", r.status === 200 && r.json?.profile?.notify_streak_risk === false && r.json?.profile?.notify_plan_ready === false && off.json?.profile?.notify_streak_risk === false && off.json?.profile?.notify_plan_ready === false && isErr(badSwitch, 400, "validation_failed"), { patch: r.json?.profile, get: off.json?.profile, bad: badSwitch.json });
+    await call("PATCH", "/api/profile", { token: tokenA, body: { notify_streak_risk: true, notify_plan_ready: true } });
   }
 
   section("avatar (stored in D1, no R2)");
@@ -498,11 +590,13 @@ async function suite() {
     check("PUT avatar with broken base64 → 400 bad_photo", isErr(r, 400, "bad_photo"), r.json);
     r = await call("PUT", "/api/profile/avatar", { token: tokenA, body: { image: b64(fakeJpeg(1_600_000)) } });
     check("PUT avatar 1.6 MB → 413 photo_too_large", isErr(r, 413, "photo_too_large"), r.json);
-    const big = fakeJpeg(1_450_000);
+    r = await call("PUT", "/api/profile/avatar", { token: tokenA, body: { image: b64(fakeJpeg(210 * 1024)) } });
+    check("R10: PUT avatar 210 KB → 413 photo_too_large (avatars ≤ 200 KB)", isErr(r, 413, "photo_too_large") && r.json?.error?.max_bytes === 200 * 1024, r.json);
+    const big = fakeJpeg(195 * 1024);
     r = await call("PUT", "/api/profile/avatar", { token: tokenA, body: { image: `data:image/jpeg;base64,${b64(big)}` } });
-    check("PUT avatar 1.45 MB as a data: URL → 200 (fits in one D1 row)", r.status === 200 && r.json?.bytes === big.length, r.json);
+    check("PUT avatar 195 KB as a data: URL → 200 (under the 200 KB avatar cap)", r.status === 200 && r.json?.bytes === big.length, r.json);
     r = await call("GET", "/api/profile/avatar", { token: tokenA });
-    check("GET the 1.45 MB avatar back byte-for-byte", r.status === 200 && sameBytes(r.bytes, big), r.bytes.length);
+    check("GET the 195 KB avatar back byte-for-byte", r.status === 200 && sameBytes(r.bytes, big), r.bytes.length);
     lastAvatar = big;
     r = await call("PUT", "/api/profile/avatar", { body: { image: b64(jpg) } });
     check("PUT avatar without session → 401", isErr(r, 401, "unauthorized"), r.json);
@@ -531,7 +625,7 @@ async function suite() {
     check("export magic_links: A's email only, no token_hash", t.magic_links?.length >= 1 && t.magic_links.every((m: any) => m.email === EMAIL_A && !("token_hash" in m)), t.magic_links?.length);
     check("export profiles: A's saved values", t.profiles?.length === 1 && t.profiles[0].units === "metric" && t.profiles[0].user_id === userA?.id, t.profiles);
     const ph = t.photos ?? [];
-    check("export photos: exactly one (old avatars were removed), bytes as base64 match", ph.length === 1 && ph[0].kind === "avatar" && typeof ph[0].bytes === "string" && sameBytes(new Uint8Array(Buffer.from(ph[0].bytes, "base64")), lastAvatar), ph.map((p: any) => ({ id: p.id, len: p.bytes?.length })));
+    check("export photos: exactly one (old avatars were removed), listed by id and URL with its size, no bytes (R12)", ph.length === 1 && ph[0].kind === "avatar" && !("bytes" in ph[0]) && ph[0].size_bytes === lastAvatar.length && ph[0].url === `/api/profile/avatar?v=${ph[0].id}`, ph);
     check("export never contains B's rows", !r.text.includes(userB?.id ?? "no-id") && !r.text.includes(EMAIL_B));
     r = await call("GET", "/api/export", { cookie: cookieB });
     check("export B: B's rows only, no photos left after delete", r.status === 200 && r.json?.tables?.users?.[0]?.id === userB?.id && r.json?.tables?.photos?.length === 0 && !r.text.includes(userA?.id ?? "no-id"), r.json?.tables?.photos);
@@ -557,6 +651,9 @@ async function suite() {
   // ================================================================== PHASE 2
   await phase2(tokenA, cookieB, userA, userB);
 
+  // ================================================================== PHASE A (R8: answers travel with the link)
+  await phaseAOnboarding(tokenA);
+
   // ================================================================== PHASE 3
   await phase3(tokenA, cookieB, userA);
 
@@ -565,6 +662,17 @@ async function suite() {
 
   // ================================================================== PHASE 5
   await phase5(tokenA, cookieB, userA, userB);
+
+  section("phase A (R11): plain requests write nothing to D1 (in-memory limiter)");
+  try {
+    d1Query(TEST_DB, "DELETE FROM rate_limits WHERE key LIKE 'api:%'", true);
+    const x = await call("GET", "/api/xp", { token: tokenA });
+    const x2 = await call("GET", "/api/streak", { token: tokenA });
+    const rows = d1Query(TEST_DB, "SELECT key FROM rate_limits WHERE key LIKE 'api:%'", true);
+    check("R11: after the api:<ip> rows are deleted, GET /api/xp and /api/streak (200, X-RateLimit-Limit 120) leave no api:<ip> row in rate_limits", x.status === 200 && x2.status === 200 && x.headers.get("x-ratelimit-limit") === "120" && rows.length === 0, { x: x.status, x2: x2.status, rows: rows.length });
+  } catch (err) {
+    check("R11 rate_limits query ran", false, String(err).slice(0, 200));
+  }
 
   section("delete account");
   {
@@ -618,9 +726,9 @@ async function suite() {
     const c = rows[0] ?? {};
     check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
     const ids = `'${userA?.id ?? "-"}','${userB?.id ?? "-"}'`;
-    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions", "workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
+    const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "streak_freezes", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions", "workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
     const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
-    check("test D1: 0 rows left in every Phase 2, 3 and 4 table", p2.every((t) => left[t] === 0), left);
+    check("test D1: 0 rows left in every Phase 2, 3, 4 and A table", p2.every((t) => left[t] === 0), left);
     const p5 = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM friendships WHERE user_id IN (${ids}) OR friend_id IN (${ids})) AS friendships, (SELECT COUNT(*) FROM challenges WHERE creator_id IN (${ids}) OR opponent_id IN (${ids})) AS challenges, (SELECT COUNT(*) FROM push_subscriptions WHERE user_id IN (${ids})) AS push_subscriptions, (SELECT COUNT(*) FROM notifications WHERE user_id IN (${ids})) AS notifications, (SELECT COUNT(*) FROM invite_codes WHERE owner_user_id IN (${ids})) AS invite_codes, (SELECT COUNT(*) FROM test_push_inbox WHERE sink_id LIKE '%-${RUN}-%') AS push_inbox, (SELECT COUNT(*) FROM invite_codes WHERE code = 'P5-${RUN.toUpperCase()}') AS admin_codes`, true)[0] ?? {};
     check("test D1: 0 rows left in every Phase 5 table (both sides of friendships and challenges), fake push inbox emptied", Object.values(p5).every((n) => n === 0) && Object.keys(p5).length === 7, p5);
     const del = d1Query(TEST_DB, "SELECT COUNT(*) AS n FROM deletions WHERE completed_at > datetime('now','-1 hour')", true);
@@ -628,6 +736,9 @@ async function suite() {
   } catch (err) {
     check("test D1 leftover query ran", false, String(err).slice(0, 200));
   }
+
+  section("phase A (R12): no error 1102 in the whole run");
+  check(`R12: no response in this run was a Cloudflare error 1102 (CPU limit)`, seen1102.length === 0, seen1102);
 
   section("live Worker (read-only, no mail)");
   {
@@ -662,12 +773,12 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
   section("phase 2: every §4.4–4.8 route needs a session and 18+ (age_required)");
   {
     const routes: [string, string, unknown?][] = [
-      ["GET", "/api/quiz"], ["GET", "/api/quiz/answers"], ["PUT", "/api/quiz/answers", { answers: {} }], ["POST", "/api/quiz/complete"],
+      ["GET", "/api/quiz/answers"], ["PUT", "/api/quiz/answers", { answers: {} }], ["POST", "/api/quiz/complete"],
       ["GET", "/api/programs"], ["GET", "/api/programs/current"], ["POST", "/api/programs/social-starter/start"],
       ["GET", "/api/plan/today"], ["GET", "/api/plan/week"], ["POST", "/api/plan/generate", {}], ["PUT", "/api/plan/note", { note: "x" }],
       ["POST", "/api/tasks", {}], ["PATCH", "/api/tasks/x", { xp: 20 }], ["DELETE", "/api/tasks/x"], ["PUT", "/api/tasks/reorder", {}],
       ["POST", "/api/tasks/x/complete", {}], ["POST", "/api/tasks/x/uncomplete"], ["POST", "/api/tasks/x/skip"], ["GET", "/api/journal"],
-      ["GET", "/api/xp"], ["GET", "/api/xp/events"], ["GET", "/api/streak"], ["POST", "/api/streak/freeze"], ["GET", "/api/badges"],
+      ["GET", "/api/xp"], ["GET", "/api/xp/events"], ["GET", "/api/streak"], ["POST", "/api/streak/freeze"], ["GET", "/api/streak/calendar"], ["GET", "/api/badges"],
       ["GET", "/api/quests"], ["POST", "/api/quests", { quest_key: "tasks_10" }], ["DELETE", "/api/quests/tasks_10"],
     ];
     let noSession = 0;
@@ -685,8 +796,14 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     check(`all ${routes.length} routes → 403 age_required before confirm-age (user B)`, gated === routes.length, bad);
     const r = await call("POST", "/api/auth/confirm-age", { ...B, body: { confirmed: true } });
     check("B confirms age → 200", r.status === 200, r.json);
-    const q = await call("GET", "/api/quiz", B);
-    check("B passes the gate afterwards (GET /api/quiz → 200)", q.status === 200, q.status);
+    const q = await call("GET", "/api/quiz/answers", B);
+    check("B passes the gate afterwards (GET /api/quiz/answers → 200)", q.status === 200, q.status);
+
+    // Phase A (R7): the quiz itself is public (onboarding runs before an account exists).
+    const pub = await call("GET", "/api/quiz");
+    check("R7: GET /api/quiz without a session → 200, the 20 steps", pub.status === 200 && pub.json?.steps?.length === 20, { status: pub.status, n: pub.json?.steps?.length });
+    const put = await call("PUT", "/api/quiz/answers", { body: { answers: { confidence_now: 5 } } });
+    check("R7: PUT /api/quiz/answers without a session → still 401", isErr(put, 401, "unauthorized"), put.json);
   }
 
   section("phase 2: quiz (§4.4)");
@@ -726,14 +843,14 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("PUT", "/api/quiz/answers", { ...A, body: { answers: { program: "social-starter" } } });
     check("PUT one answer again (upsert) → the new value, others kept", r.status === 200 && r.json?.answers?.program === "social-starter" && r.json?.answers?.gym_days === 2, r.json?.answers);
 
-    const expected = score.confidenceScore(answers as any);
+    const expected = score.quizResult(answers as any);
     console.log("  ..    asking the Spark (gpt-oss-20b) for the first 7-day plan …");
     const t0 = Date.now();
     r = await call("POST", "/api/quiz/complete", A);
     const took = Date.now() - t0;
     console.log(`  ..    POST /api/quiz/complete took ${(took / 1000).toFixed(1)} s (model ${r.json?.model_ms ?? "?"} ms)`);
-    check("complete → { confidence_score, average: 62, bars, plan_id }", r.status === 200 && typeof r.json?.confidence_score === "number" && r.json?.average === 62 && typeof r.json?.plan_id === "string" && ["social", "fitness", "mindset"].every((k) => typeof r.json?.bars?.[k] === "number"), r.json);
-    check("confidence score = §6.1 formula on these answers", r.json?.confidence_score === expected.score && JSON.stringify(r.json?.bars) === JSON.stringify(expected.bars), { got: r.json?.bars, want: expected.bars });
+    check("complete → { confidence_score, average: 62, bars (fitness, mindset, social, looks), plan_id }", r.status === 200 && typeof r.json?.confidence_score === "number" && r.json?.average === 62 && typeof r.json?.plan_id === "string" && JSON.stringify(Object.keys(r.json?.bars ?? {})) === '["fitness","mindset","social","looks"]' && ["social", "fitness", "mindset", "looks"].every((k) => typeof r.json?.bars?.[k] === "number"), r.json);
+    check("confidence score = §6.1 formula on these answers, looks = R1 rule (style 5, one posture complaint → 57)", r.json?.confidence_score === expected.score && JSON.stringify(r.json?.bars) === JSON.stringify(expected.bars) && r.json?.bars?.looks === 57, { got: r.json?.bars, want: expected.bars });
     check("first plan came from the Spark (plan_source 'model')", r.json?.plan_source === "model", r.json);
     planId = r.json?.plan_id ?? "";
 
@@ -787,6 +904,12 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     todayTasks = [...(j.slots?.morning ?? []), ...(j.slots?.afternoon ?? []), ...(j.slots?.evening ?? [])];
     check("GET /api/plan/today → date, focus, completion, week ×7, slots, program, rank, streak", r.status === 200 && typeof today === "string" && typeof j.focus_label === "string" && typeof j.focus_pct === "number" && j.completion_pct === 0 && j.week?.length === 7 && j.program?.program?.slug === "social-starter" && j.rank?.rank_name === "Rookie" && j.streak === 0, j);
     check("today's slots hold today's model tasks", todayTasks.length >= 3 && todayTasks.every((t: any) => t.date === today) && j.plan_id === planId, todayTasks.length);
+
+    // Phase A (R2): the top row (confidence, four bars) and the week panel (week_totals).
+    const cf = j.confidence;
+    const wt = j.week_totals;
+    check("R2: plan/today → confidence { score, delta_vs_last_week, bars fitness/mindset/social/looks } + week_totals { streak_days, xp_this_week, workouts_done, workouts_goal, focus_minutes }", typeof cf?.score === "number" && "delta_vs_last_week" in (cf ?? {}) && JSON.stringify(Object.keys(cf?.bars ?? {})) === '["fitness","mindset","social","looks"]' && JSON.stringify(Object.keys(wt ?? {})) === '["streak_days","xp_this_week","workouts_done","workouts_goal","focus_minutes"]' && Object.values(wt ?? {}).every((v) => typeof v === "number") && wt.workouts_goal === 2 && wt.streak_days === j.streak, { cf, wt });
+    check("R2: a new user (one confidence row, from the quiz) → delta_vs_last_week null, the quiz's score and four bars", cf?.delta_vs_last_week === null && cf?.score === score.quizResult(answers as any).score && JSON.stringify(cf?.bars) === JSON.stringify(score.quizResult(answers as any).bars), cf);
   }
 
   section("phase 2: complete, uncomplete, skip, journal (§4.6, §6.2, §6.3)");
@@ -843,6 +966,26 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     const all = [...r.json.slots.morning, ...r.json.slots.afternoon, ...r.json.slots.evening];
     check("completion_pct = done / today's tasks", r.json?.completion_pct === Math.round((2 / all.length) * 100), { pct: r.json?.completion_pct, n: all.length });
     check("the week strip shows today's done_pct", r.json?.week?.find((d: any) => d.date === today)?.done_pct === r.json?.completion_pct);
+    const xpNow = (await call("GET", "/api/xp", A)).json?.total;
+    check("R2: week_totals.xp_this_week moved with the completed tasks (= all of A's XP, all earned this week)", typeof xpNow === "number" && xpNow > 0 && r.json?.week_totals?.xp_this_week === xpNow, { wt: r.json?.week_totals, xpNow });
+
+    // R2 delta: a row for last week (TEST D1 only), then the difference shows; the row is removed again.
+    const lastWeek = addDaysT(weekStart, -7);
+    try {
+      d1Query(TEST_DB, `INSERT INTO confidence_history (id, user_id, week_start, score, social, fitness, mindset, looks, completion_pct, created_at, updated_at) VALUES ('TESTR2${RUN}', '${String(userA?.id).replace(/[^A-Z0-9]/g, "")}', '${lastWeek}', 50, 50, 50, 50, NULL, 40, '${lastWeek}T12:00:00.000Z', '${lastWeek}T12:00:00.000Z')`, true);
+      const t = await call("GET", "/api/plan/today", A);
+      const sc = t.json?.confidence?.score;
+      check("R2: after a second history row (last week, score 50) → delta_vs_last_week = score − 50", typeof sc === "number" && t.json?.confidence?.delta_vs_last_week === sc - 50, t.json?.confidence);
+    } catch (err) {
+      check("R2 history row written", false, String(err).slice(0, 200));
+    } finally {
+      try { d1Query(TEST_DB, `DELETE FROM confidence_history WHERE id = 'TESTR2${RUN}'`, true); } catch { /* the leftover check would show it */ }
+    }
+
+    // R2 statement budget: the whole request, middleware included, ≤ 20 D1 statements (free plan: 50).
+    const logged = await loggedD1Count("/api/plan/today", () => call("GET", "/api/plan/today", A));
+    console.log(`  ..    wrangler tail: GET /api/plan/today logged d1=${logged.d1} (${logged.seen} log lines read)`);
+    check("R2: the request log line for GET /api/plan/today says d1 ≤ 20 statements", typeof logged.d1 === "number" && logged.d1 > 0 && logged.d1 <= 20, logged);
   }
 
   section("phase 2: custom tasks, edit XP, reorder, delete (§4.6)");
@@ -992,6 +1135,23 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("B completes a task today → streak 2", r.status === 200 && r.json?.streak === 2, r.json?.streak);
     r = await call("POST", `/api/tasks/${old?.id}/complete`, { ...A, body: {} });
     check("A cannot see B's task → 404", isErr(r, 404, "not_found"), r.json);
+
+    // Phase A (R3): the streak calendar on /app/ranks.
+    const daysIn = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+    const yB = addDaysT(todayB, -1);
+    const calB = await call("GET", `/api/streak/calendar?month=${yB.slice(0, 7)}`, B);
+    const dayB = (d: string) => (calB.json?.days ?? []).find((x: any) => x.date === d);
+    check("R3: after the freeze, B's calendar shows yesterday frozen (no tasks), the day before active", calB.status === 200 && dayB(yB)?.frozen === true && dayB(yB)?.active === false && dayB(yB)?.tasks_done === 0 && (addDaysT(todayB, -2).slice(0, 7) !== yB.slice(0, 7) || (dayB(addDaysT(todayB, -2))?.active === true && dayB(addDaysT(todayB, -2))?.frozen === false)), { y: dayB(yB), d2: dayB(addDaysT(todayB, -2)) });
+    const calA = await call("GET", "/api/streak/calendar", A);
+    const cm = calA.json?.month ?? "";
+    check("R3: GET /api/streak/calendar (A, no month) → this month, every day { date, tasks_done, active, frozen }", calA.status === 200 && cm === today.slice(0, 7) && calA.json?.days?.length === daysIn(cm) && calA.json.days.every((d: any, i: number) => d.date === `${cm}-${String(i + 1).padStart(2, "0")}` && typeof d.tasks_done === "number" && typeof d.active === "boolean" && typeof d.frozen === "boolean"), { month: cm, n: calA.json?.days?.length });
+    const tA = (calA.json?.days ?? []).find((d: any) => d.date === today);
+    check("R3: a day with completed tasks is active (A today: tasks_done ≥ 3, not frozen)", tA?.active === true && tA?.tasks_done >= 3 && tA?.frozen === false, tA);
+    const nextMonth = addDaysT(`${cm}-01`, daysIn(cm)).slice(0, 7);
+    const calN = await call("GET", `/api/streak/calendar?month=${nextMonth}`, A);
+    check("R3: future days are inactive (next month: every day tasks_done 0, active false)", calN.status === 200 && calN.json?.days?.length === daysIn(nextMonth) && calN.json.days.every((d: any) => d.tasks_done === 0 && d.active === false && d.frozen === false), calN.json?.days?.slice(0, 2));
+    const calBad = await call("GET", "/api/streak/calendar?month=2026-13", A);
+    check("R3: calendar?month=2026-13 → 400 validation_failed", isErr(calBad, 400, "validation_failed"), calBad.json);
   }
 
   section("phase 2: regenerate (§4.6 POST /api/plan/generate, fallback, daily limit)");
@@ -1056,6 +1216,45 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
   }
 }
 
+// ------------------------------------------------------------------ Phase A, R8: quiz answers travel with the sign-in link
+
+const EMAIL_H = `p1-${RUN}-h@test.invalid`;
+
+async function phaseAOnboarding(tokenA: string) {
+  section("phase A (R8): quiz answers sent with the magic link are saved when it is opened; me.onboarding");
+  const sent = { age_18: true, goals: ["social", "looks"], confidence_now: 6, style_confidence: 8, posture: ["none"], gym_days: 3, minutes_per_day: 20, program: "mindset-reset" };
+  const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, invite_code: "TEST-OPEN", quiz_answers: sent }, headers: { "x-test-bypass": BYPASS } });
+  const u = new URL(ml.json?.verify_url ?? `${BASE}/x`);
+  const v = await call("GET", u.pathname + u.search);
+  const tokenH = v.json?.session_token ?? "";
+  if (tokenH) live.push({ email: EMAIL_H, token: tokenH });
+  let r = await call("GET", "/api/auth/me", { token: tokenH });
+  check("R8: a new user whose link carried quiz answers → me.onboarding { has_answers: true, has_score: false }", ml.status === 200 && v.status === 200 && JSON.stringify(r.json?.onboarding) === '{"has_answers":true,"has_score":false}', { ml: ml.status, v: v.status, onboarding: r.json?.onboarding });
+  await call("POST", "/api/auth/confirm-age", { token: tokenH, body: { confirmed: true } });
+  r = await call("GET", "/api/quiz/answers", { token: tokenH });
+  const got = r.json?.answers ?? {};
+  check("R8: the answers were stored through the link (GET /api/quiz/answers = what the link carried)", r.status === 200 && Object.keys(sent).length === Object.keys(got).length && Object.entries(sent).every(([k, x]) => JSON.stringify(got[k]) === JSON.stringify(x)), got);
+
+  // A already has a score (the quiz in Phase 2): answers on a later link are NOT applied.
+  const before = (await call("GET", "/api/quiz/answers", { token: tokenA })).json?.answers ?? {};
+  const mlA = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, quiz_answers: { program: "mindset-reset", gym_days: 7 } }, headers: { "x-test-bypass": BYPASS } });
+  const ua = new URL(mlA.json?.verify_url ?? `${BASE}/x`);
+  const va = await call("GET", ua.pathname + ua.search);
+  const after = (await call("GET", "/api/quiz/answers", { token: tokenA })).json?.answers ?? {};
+  const meA = await call("GET", "/api/auth/me", { token: tokenA });
+  check("R8: a user who already has a score keeps their answers (a link with new answers changes nothing); me.onboarding { true, true }", va.status === 200 && after.program === "social-starter" && after.gym_days === 2 && JSON.stringify(after) === JSON.stringify(before) && JSON.stringify(meA.json?.onboarding) === '{"has_answers":true,"has_score":true}', { program: after.program, gym: after.gym_days, onboarding: meA.json?.onboarding });
+
+  const big = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: { name: "x".repeat(9000) } }, headers: { "x-test-bypass": BYPASS } });
+  const wrong = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: { program: "nope" } }, headers: { "x-test-bypass": BYPASS } });
+  check("R8: quiz_answers over 8 KB → 400 validation_failed (and an invalid answer → 400)", isErr(big, 400, "validation_failed") && /8 KB/.test(big.json?.error?.message ?? "") && isErr(wrong, 400, "validation_failed"), { big: big.json, wrong: wrong.json });
+
+  const del = await call("DELETE", "/api/account", { token: tokenH, body: { confirm: "DELETE" } });
+  if (del.status === 200) {
+    const i = live.findIndex((x) => x.email === EMAIL_H);
+    if (i >= 0) live[i]!.token = undefined;
+  } else check("user H deleted", false, del.json);
+}
+
 // ------------------------------------------------------------------ Phase 3 (§4.11, §5.1 vision, §5.3–5.5)
 
 const FIXTURES = join(APP_DIR, "test", "fixtures");
@@ -1075,6 +1274,7 @@ async function sse(path: string, token: string, body: unknown): Promise<{ status
   const type = res.headers.get("content-type") ?? "";
   if (!type.startsWith("text/event-stream")) {
     const text = await res.text();
+    note1102("POST", path, res.status, text);
     let json: any = null;
     try { json = JSON.parse(text); } catch { json = text; }
     return { status: res.status, type, events: [], firstMs: 0, ms: Date.now() - t0, json };
@@ -1688,6 +1888,8 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     check("GET /api/workouts/stats → 12 weeks, this week last: 2060 kg, 3 workouts, 7 sets", r.status === 200 && st.weekly_volume?.length === 12 && lastWeek?.volume_kg === 2060 && lastWeek?.workouts === 3 && lastWeek?.sets === 7, st.weekly_volume?.slice(-2));
     check("stats by_muscle: chest 5 sets, quads 1, abs 1", st.by_muscle?.chest?.sets === 5 && st.by_muscle?.quads?.sets === 1 && st.by_muscle?.abs?.sets === 1, st.by_muscle);
     check("stats bests: bench 70 kg × 8, squat 100 kg × 5", st.bests?.some((b: any) => b.exercise_key === "barbell_bench_press" && b.weight_kg === 70 && b.reps === 8) && st.bests?.some((b: any) => b.exercise_key === "back_squat" && b.weight_kg === 100 && b.reps === 5), st.bests);
+    r = await call("GET", "/api/plan/today", A);
+    check("R2: week_totals.workouts_done = 3 (the three finished workouts; the deleted one does not count), goal 2 from the quiz", r.json?.week_totals?.workouts_done === 3 && r.json?.week_totals?.workouts_goal === 2, r.json?.week_totals);
   }
 
   section("phase 4: bodyweight (§4.9)");
@@ -1717,7 +1919,9 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     check("POST /api/progress-photos (drawn figure) → 201 { id, kind, taken_on, url, expires_at }", r.status === 201 && p1?.kind === "physique" && p1?.note === "Week 1" && p1?.bytes === img.length && typeof p1?.url === "string" && p1.url.startsWith("/api/signed/progress-photos/"), r.json);
     check("the link expires in 1 h", Math.abs(exp1 * 1000 - (Date.now() + 3600_000)) < 120_000 && Math.abs(Date.parse(p1?.expires_at) - exp1 * 1000) < 1000, { exp1, expires_at: p1?.expires_at });
     r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "physique", taken_on: today, image: b64(fakeJpeg(1_600_000)) } });
-    check("1.6 MB → 413 photo_too_large (limit 1.5 MB)", isErr(r, 413, "photo_too_large"), r.json);
+    check("1.6 MB → 413 photo_too_large", isErr(r, 413, "photo_too_large"), r.json);
+    r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "physique", taken_on: today, image: b64(fakeJpeg(401 * 1024)) } });
+    check("R10: 401 KB → 413 photo_too_large (photos ≤ 400 KB after the client's resize)", isErr(r, 413, "photo_too_large") && r.json?.error?.max_bytes === 400 * 1024, r.json);
     r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "selfie", taken_on: today, image: b64(img) } });
     check("kind 'selfie' → 400", isErr(r, 400, "validation_failed"), r.json);
     r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "posture", taken_on: today, image: b64(new TextEncoder().encode("not a photo")) } });
@@ -1763,6 +1967,24 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     } catch (err) {
       check("photos query ran", false, String(err).slice(0, 200));
     }
+    // R10: at most 24 progress photos. 22 small placeholders in the TEST D1 (A has 2 real ones), then the 25th is refused.
+    try {
+      const now = new Date().toISOString();
+      const ids = Array.from({ length: 22 }, (_, i) => `TESTPP${RUN}${String(i).padStart(2, "0")}`);
+      d1Query(TEST_DB, [
+        `INSERT INTO photos (id, user_id, kind, mime, bytes, created_at, updated_at) VALUES ${ids.map((id) => `('${id}', '${idA}', 'outfit', 'image/jpeg', x'ffd8ff00', '${now}', '${now}')`).join(", ")}`,
+        `INSERT INTO progress_photos (id, user_id, photo_id, kind, taken_on, note, scan_id, created_at, updated_at) VALUES ${ids.map((id) => `('${id}P', '${idA}', '${id}', 'outfit', '${today}', NULL, NULL, '${now}', '${now}')`).join(", ")}`,
+      ].join("; "), true);
+      r = await call("POST", "/api/progress-photos", { ...A, body: { kind: "outfit", taken_on: today, image: b64(img) } });
+      const n = Number(q1(`SELECT COUNT(*) AS n FROM progress_photos WHERE user_id = '${idA}'`).n);
+      check("R10: with 24 progress photos kept, the 25th → 409 photo_limit (nothing stored, nothing deleted)", isErr(r, 409, "photo_limit") && r.json?.error?.limit === 24 && n === 24, { body: r.json, n });
+    } catch (err) {
+      check("R10 placeholder photos written", false, String(err).slice(0, 200));
+    } finally {
+      try {
+        d1Query(TEST_DB, `DELETE FROM progress_photos WHERE id LIKE 'TESTPP${RUN}%'; DELETE FROM photos WHERE id LIKE 'TESTPP${RUN}%'`, true);
+      } catch { /* the leftover checks would show it */ }
+    }
     r = await call("GET", "/api/progress-photos", B);
     check("B lists none of A's photos", r.status === 200 && r.json?.items?.length === 0, r.json);
     r = await call("DELETE", `/api/progress-photos/${p1?.id}`, B);
@@ -1776,6 +1998,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
 
   section("phase 4: focus settings and sessions (§4.10)");
   const focusIds: string[] = [];
+  const focusBefore = (await call("GET", "/api/plan/today", A)).json?.week_totals?.focus_minutes;
   {
     let r = await call("GET", "/api/focus/settings", A);
     check("GET /api/focus/settings → defaults 6 a day, 25 min", r.status === 200 && r.json?.settings?.daily_goal === 6 && r.json?.settings?.default_length === 25, r.json);
@@ -1882,6 +2105,15 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     r = await call("GET", "/api/focus/sessions?limit=50", A);
     const statuses = (r.json?.items ?? []).map((x: any) => x.status);
     check("GET /api/focus/sessions → 10 sessions: 3 done, 1 broken, 6 failed", r.status === 200 && statuses.length === 10 && statuses.filter((s: string) => s === "done").length === 3 && statuses.filter((s: string) => s === "broken").length === 1 && statuses.filter((s: string) => s === "failed").length === 6, statuses);
+    // Phase A (R4): each item carries `result` for the "Past sessions" table.
+    const items = r.json?.items ?? [];
+    for (const [st, want] of [["done", "done"], ["failed", "left_early"], ["broken", "break"]] as const) {
+      const of = items.filter((x: any) => x.status === st);
+      check(`R4: every ${st} session has result '${want}'`, of.length > 0 && of.every((x: any) => x.result === want), of.map((x: any) => x.result));
+    }
+    const pt = await call("GET", "/api/plan/today", A);
+    const fm = pt.json?.week_totals?.focus_minutes;
+    check("R2: week_totals.focus_minutes went from 0 to the done + break minutes (25 + 24 + 25 + ~0 ≈ 74)", focusBefore === 0 && typeof fm === "number" && fm >= 73 && fm <= 76, { focusBefore, fm });
     try {
       const x = d1Query(TEST_DB, `SELECT kind, COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE user_id = '${idA}' AND kind IN ('focus','focus_break') GROUP BY kind ORDER BY kind`, true);
       check("test D1: xp_events focus 3 × 30, focus_break 1 × 10", x.length === 2 && x[0].kind === "focus" && x[0].n === 3 && x[0].xp === 90 && x[1].n === 1 && x[1].xp === 10, x);
@@ -2000,7 +2232,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     const t = r.json?.tables ?? {};
     const want = ["workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
     check("export has workouts, sets, routines, bodyweight, progress photos, focus sessions/breaks/settings, breathing (A's rows)", want.every((k) => Array.isArray(t[k]) && t[k].length > 0 && t[k].every((x: any) => x.user_id === userA?.id)), Object.fromEntries(want.map((k) => [k, t[k]?.length])));
-    check("export photos include the progress photo's bytes", (t.photos ?? []).some((p: any) => p.kind === "physique" && typeof p.bytes === "string" && p.bytes.length > 1000), (t.photos ?? []).map((p: any) => p.kind));
+    check("export lists the progress photo by id, size and a signed URL, without its bytes (R12)", (t.photos ?? []).some((p: any) => p.kind === "physique" && !("bytes" in p) && p.size_bytes > 1000 && String(p.url).startsWith("/api/signed/progress-photos/")), (t.photos ?? []).map((p: any) => ({ kind: p.kind, url: p.url })));
   }
 }
 
@@ -2224,6 +2456,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("independent VAPID check (node:crypto ES256, aud = push service origin, k = our key)", !!o?.vapidOk, o?.vapidErr);
     check("headers: Content-Encoding aes128gcm, TTL, Urgency", it?.headers?.["content-encoding"] === "aes128gcm" && Number(it?.headers?.ttl) > 0 && it?.headers?.urgency === "normal", it?.headers);
     check("decrypted with the test's own keys (node:crypto): the text is intact", o?.payload?.body === "Test notification: it works." && o?.payload?.title === "Confidence" && o?.payload?.kind === "test", o?.text);
+    check("R17: the decrypted push carries path '/app' (a front-end route the service worker opens)", o?.payload?.path === "/app" && o?.payload?.url === `${BASE}/app`, o?.payload);
     const n = q1(`SELECT channel, sent_at, error FROM notifications WHERE user_id = '${idE}' AND kind = 'test'`);
     check("logged in notifications: channel push, sent_at set, no error", n.channel === "push" && !!n.sent_at && n.error === null, n);
 
@@ -2494,6 +2727,13 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await hourly(false);
     const row = q1(`SELECT kind, channel, sent_at, error, body FROM notifications WHERE user_id = '${idB}' AND kind IN ('evening', 'streak_risk') ORDER BY created_at DESC LIMIT 1`);
     check("B (no subscription) → evening review by email: logged channel email, not sent on the test Worker (no mail key)", r.status === 200 && row.channel === "email" && row.sent_at === null && String(row.error) === "no_subscription; no_resend_key" && (row.kind === "streak_risk" || /^Evening review: /.test(row.body)), row);
+
+    // Phase A (R9): with the weekly-plan switch off, a fresh model/fallback plan sends no plan_ready.
+    await call("PATCH", "/api/profile", { ...B, body: { notify_plan_ready: false } });
+    const gen = await call("POST", "/api/plan/generate", { ...B, body: { fallback: true } });
+    r = await hourly(false);
+    const pr = q1(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = '${idB}' AND kind = 'plan_ready'`);
+    check("R9: notify_plan_ready off → B's new plan (source fallback) gets no plan_ready from the hourly run", gen.status === 200 && gen.json?.source === "fallback" && r.status === 200 && pr.n === 0, { gen: gen.json?.source ?? gen.json, pr });
   }
 
   section("phase 5: hourly cron — §6.2 streak day at local midnight, streak_risk at 20:00");
@@ -2520,6 +2760,13 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     const d20 = localNow(tz20).date;
     d1Query(TEST_DB, `UPDATE streaks SET current = 3, last_active_date = '${addDaysT(d20, -1)}' WHERE user_id = '${idE}'`, true);
     d1Query(TEST_DB, `DELETE FROM task_completions WHERE user_id = '${idE}' AND date = '${d20}'`, true);
+    // Phase A (R9): with the streak-at-risk switch off, the same hour sends no streak_risk.
+    await call("PATCH", "/api/profile", { ...E, body: { notify_streak_risk: false } });
+    r = await hourly(false);
+    const riskOff = q1(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = '${idE}' AND kind = 'streak_risk'`);
+    check("R9: notify_streak_risk off → the hourly run at 20:00 local sends no streak_risk", r.status === 200 && riskOff.n === 0, { riskOff, sent: r.json?.notifications?.sent });
+    await call("PATCH", "/api/profile", { ...E, body: { notify_streak_risk: true } });
+    d1Query(TEST_DB, `DELETE FROM notifications WHERE user_id = '${idE}' AND kind = 'evening'`, true);
     r = await hourly(false);
     const items = await waitSink(sinkE, pushSeen + 1, 5000);
     const got = items.slice(pushSeen).map((x) => openPush(x, keysE));
@@ -2553,6 +2800,9 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("GET", "/api/admin/overview", { headers: ADMIN_H });
     const o = r.json ?? {};
     check("GET /api/admin/overview (ADMIN_TOKEN) → users, signups_7d, active_today, scans_today, chat_today, model_calls_24h, models, invite_only", r.status === 200 && o.users >= 3 && o.signups_7d >= 3 && o.active_today >= 1 && typeof o.scans_today === "number" && typeof o.chat_today === "number" && o.model_calls_24h?.ok >= 1 && typeof o.model_calls_24h?.failed === "number" && typeof o.model_calls_24h?.p50_ms === "number" && o.text_model === "online" && o.vision_model === "online" && o.invite_only === true, o);
+    const sto = o.storage ?? {};
+    const phot = q1("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS u, COALESCE(SUM(length(bytes)), 0) AS b FROM photos");
+    check("R10: overview.storage { photos_mb, photos_count, users_with_photos, budget_mb: 400 } = the photos table", JSON.stringify(Object.keys(sto)) === '["photos_mb","photos_count","users_with_photos","budget_mb"]' && sto.budget_mb === 400 && sto.photos_count === phot.n && sto.users_with_photos === phot.u && Math.abs(sto.photos_mb - phot.b / 1048576) < 0.01, { sto, phot });
     r = await call("POST", `/api/admin/users/${userB?.id}/admin`, { headers: ADMIN_H, body: { admin: "yes" } });
     check("make admin with a bad body → 400", isErr(r, 400, "validation_failed"), r.json);
     r = await call("POST", "/api/admin/users/01NOSUCHUSER0000000000000A/admin", { headers: ADMIN_H, body: {} });

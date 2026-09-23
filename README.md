@@ -1,7 +1,8 @@
 # Confidence app — backend
 
 A Cloudflare Worker (Hono + zod + D1, free plan) and two local AI models on the
-Spark. No R2, no paid APIs, no payments.
+Spark. No R2, no paid APIs, no payments. The same Worker serves the front end
+(Workers Static Assets, `web/dist` live and `web/dist-test` test).
 
 | | Live | Test |
 |---|---|---|
@@ -45,19 +46,25 @@ and never go into the repo, a log or a message.
 
 What each one does:
 
-- **deploy** — `wrangler deploy` (`--env test` for the test Worker). Prints the URL and the cron schedules.
+- **deploy** — builds that Worker's front end first (`npm run build:web` → `web/dist`, or
+  `build:web:test` → `web/dist-test`), then `wrangler deploy` (`--env test` for the test Worker).
+  Prints the URL, the assets binding and the cron schedules. Until Phase B the build is a
+  one-line placeholder page (`ops/build-web.mjs`).
 - **migrate** — `wrangler d1 migrations apply <db> --remote`. Applies any new file in
   `migrations/` in order; already-applied ones are skipped. Run it before deploying code
   that needs a new table.
-- **test** — unit tests (`node --test test/unit/*.test.ts`: the §6 formulas, Web Push
-  crypto, and the route-table hardening audit), then `test/api.test.ts` against the test
-  Worker: 647 checks over every route, with the real models on the Spark, about 12
-  minutes. It makes its own users and deletes them, checks nothing is left behind, and
-  writes its line to `PROGRESS.md` and to the **live** `/status`. After three green runs
-  in a row with unchanged code, `/status` says `Phase 6: all checks passed (N checks, 3 runs in a row)`.
-  `npm test` alone runs only the unit tests. `--no-write` runs the suite without touching
-  `PROGRESS.md` or `/status`.
-- **logs** — `wrangler tail`: one JSON line per request (`route, method, status, ms, user_id`,
+- **test** — unit tests (`node --test test/unit/*.test.ts`: the §6 formulas, the four-bar
+  score fixtures, Web Push crypto, and the route-table hardening audit), then
+  `test/api.test.ts` against the test Worker: 686+ checks over every route, with the real
+  models on the Spark, about 12–15 minutes. It makes its own users and deletes them, checks
+  nothing is left behind, and writes its line to `PROGRESS.md` and to the **live** `/status`.
+  After three green runs in a row with unchanged code, `/status` says
+  `Phase A: all checks passed (N checks, 3 runs in a row)`. The label comes from
+  `--phase <X>` (default: the last one used, kept in `log/phase.json`), e.g.
+  `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase B`; it is not part
+  of the green-run fingerprint. `npm test` alone runs only the unit tests. `--no-write` runs
+  the suite without touching `PROGRESS.md` or `/status`.
+- **logs** — `wrangler tail`: one JSON line per request (`route, method, status, ms, user_id, d1`,
   never bodies, photos or keys) plus one line per model call. Add `--format json` to see
   each request's CPU time (`cpuTime`).
 - **seed** — re-applies the seed data (120 tasks, 3 programs × 66 days, 30 quests,
@@ -67,6 +74,32 @@ What each one does:
 
 Other: `npm run typecheck`, `npm run api:docs` (rewrites `API.md` from the route table
 and the last suite run's examples; exits 1 if the hardening audit finds a gap).
+`node ops/backfill-looks.ts [--env test]` fills the looks bar on each user's latest
+confidence row (run once per database after migration 0010; safe to repeat).
+
+## Free-plan budgets (Phase A)
+
+- **Requests.** Only `/api`, `/api/*` and `/status` run the Worker and count toward the
+  100,000 Worker requests a day. Every other path is a static asset from the build (an
+  unknown path gets `index.html`); asset requests that never reach the Worker are free and
+  unlimited.
+- **D1 statements.** 50 per Worker invocation. Every request log line carries `d1` = the
+  statements that request ran (`GET /api/plan/today` must stay ≤ 20; the suite checks it
+  through `wrangler tail`).
+- **D1 writes.** 100,000 rows a day. Rate limiting writes to D1 only for the `auth` bucket
+  (magic-link, verify, login: 10/min per IP) and the `model` bucket (scans, voice, chat
+  messages, recipes, plan generate: 120/min per IP). Every other route uses an in-memory
+  token bucket per Worker isolate, 120/min per IP: **best effort** (each isolate counts on
+  its own and forgets when it is recycled), no D1 write.
+- **Photos.** D1 is 500 MB per database; photos get a 400 MB budget. A photo is at most
+  400 KB (the client resizes to 1024 px JPEG q75, 100–300 KB), an avatar at most 200 KB
+  (256 × 256 JPEG q80). Each user keeps at most 24 progress photos and 24 saved scan
+  photos; the next one is refused (409 `photo_limit`), nothing is deleted for them.
+  400 MB ≈ 1,500 photos ≈ 60 users at the caps. Beyond that Ethan needs R2 (a card) or a
+  second database. `GET /api/admin/overview` shows `storage` (MB used, count, users).
+- **CPU.** 10 ms per invocation nominal. Measured per route in PROGRESS.md (Phase A). If a
+  response ever shows error 1102, the fallback order is: chat becomes non-streaming, then
+  password login leaves the UI (magic link only).
 
 ## How the Worker reaches the models
 
@@ -82,7 +115,11 @@ Worker ──https──> <random>.trycloudflare.com ──quick tunnel──> 1
   `ops/announce-tunnel.mjs`: it reads the newest `trycloudflare.com` address from
   `log/tunnel.log` and, when it changed, writes it into D1 `settings.llm_base_url` in
   **both** databases. The Worker reads that row (30 s cache) on every model call, so a
-  restarted tunnel heals itself in about two minutes, with no deploy.
+  restarted tunnel heals itself with no deploy. **Measured (Phase A, 23 Sep 2026): one
+  restart of `confidence-tunnel.service` → new address in both D1s after 41 s, live
+  `/api/health` both models online after 64 s** (worst case about 2 minutes: the timer runs
+  every minute and the Worker caches the address 30 s). Meanwhile coach routes answer 503
+  `coach_offline`; the front end retries once after 5 s, then shows the Coach-offline tile.
 - The gateway holds no key; llama-server checks the `Authorization` header (the Worker's
   `LLM_API_KEY` secret).
 - The units live in `~/ethan/units/` (symlinked into `~/.config/systemd/user/`):

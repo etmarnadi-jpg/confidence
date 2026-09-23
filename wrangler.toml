@@ -9,6 +9,17 @@ workers_dev = true
 [observability]
 enabled = true
 
+# Workers Static Assets (Phase A, R5): the live Worker serves the LIVE front-end
+# build. /api, /api/* and /status run the Worker first; every other path is a file
+# from web/dist, and an unknown path gets index.html (single-page app). Asset
+# requests that never reach the Worker are free and do not count toward the
+# 100,000 Worker requests a day. `npm run deploy` builds web/dist first.
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*", "/status"]
+
 [vars]
 # Fallback only. The live value lives in the D1 `settings` table under
 # `llm_base_url`, rewritten by the Spark whenever the tunnel restarts.
@@ -41,6 +52,14 @@ compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 [env.test.observability]
 enabled = true
+
+# The test Worker serves the TEST build (it carries the dev routes; the live build
+# must not). `npm run deploy:test` builds web/dist-test first.
+[env.test.assets]
+directory = "web/dist-test"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*", "/status"]
 
 [env.test.vars]
 LLM_BASE_URL = ""

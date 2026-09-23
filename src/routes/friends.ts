@@ -176,11 +176,11 @@ friends.post("/api/friends/request", async (c) => {
     await env.DB.batch(setPairStmts(env, me, target.id, "accepted", target.id));
     await checkBadges(env, me);
     await checkBadges(env, target.id);
-    await inBackground(c, notifyUser(env, target.id, { kind: "friend", title: "New friend", body: `${myName} is now your friend.`, path: "/friends" }));
+    await inBackground(c, notifyUser(env, target.id, { kind: "friend", title: "New friend", body: `${myName} is now your friend.`, path: "/app/you/friends" }));
     return c.json({ status: "accepted", friend: { id: target.id, username: target.username } });
   }
   await env.DB.batch(setPairStmts(env, me, target.id, "pending", me));
-  await inBackground(c, notifyUser(env, target.id, { kind: "friend", title: "Friend request", body: `${myName} wants to be your friend.`, path: "/friends" }));
+  await inBackground(c, notifyUser(env, target.id, { kind: "friend", title: "Friend request", body: `${myName} wants to be your friend.`, path: "/app/you/friends" }));
   return c.json({ status: "pending", friend: { id: target.id, username: target.username } }, 201);
 });
 
@@ -195,7 +195,7 @@ friends.post("/api/friends/:id/accept", async (c) => {
   const badges = await checkBadges(env, me);
   await checkBadges(env, them);
   const myName = displayName(await username(env, me));
-  await inBackground(c, notifyUser(env, them, { kind: "friend", title: "Request accepted", body: `${myName} accepted your friend request.`, path: "/friends" }));
+  await inBackground(c, notifyUser(env, them, { kind: "friend", title: "Request accepted", body: `${myName} accepted your friend request.`, path: "/app/you/friends" }));
   return c.json({ status: "accepted", friend: { id: them, username: await username(env, them) }, badges_earned: badges });
 });
 
@@ -380,7 +380,7 @@ friends.post("/api/challenges", async (c) => {
   const ch = await loadChallenge(env, id, u.id);
   await inBackground(
     c,
-    notifyUser(env, input.opponent_id, { kind: "challenge", title: "New challenge", body: `${displayName(ch.creator_username)} challenged you: ${quest.title}.`, path: "/challenges" }),
+    notifyUser(env, input.opponent_id, { kind: "challenge", title: "New challenge", body: `${displayName(ch.creator_username)} challenged you: ${quest.title}.`, path: "/app/you/challenges" }),
   );
   return c.json({ challenge: challengeOut(ch, u.id) }, 201);
 });

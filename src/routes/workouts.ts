@@ -14,7 +14,7 @@ import { rankFor, XP } from "../lib/xp";
 import { rankOut } from "../lib/tasks";
 import { EQUIPMENT, EXERCISE_BY_KEY, EXERCISES, MUSCLE_GROUPS } from "../lib/seed";
 import { prSets, previousBests, round1, totals, type SetLike } from "../lib/workout-math";
-import { blobSql, checkImage, decodeBase64Image, readPhotoBytes } from "../lib/photos";
+import { blobSql, checkImage, checkPhotoCount, decodeBase64Image, MAX_PROGRESS_PHOTOS, readPhotoBytes } from "../lib/photos";
 import { checkPhotoLink, signPhotoLink, SIGNED_PHOTO_PATH } from "../lib/signed";
 
 export const workouts = new Hono<AppEnv>();
@@ -525,6 +525,8 @@ workouts.post("/api/progress-photos", async (c) => {
   if (input.taken_on > todayFor(u)) return fail(c, "validation_failed", "taken_on cannot be in the future.", { fields: ["taken_on"] });
   const bytes = decodeBase64Image(input.image);
   const mime = checkImage(bytes);
+  // R10: at most 24 progress photos per user; the 25th is refused, nothing is deleted.
+  await checkPhotoCount(c.env.DB, u.id, [...PHOTO_KINDS], 1, MAX_PROGRESS_PHOTOS, "progress photos");
   const id = ulid();
   const photoId = ulid();
   const now = nowIso();

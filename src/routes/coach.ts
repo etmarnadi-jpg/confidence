@@ -15,7 +15,7 @@ import { callText, callVision, streamText, type ChatMessage } from "../lib/llm";
 import { moderate } from "../lib/moderation";
 import { readImage, type ScanImage } from "../lib/scan-images";
 import { SCAN_COLS, SCAN_KINDS, scanOut, storeScan, type ScanKind, type ScanRow } from "../lib/scans";
-import { readPhotoBytes } from "../lib/photos";
+import { checkPhotoCount, MAX_SAVED_SCAN_PHOTOS, readPhotoBytes } from "../lib/photos";
 import { PREFILL } from "../prompts/common";
 import { coachContext } from "../lib/coach-context";
 import { VOICE_PROMPTS } from "../lib/seed";
@@ -97,6 +97,7 @@ coach.post("/api/coach/scan/physique", async (c) => {
   const input = await body(c, z.object({ front: image, side: image.optional(), save }).strict());
   const imgs = [readImage(input.front, "front"), ...(input.side ? [readImage(input.side, "side")] : [])];
   const u = await userCtx(c.env, c.get("userId"));
+  if (input.save === true) await checkPhotoCount(c.env.DB, u.id, ["scan"], imgs.length, MAX_SAVED_SCAN_PHOTOS, "saved scan photos");
   const res = await withQuota(c, u, "scan", async () => {
     for (const img of imgs) await moderate(c.env, u.id, "physique", img);
     return callVision(c.env, {
@@ -125,6 +126,7 @@ coach.post("/api/coach/scan/food", async (c) => {
   );
   const imgs = input.image ? [readImage(input.image, "image")] : [];
   const u = await userCtx(c.env, c.get("userId"));
+  if (input.save === true) await checkPhotoCount(c.env.DB, u.id, ["scan"], imgs.length, MAX_SAVED_SCAN_PHOTOS, "saved scan photos");
   const res = await withQuota(c, u, "scan", async () => {
     if (imgs[0]) {
       await moderate(c.env, u.id, "food", imgs[0]);
@@ -160,6 +162,7 @@ coach.post("/api/coach/scan/posture", async (c) => {
   const input = await body(c, z.object({ side: image, save }).strict());
   const imgs = [readImage(input.side, "side")];
   const u = await userCtx(c.env, c.get("userId"));
+  if (input.save === true) await checkPhotoCount(c.env.DB, u.id, ["scan"], imgs.length, MAX_SAVED_SCAN_PHOTOS, "saved scan photos");
   const res = await withQuota(c, u, "scan", async () => {
     await moderate(c.env, u.id, "posture", imgs[0]!);
     return callVision(c.env, {
@@ -182,6 +185,7 @@ coach.post("/api/coach/scan/outfit", async (c) => {
   const input = await body(c, z.object({ image, occasion: z.string().trim().min(2).max(120), save }).strict());
   const imgs = [readImage(input.image, "image")];
   const u = await userCtx(c.env, c.get("userId"));
+  if (input.save === true) await checkPhotoCount(c.env.DB, u.id, ["scan"], imgs.length, MAX_SAVED_SCAN_PHOTOS, "saved scan photos");
   const res = await withQuota(c, u, "scan", async () => {
     await moderate(c.env, u.id, "outfit", imgs[0]!);
     return callVision(c.env, {

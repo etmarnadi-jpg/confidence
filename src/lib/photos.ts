@@ -1,8 +1,20 @@
 import { Buffer } from "node:buffer";
 import { ApiError } from "./errors";
 
-/** D1 rows cap at 2 MB; photos are refused over 1.5 MB (Ethan, 22 Sep 2026). */
-export const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
+/**
+ * Photo storage budget (Phase A, R10): D1 is 500 MB per database on the free plan, so a
+ * photo is refused over 400 KB (the client resizes to 1024 px JPEG q75, 100–300 KB) and
+ * an avatar over 200 KB (256 × 256 JPEG q80, 20–40 KB). Per user at most 24 progress
+ * photos and 24 saved scan photos: the next one is refused (409 photo_limit), nothing
+ * is deleted for the user. 400 MB of photos ≈ 1,500 photos ≈ 60 users at the caps.
+ */
+export const MAX_PHOTO_BYTES = 400 * 1024;
+export const MAX_AVATAR_BYTES = 200 * 1024;
+export const MAX_PROGRESS_PHOTOS = 24;
+export const MAX_SAVED_SCAN_PHOTOS = 24;
+export const PHOTO_BUDGET_MB = 400;
+
+const kb = (n: number) => `${Math.round(n / 1024)} KB`;
 
 export type ImageMime = "image/jpeg" | "image/png" | "image/webp";
 
@@ -19,11 +31,11 @@ export function sniffMime(b: Uint8Array): ImageMime | null {
 }
 
 /** base64 (optionally a data: URL) → bytes. Throws the §2 errors. */
-export function decodeBase64Image(input: string): Uint8Array {
+export function decodeBase64Image(input: string, max: number = MAX_PHOTO_BYTES): Uint8Array {
   const comma = input.startsWith("data:") ? input.indexOf(",") : -1;
   const b64 = (comma >= 0 ? input.slice(comma + 1) : input).replace(/\s+/g, "");
   // Size check before decoding: 4 base64 chars carry 3 bytes.
-  if (Math.floor((b64.length * 3) / 4) > MAX_PHOTO_BYTES + 3) tooLarge();
+  if (Math.floor((b64.length * 3) / 4) > max + 3) tooLarge(max);
   if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64)) {
     throw new ApiError("bad_photo", "The image is not valid base64.");
   }
@@ -32,18 +44,29 @@ export function decodeBase64Image(input: string): Uint8Array {
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 }
 
-export function checkImage(bytes: Uint8Array): ImageMime {
+export function checkImage(bytes: Uint8Array, max: number = MAX_PHOTO_BYTES): ImageMime {
   if (bytes.length === 0) throw new ApiError("bad_photo", "The image is empty.");
-  if (bytes.length > MAX_PHOTO_BYTES) tooLarge();
+  if (bytes.length > max) tooLarge(max);
   const mime = sniffMime(bytes);
   if (!mime) throw new ApiError("bad_photo", "Send a JPEG, PNG or WebP image.");
   return mime;
 }
 
-function tooLarge(): never {
-  throw new ApiError("photo_too_large", "The photo is over 1.5 MB. Send a smaller one (1024 px JPEG).", {
-    max_bytes: MAX_PHOTO_BYTES,
-  });
+export function tooLarge(max: number = MAX_PHOTO_BYTES): never {
+  const hint = max === MAX_AVATAR_BYTES ? "a 256 px JPEG" : "a 1024 px JPEG";
+  throw new ApiError("photo_too_large", `The photo is over ${kb(max)}. Send a smaller one (${hint}).`, { max_bytes: max });
+}
+
+/** 409 photo_limit when the user already keeps `max` photos of these kinds and wants to add `adding` more. */
+export async function checkPhotoCount(db: D1Database, userId: string, kinds: string[], adding: number, max: number, what: string): Promise<void> {
+  if (adding <= 0) return;
+  const r = await db
+    .prepare(`SELECT COUNT(*) AS n FROM photos WHERE user_id = ? AND kind IN (${kinds.map(() => "?").join(", ")})`)
+    .bind(userId, ...kinds)
+    .first<{ n: number }>();
+  if ((r?.n ?? 0) + adding > max) {
+    throw new ApiError("photo_limit", `You keep ${max} ${what} at most. Delete one to add another.`, { limit: max });
+  }
 }
 
 // ---------------------------------------------------------------- photo bytes in and out of D1, cheaply
@@ -53,6 +76,7 @@ function tooLarge(): never {
 // (1,400,000 hex characters) and SQLite joins / splits them.
 
 const CHUNK = 700_000;
+const LEGACY_MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
 
 /** SQL expression + hex arguments that write `bytes` as a BLOB: CAST(unhex(?) || unhex(?) AS BLOB). */
 export function blobSql(bytes: Uint8Array): { sql: string; args: string[] } {
@@ -75,7 +99,8 @@ export async function readPhotoBytes(db: D1Database, photoId: string, userId: st
 export async function readPhotosBytes(db: D1Database, photoIds: string[], userId: string): Promise<Map<string, Uint8Array>> {
   const out = new Map<string, Uint8Array>();
   if (!photoIds.length) return out;
-  const parts = Math.ceil(MAX_PHOTO_BYTES / CHUNK);
+  // Chunks for the largest photo ever allowed (1.5 MB before Phase A), so an older photo still reads whole.
+  const parts = Math.ceil(LEGACY_MAX_PHOTO_BYTES / CHUNK);
   // Chunk numbers from a recursive CTE, not a UNION per chunk: D1 refuses a compound
   // SELECT with more than a few terms ("too many terms in compound SELECT").
   const sql = `WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM c WHERE i < ${parts - 1})

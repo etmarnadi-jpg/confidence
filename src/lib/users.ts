@@ -60,13 +60,15 @@ interface ProfileRow {
   updated_at: string | null;
   username: string | null;
   timezone: string | null;
+  notify_streak_risk: number | null;
+  notify_plan_ready: number | null;
 }
 
 export async function loadProfile(env: Env, userId: string) {
   const r = await env.DB.prepare(
     `SELECT p.name, p.avatar_key, p.goals, p.units, p.height_cm, p.weight_kg, p.notify_morning,
             p.notify_evening, p.muted, p.confidence_score, p.current_program_id, p.program_started_on,
-            p.minutes_per_day, p.updated_at, u.username, u.timezone
+            p.minutes_per_day, p.updated_at, u.username, u.timezone, p.notify_streak_risk, p.notify_plan_ready
        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
       WHERE u.id = ?`,
   )
@@ -93,6 +95,9 @@ export async function loadProfile(env: Env, userId: string) {
     notify_morning: r.notify_morning ?? "07:30",
     notify_evening: r.notify_evening ?? "20:00",
     muted: r.muted === 1,
+    // R9: the Settings reminder switches (on unless turned off).
+    notify_streak_risk: r.notify_streak_risk !== 0,
+    notify_plan_ready: r.notify_plan_ready !== 0,
     confidence_score: r.confidence_score,
     current_program_id: r.current_program_id,
     program_started_on: r.program_started_on,

@@ -143,7 +143,7 @@ interface Planned {
   path: string;
 }
 
-async function scheduledNotifications(env: Env, users: (NotifyUser & { email: string })[], now: Date) {
+async function scheduledNotifications(env: Env, users: (NotifyUser & { email: string; notify_streak_risk?: number | null })[], now: Date) {
   const due = dueThisHour(users, now);
   const byId = new Map(users.map((u) => [u.id, u]));
   const planned: Planned[] = [];
@@ -168,11 +168,12 @@ async function scheduledNotifications(env: Env, users: (NotifyUser & { email: st
       const done = s?.done ?? 0;
       const key = `${d.date}T${String(d.hour).padStart(2, "0")}`;
       // Streak at risk: nothing done today and the streak is alive through yesterday.
-      const risk = d.kinds.includes("streak_risk") && done === 0 && (s?.streak ?? 0) > 0 && s?.last_active === addDays(d.date, -1);
-      if (risk) planned.push({ user_id: d.user_id, email: u.email, kind: "streak_risk", scheduled_for: key, title: "Streak at risk", body: streakRiskText(s!.streak!), path: "/" });
-      if (d.kinds.includes("morning")) planned.push({ user_id: d.user_id, email: u.email, kind: "morning", scheduled_for: key, title: "Good morning", body: morningText(total), path: "/" });
+      // R9: skipped when the user turned the streak-at-risk switch off.
+      const risk = d.kinds.includes("streak_risk") && u.notify_streak_risk !== 0 && done === 0 && (s?.streak ?? 0) > 0 && s?.last_active === addDays(d.date, -1);
+      if (risk) planned.push({ user_id: d.user_id, email: u.email, kind: "streak_risk", scheduled_for: key, title: "Streak at risk", body: streakRiskText(s!.streak!), path: "/app" });
+      if (d.kinds.includes("morning")) planned.push({ user_id: d.user_id, email: u.email, kind: "morning", scheduled_for: key, title: "Good morning", body: morningText(total), path: "/app" });
       // One evening message: the streak warning replaces the review in the same hour.
-      if (d.kinds.includes("evening") && !risk) planned.push({ user_id: d.user_id, email: u.email, kind: "evening", scheduled_for: key, title: "Evening review", body: eveningText(Math.max(0, total - done), total), path: "/" });
+      if (d.kinds.includes("evening") && !risk) planned.push({ user_id: d.user_id, email: u.email, kind: "evening", scheduled_for: key, title: "Evening review", body: eveningText(Math.max(0, total - done), total), path: "/app" });
     }
   }
 
@@ -183,13 +184,14 @@ async function scheduledNotifications(env: Env, users: (NotifyUser & { email: st
        JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL AND u.age_confirmed_at IS NOT NULL
        LEFT JOIN profiles pf ON pf.user_id = p.user_id
        LEFT JOIN notifications n ON n.user_id = p.user_id AND n.kind = 'plan_ready' AND n.scheduled_for = p.week_start
-      WHERE p.week_start = ? AND p.source IN ('model', 'fallback') AND COALESCE(pf.muted, 0) = 0 AND n.id IS NULL
+      WHERE p.week_start = ? AND p.source IN ('model', 'fallback') AND COALESCE(pf.muted, 0) = 0
+        AND COALESCE(pf.notify_plan_ready, 1) = 1 AND n.id IS NULL
       LIMIT ?`,
   )
     .bind(week, SEND_CAP)
     .all<{ user_id: string; week_start: string; email: string }>();
   for (const p of pr.results) {
-    planned.push({ user_id: p.user_id, email: p.email, kind: "plan_ready", scheduled_for: p.week_start, title: "Your week is planned", body: "Your plan for this week is ready.", path: "/" });
+    planned.push({ user_id: p.user_id, email: p.email, kind: "plan_ready", scheduled_for: p.week_start, title: "Your week is planned", body: "Your plan for this week is ready.", path: "/app" });
   }
 
   const capped = planned.length > SEND_CAP;
@@ -238,13 +240,13 @@ export async function runHourly(env: Env, opts: { weekly?: boolean; now?: Date }
   out.cleanup = await cleanup(env, now).catch(errOf);
   out.challenges = await settleChallenges(env, now).catch(errOf);
 
-  let users: (NotifyUser & { email: string })[] = [];
+  let users: (NotifyUser & { email: string; notify_streak_risk?: number | null })[] = [];
   try {
     const r = await env.DB.prepare(
-      `SELECT u.id, u.email, u.timezone, p.notify_morning, p.notify_evening, p.muted
+      `SELECT u.id, u.email, u.timezone, p.notify_morning, p.notify_evening, p.muted, p.notify_streak_risk
          FROM users u JOIN profiles p ON p.user_id = u.id
         WHERE u.deleted_at IS NULL AND u.age_confirmed_at IS NOT NULL LIMIT 5000`,
-    ).all<NotifyUser & { email: string }>();
+    ).all<NotifyUser & { email: string; notify_streak_risk: number | null }>();
     users = r.results;
   } catch (err) {
     out.streak = errOf(err);

@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 /**
  * Every table that holds a user's rows, for export (§4.3 GET /api/export) and
  * account delete (§4.3 DELETE /api/account). Later phases add their tables
@@ -16,8 +14,8 @@ export interface UserTable {
   omit?: string[];
   /** Column list for the export's SELECT (default `*`). */
   select?: string;
-  /** The `photos` table: `bytes` is read separately as hex chunks and exported as base64. */
-  photoBytes?: boolean;
+  /** The `photos` table (R12): listed by id and URL, the bytes are never embedded in the export. */
+  photoUrls?: boolean;
   /** Rows per page when streaming the export. */
   page?: number;
   /** More columns that also hold the user's id (a row about two people). */
@@ -33,6 +31,8 @@ export function userWhere(t: UserTable, forDelete: boolean): string {
 }
 
 export const USER_TABLES: UserTable[] = [
+  // Phase A (R3): the days a streak freeze covered.
+  { table: "streak_freezes", column: "user_id", by: "user_id" },
   // Phase 5. Friendships and challenges involve two people: a delete removes
   // both sides; the export shows the user's own friendship rows and every
   // challenge they are in.
@@ -72,7 +72,16 @@ export const USER_TABLES: UserTable[] = [
   { table: "usage_counters", column: "user_id", by: "user_id" },
   { table: "model_calls", column: "user_id", by: "user_id" },
   // Phase 1
-  { table: "photos", column: "user_id", by: "user_id", select: "id, user_id, kind, mime, NULL AS bytes, created_at, updated_at", photoBytes: true, page: 2 },
+  {
+    table: "photos",
+    column: "user_id",
+    by: "user_id",
+    select:
+      "id, user_id, kind, mime, length(bytes) AS size_bytes, created_at, updated_at, " +
+      "(SELECT s.id FROM scans s, json_each(s.photo_keys) j WHERE s.user_id = photos.user_id AND j.value = photos.id LIMIT 1) AS scan_id, " +
+      "(SELECT pp.id FROM progress_photos pp WHERE pp.user_id = photos.user_id AND pp.photo_id = photos.id LIMIT 1) AS progress_photo_id",
+    photoUrls: true,
+  },
   { table: "invite_codes", column: "owner_user_id", by: "user_id" },
   { table: "profiles", column: "user_id", by: "user_id" },
   { table: "sessions", column: "user_id", by: "user_id", omit: ["token_hash"] },
@@ -92,7 +101,64 @@ export function blobToBytes(v: unknown): Uint8Array {
   return new Uint8Array(0);
 }
 
-/** Native base64 (nodejs_compat Buffer): a JS loop costs ~200 ms CPU on a 1.5 MB photo. */
-export function bytesToBase64(bytes: Uint8Array): string {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+// ---------------------------------------------------------------- D1 statement counter (Phase A, R2)
+// The free plan allows 50 D1 statements per Worker invocation. The app calls
+// `c.env.DB` everywhere, so the first middleware swaps in this wrapper once per
+// request; it counts every executed first/run/all/raw, every statement inside a
+// batch, and exec, and the request log line prints the count as `d1`.
+
+export interface D1Counter {
+  n: number;
+}
+
+class CountingStatement {
+  constructor(
+    readonly real: D1PreparedStatement,
+    private readonly ctr: D1Counter,
+  ) {}
+  bind(...values: unknown[]): CountingStatement {
+    return new CountingStatement(this.real.bind(...values), this.ctr);
+  }
+  first<T = unknown>(col?: string): Promise<T | null> {
+    this.ctr.n++;
+    return col === undefined ? this.real.first<T>() : this.real.first<T>(col);
+  }
+  run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    this.ctr.n++;
+    return this.real.run<T>();
+  }
+  all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    this.ctr.n++;
+    return this.real.all<T>();
+  }
+  raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
+    this.ctr.n++;
+    return (this.real.raw as (o?: { columnNames?: boolean }) => Promise<T[]>)(options);
+  }
+}
+
+class CountingDatabase {
+  constructor(
+    private readonly real: D1Database,
+    private readonly ctr: D1Counter,
+  ) {}
+  prepare(query: string): CountingStatement {
+    return new CountingStatement(this.real.prepare(query), this.ctr);
+  }
+  batch<T = unknown>(statements: (D1PreparedStatement | CountingStatement)[]): Promise<D1Result<T>[]> {
+    this.ctr.n += statements.length;
+    return this.real.batch<T>(statements.map((s) => (s instanceof CountingStatement ? s.real : s)));
+  }
+  exec(query: string): Promise<D1ExecResult> {
+    this.ctr.n++;
+    return this.real.exec(query);
+  }
+  dump(): Promise<ArrayBuffer> {
+    return this.real.dump();
+  }
+}
+
+/** A D1Database that counts statements into `ctr`. Typed as D1Database so every helper takes it unchanged. */
+export function countingDb(real: D1Database, ctr: D1Counter): D1Database {
+  return new CountingDatabase(real, ctr) as unknown as D1Database;
 }

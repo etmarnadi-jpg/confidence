@@ -11,6 +11,7 @@ import { inviteOnly } from "../lib/settings";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
+import { pendingAnswers, upsertAnswersStmt } from "../lib/quiz-answers";
 
 export const auth = new Hono<AppEnv>();
 
@@ -32,9 +33,12 @@ function wantsJson(accept: string | undefined): boolean {
   return (accept ?? "").toLowerCase().includes("application/json");
 }
 
-// POST /api/auth/magic-link { email, invite_code? } → { sent: true }
+// POST /api/auth/magic-link { email, invite_code?, quiz_answers? } → { sent: true }
+// Phase A (R8): quiz answers (same per-step checks as PUT /api/quiz/answers, at most
+// 8 KB) travel on the link and are saved when it is opened, on whatever device.
+const magicLinkBody = z.object({ email, invite_code: inviteCode, quiz_answers: pendingAnswers.optional() }).strict();
 auth.post("/api/auth/magic-link", async (c) => {
-  const input = await body(c, z.object({ email, invite_code: inviteCode }).strict());
+  const input = await body(c, magicLinkBody);
   const env = c.env;
   const now = nowIso();
   const code = input.invite_code || null;
@@ -50,10 +54,10 @@ auth.post("/api/auth/magic-link", async (c) => {
   const token = randomToken();
   const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60_000).toISOString();
   await env.DB.prepare(
-    `INSERT INTO magic_links (id, email, token_hash, expires_at, used_at, invite_code, created_at, updated_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
+    `INSERT INTO magic_links (id, email, token_hash, expires_at, used_at, invite_code, pending_answers, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   )
-    .bind(ulid(), input.email, await tokenHash(env, "ml", token), expires, code, now, now)
+    .bind(ulid(), input.email, await tokenHash(env, "ml", token), expires, code, input.quiz_answers ? JSON.stringify(input.quiz_answers) : null, now, now)
     .run();
 
   const verifyUrl = `${env.APP_ORIGIN}/api/auth/verify?token=${token}`;
@@ -91,10 +95,10 @@ auth.get("/api/auth/verify", async (c) => {
   const link = await env.DB.prepare(
     `UPDATE magic_links SET used_at = ?, updated_at = ?
       WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-      RETURNING email, invite_code`,
+      RETURNING id, email, invite_code, pending_answers`,
   )
     .bind(now, now, await tokenHash(env, "ml", parsed.data.token), now)
-    .first<{ email: string; invite_code: string | null }>();
+    .first<{ id: string; email: string; invite_code: string | null; pending_answers: string | null }>();
   if (!link) return bad("invalid_link", "This sign-in link has expired or was already used. Ask for a new one.");
 
   let user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(link.email).first<{ id: string }>();
@@ -117,6 +121,10 @@ auth.get("/api/auth/verify", async (c) => {
     // §4.12: a friend's invite code makes the two of you friends straight away.
     if (owner) await makeFriends(env, user.id, owner);
   }
+
+  // R8: answers that came with the link are saved for a user who has no score yet
+  // (never over a finished quiz). quiz/complete is NOT run here: it needs the 18+ step.
+  if (link.pending_answers) await applyPendingAnswers(env, user.id, link.id, link.pending_answers);
 
   const token = await createSession(c, user.id);
   if (!json) return c.redirect(`${env.APP_ORIGIN}/?signed_in=1`, 302);
@@ -175,9 +183,28 @@ auth.post("/api/auth/logout-all", async (c) => {
 });
 
 auth.get("/api/auth/me", async (c) => {
-  const profile = await loadProfile(c.env, c.get("userId"));
-  return c.json({ user: publicUser(c.get("user")), profile });
+  const userId = c.get("userId");
+  const [profile, answers] = await Promise.all([
+    loadProfile(c.env, userId),
+    c.env.DB.prepare("SELECT EXISTS (SELECT 1 FROM quiz_answers WHERE user_id = ?) AS has").bind(userId).first<{ has: number }>(),
+  ]);
+  // R8 / FULL-BUILD §1.5: the shell decides /app, "save the plan" or /start from this.
+  const onboarding = { has_answers: answers?.has === 1, has_score: profile?.confidence_score !== null && profile?.confidence_score !== undefined };
+  return c.json({ user: publicUser(c.get("user")), profile, onboarding });
 });
+
+/** Copies a link's pending answers into quiz_answers unless the user already has a score; clears them from the link row. */
+async function applyPendingAnswers(env: AppEnv["Bindings"], userId: string, linkId: string, raw: string): Promise<void> {
+  const clear = env.DB.prepare("UPDATE magic_links SET pending_answers = NULL WHERE id = ?").bind(linkId);
+  const scored = await env.DB.prepare("SELECT confidence_score FROM profiles WHERE user_id = ?").bind(userId).first<{ confidence_score: number | null }>();
+  let answers: Record<string, unknown> | null = null;
+  if (scored?.confidence_score === null || scored?.confidence_score === undefined) {
+    const parsed = pendingAnswers.safeParse((() => { try { return JSON.parse(raw); } catch { return null; } })());
+    if (parsed.success) answers = parsed.data;
+  }
+  const upsert = answers ? upsertAnswersStmt(env, userId, answers) : null;
+  await env.DB.batch(upsert ? [upsert, clear] : [clear]);
+}
 
 auth.post("/api/auth/confirm-age", async (c) => {
   await body(c, z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict());

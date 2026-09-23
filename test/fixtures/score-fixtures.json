@@ -1,0 +1,175 @@
+{
+  "note": "BACKEND-REST-SPEC R1: five complete quiz answer sets with the expected overall score and the four bars (fitness, mindset, social, looks). The backend (test/unit/score.test.ts) and the front end (src/score.ts) both assert this file.",
+  "cases": [
+    {
+      "label": "all missing",
+      "answers": {},
+      "expected": {
+        "score": 56,
+        "bars": {
+          "fitness": 64,
+          "mindset": 55,
+          "social": 50,
+          "looks": 70
+        }
+      }
+    },
+    {
+      "label": "all maximum",
+      "answers": {
+        "age_18": true,
+        "goals": [
+          "social",
+          "fitness",
+          "mindset",
+          "looks"
+        ],
+        "confidence_now": 10,
+        "scary_situations": [],
+        "speaking_confidence": 10,
+        "social_frequency": "daily",
+        "gym_days": 7,
+        "workout_experience": "advanced",
+        "sleep_hours": 8,
+        "posture": [
+          "none"
+        ],
+        "height_weight": {
+          "height_cm": 180,
+          "weight_kg": 78
+        },
+        "style_confidence": 10,
+        "phone_hours": 0,
+        "distraction": "none",
+        "stress_level": 1,
+        "chronotype": "morning",
+        "minutes_per_day": 60,
+        "name": "Sam",
+        "confident_you_text": "Calm in any room.",
+        "program": "foundation-fitness"
+      },
+      "expected": {
+        "score": 100,
+        "bars": {
+          "fitness": 100,
+          "mindset": 100,
+          "social": 100,
+          "looks": 100
+        }
+      }
+    },
+    {
+      "label": "posture none, style missing",
+      "answers": {
+        "age_18": true,
+        "goals": [
+          "looks"
+        ],
+        "confidence_now": 5,
+        "speaking_confidence": 5,
+        "gym_days": 3,
+        "sleep_hours": 7,
+        "posture": [
+          "none"
+        ],
+        "phone_hours": 3,
+        "minutes_per_day": 30,
+        "program": "social-starter"
+      },
+      "expected": {
+        "score": 64,
+        "bars": {
+          "fitness": 82,
+          "mindset": 65,
+          "social": 46,
+          "looks": 70
+        }
+      }
+    },
+    {
+      "label": "four posture complaints, style 1",
+      "answers": {
+        "age_18": true,
+        "goals": [
+          "fitness",
+          "looks"
+        ],
+        "confidence_now": 3,
+        "scary_situations": [
+          "dating",
+          "groups"
+        ],
+        "speaking_confidence": 2,
+        "gym_days": 0,
+        "sleep_hours": 5,
+        "posture": [
+          "rounded_shoulders",
+          "forward_head",
+          "lower_back",
+          "slouching"
+        ],
+        "style_confidence": 1,
+        "phone_hours": 9,
+        "distraction": "videos",
+        "chronotype": "night",
+        "minutes_per_day": 10,
+        "program": "foundation-fitness"
+      },
+      "expected": {
+        "score": 22,
+        "bars": {
+          "fitness": 15,
+          "mindset": 23,
+          "social": 27,
+          "looks": 0
+        }
+      }
+    },
+    {
+      "label": "typical",
+      "answers": {
+        "age_18": true,
+        "goals": [
+          "social",
+          "fitness"
+        ],
+        "confidence_now": 4,
+        "scary_situations": [
+          "public_speaking",
+          "dating",
+          "groups"
+        ],
+        "speaking_confidence": 3,
+        "social_frequency": "monthly",
+        "gym_days": 2,
+        "workout_experience": "beginner",
+        "sleep_hours": 6.5,
+        "posture": [
+          "rounded_shoulders"
+        ],
+        "height_weight": {
+          "height_cm": 178,
+          "weight_kg": 74
+        },
+        "style_confidence": 5,
+        "phone_hours": 5,
+        "distraction": "social_media",
+        "stress_level": 6,
+        "chronotype": "night",
+        "minutes_per_day": 30,
+        "name": "Priya",
+        "confident_you_text": "Walks into a room and starts talking.",
+        "program": "social-starter"
+      },
+      "expected": {
+        "score": 48,
+        "bars": {
+          "fitness": 61,
+          "mindset": 50,
+          "social": 33,
+          "looks": 57
+        }
+      }
+    }
+  ]
+}

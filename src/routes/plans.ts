@@ -4,7 +4,8 @@ import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
-import { addDays, isDate, isoWeekday, mondayOf, weekDates } from "../lib/dates";
+import { addDays, isDate, isoWeekday, localMidnightUtc, mondayOf, weekDates } from "../lib/dates";
+import { fourBars } from "../lib/score";
 import { body, q, query } from "../lib/validate";
 import {
   donePct,
@@ -60,7 +61,8 @@ plans.get("/api/plan/today", async (c) => {
   const weekStart = mondayOf(today);
   const { plan, tasks, days } = await weekView(c, u, weekStart, true);
   const todays = tasks.filter((t) => t.date === today);
-  const [total, streak] = await Promise.all([xpTotal(c.env, u.id), loadStreak(c.env, u.id)]);
+  const [total, streak, extra] = await Promise.all([xpTotal(c.env, u.id), loadStreak(c.env, u.id), todayExtras(c.env, u, weekStart)]);
+  const streakDays = currentStreak(streak, today);
   return c.json({
     date: today,
     week_start: weekStart,
@@ -73,9 +75,55 @@ plans.get("/api/plan/today", async (c) => {
     slots: groupSlots(todays),
     program: currentProgram(u),
     rank: rankOut(total),
-    streak: currentStreak(streak, today),
+    streak: streakDays,
+    // Phase A (R2): the top row's score and the week panel. Nothing above changed.
+    confidence: extra.confidence,
+    week_totals: { streak_days: streakDays, ...extra.totals },
   });
 });
+
+/**
+ * R2: the latest confidence row (this week or earlier) and the one before it, and this
+ * week's totals since the user's local Monday midnight. Two D1 statements in one batch.
+ */
+async function todayExtras(env: AppEnv["Bindings"], u: UserCtx, weekStart: string) {
+  const from = localMidnightUtc(u.timezone, weekStart);
+  const [hist, tot] = await env.DB.batch([
+    env.DB.prepare(
+      "SELECT week_start, score, social, fitness, mindset, looks FROM confidence_history WHERE user_id = ? AND week_start <= ? ORDER BY week_start DESC LIMIT 2",
+    ).bind(u.id, weekStart),
+    env.DB.prepare(
+      `SELECT (SELECT COALESCE(SUM(amount), 0) FROM xp_events WHERE user_id = ?1 AND created_at >= ?2) AS xp,
+              (SELECT COUNT(*) FROM workouts WHERE user_id = ?1 AND ended_at IS NOT NULL AND date >= ?3) AS workouts,
+              (SELECT COALESCE(SUM(MIN(length_min, (julianday(ended_at) - julianday(started_at)) * 1440.0)), 0)
+                 FROM focus_sessions WHERE user_id = ?1 AND status IN ('done', 'broken') AND ended_at IS NOT NULL AND date >= ?3) AS focus,
+              (SELECT answer FROM quiz_answers WHERE user_id = ?1 AND question_key = 'gym_days') AS gym`,
+    ).bind(u.id, from, weekStart),
+  ]);
+  type Hist = { week_start: string; score: number; social: number; fitness: number; mindset: number; looks: number | null };
+  const [last, prev] = (hist?.results ?? []) as Hist[];
+  const t = ((tot?.results ?? [])[0] ?? {}) as { xp?: number; workouts?: number; focus?: number; gym?: string | null };
+  let gym = 3;
+  try {
+    const g = t.gym ? Number(JSON.parse(t.gym)) : NaN;
+    if (Number.isFinite(g)) gym = Math.min(7, Math.max(1, Math.round(g)));
+  } catch {
+    gym = 3;
+  }
+  return {
+    confidence: {
+      score: last?.score ?? null,
+      delta_vs_last_week: last && prev ? last.score - prev.score : null,
+      bars: fourBars(last ?? null, last?.looks ?? null),
+    },
+    totals: {
+      xp_this_week: t.xp ?? 0,
+      workouts_done: t.workouts ?? 0,
+      workouts_goal: gym,
+      focus_minutes: Math.round(t.focus ?? 0),
+    },
+  };
+}
 
 // GET /api/plan/week?week_start=YYYY-MM-DD (a Monday; default this week)
 plans.get("/api/plan/week", async (c) => {

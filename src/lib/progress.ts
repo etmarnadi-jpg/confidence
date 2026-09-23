@@ -41,16 +41,19 @@ export async function loadStreak(env: Env, userId: string): Promise<StreakState>
 }
 
 export async function saveStreak(env: Env, userId: string, s: StreakState): Promise<void> {
+  await saveStreakStmt(env, userId, s).run();
+}
+
+/** The upsert of a user's streak row, for a batch (R3: the freeze writes it with its calendar row). */
+export function saveStreakStmt(env: Env, userId: string, s: StreakState): D1PreparedStatement {
   const now = nowIso();
-  await env.DB.prepare(
+  return env.DB.prepare(
     `INSERT INTO streaks (id, user_id, current, longest, last_active_date, freeze_available_week, freezes_used, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET current = excluded.current, longest = excluded.longest,
        last_active_date = excluded.last_active_date, freeze_available_week = excluded.freeze_available_week,
        freezes_used = excluded.freezes_used, updated_at = excluded.updated_at`,
-  )
-    .bind(ulid(), userId, s.current, s.longest, s.last_active_date, s.freeze_available_week, s.freezes_used, now, now)
-    .run();
+  ).bind(ulid(), userId, s.current, s.longest, s.last_active_date, s.freeze_available_week, s.freezes_used, now, now);
 }
 
 /**

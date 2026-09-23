@@ -1,11 +1,13 @@
 {
   "name": "confidence-api",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
-    "deploy:test": "wrangler deploy --env test",
+    "build:web": "node ops/build-web.mjs",
+    "build:web:test": "node ops/build-web.mjs --test",
+    "deploy": "npm run build:web && wrangler deploy",
+    "deploy:test": "npm run build:web:test && wrangler deploy --env test",
     "migrate": "wrangler d1 migrations apply confidence --remote",
     "migrate:test": "wrangler d1 migrations apply confidence-test --remote --env test",
     "test": "node test/run.mjs",
@@ -28,6 +30,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260921.1",
     "typescript": "^5.7.3",
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.136.0"
   }
 }

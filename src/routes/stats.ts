@@ -6,6 +6,7 @@ import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { addDays, localMidnightUtc, mondayOf } from "../lib/dates";
 import { todayFor, userCtx } from "../lib/plans";
+import { fourBars } from "../lib/score";
 
 export const stats = new Hono<AppEnv>();
 gate(stats, "/api/stats");
@@ -27,7 +28,7 @@ stats.get("/api/stats/overview", async (c) => {
   const scanFrom = new Date(Date.parse(localMidnightUtc(u.timezone, dayFrom))).toISOString();
 
   const [conf, comp, xp, wk, cal, scans] = await env.DB.batch([
-    env.DB.prepare("SELECT week_start, score, social, fitness, mindset FROM confidence_history WHERE user_id = ? AND week_start BETWEEN ? AND ? ORDER BY week_start").bind(u.id, first, thisWeek),
+    env.DB.prepare("SELECT week_start, score, social, fitness, mindset, looks FROM confidence_history WHERE user_id = ? AND week_start BETWEEN ? AND ? ORDER BY week_start").bind(u.id, first, thisWeek),
     env.DB.prepare(
       `SELECT pt.date, COUNT(*) AS n, SUM(CASE WHEN tc.status = 'done' THEN 1 ELSE 0 END) AS done
          FROM plan_tasks pt LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
@@ -65,10 +66,11 @@ stats.get("/api/stats/overview", async (c) => {
   return c.json({
     today,
     weeks,
-    confidence: (conf!.results as { week_start: string; score: number; social: number; fitness: number; mindset: number }[]).map((r) => ({
+    // Four bars, fitness / mindset / social / looks (R1); looks is null on rows from before Phase A.
+    confidence: (conf!.results as { week_start: string; score: number; social: number; fitness: number; mindset: number; looks: number | null }[]).map((r) => ({
       week_start: r.week_start,
       score: r.score,
-      bars: { social: r.social, fitness: r.fitness, mindset: r.mindset },
+      bars: fourBars(r, r.looks),
     })),
     // Tasks up to today only; a week with no tasks is null (no plan), not 0.
     completion_pct: weeks.map((w) => {

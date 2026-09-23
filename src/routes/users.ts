@@ -3,11 +3,12 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { hmacHex } from "../lib/crypto";
-import { bytesToBase64, existingTables, USER_TABLES, userWhere } from "../lib/db";
+import { existingTables, USER_TABLES, userWhere } from "../lib/db";
+import { signPhotoLink } from "../lib/signed";
 import { sendEmail } from "../lib/email";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
-import { blobSql, checkImage, decodeBase64Image, MAX_PHOTO_BYTES, readPhotoBytes, readPhotosBytes } from "../lib/photos";
+import { blobSql, checkImage, decodeBase64Image, MAX_AVATAR_BYTES, readPhotoBytes, tooLarge } from "../lib/photos";
 import { clearSessionCookie } from "../lib/session";
 import { GOALS, isValidTimezone, loadProfile } from "../lib/users";
 import { body } from "../lib/validate";
@@ -43,6 +44,8 @@ const profilePatch = z
     notify_morning: hhmm,
     notify_evening: hhmm,
     muted: z.boolean(),
+    notify_streak_risk: z.boolean(),
+    notify_plan_ready: z.boolean(),
     minutes_per_day: z.number().int().min(5).max(240).nullable(),
   })
   .partial()
@@ -74,6 +77,9 @@ users.patch("/api/profile", async (c) => {
   }
   if (input.goals !== undefined) (profSets.push("goals = ?"), profArgs.push(JSON.stringify([...new Set(input.goals)])));
   if (input.muted !== undefined) (profSets.push("muted = ?"), profArgs.push(input.muted ? 1 : 0));
+  for (const k of ["notify_streak_risk", "notify_plan_ready"] as const) {
+    if (input[k] !== undefined) (profSets.push(`${k} = ?`), profArgs.push(input[k] ? 1 : 0));
+  }
 
   const stmts: D1PreparedStatement[] = [];
   if (userSets.length) {
@@ -111,12 +117,8 @@ users.put("/api/profile/avatar", async (c) => {
   const env = c.env;
   const userId = c.get("userId");
   const length = Number(c.req.header("content-length") ?? "0");
-  // base64 inflates by 4/3; allow some slack for JSON or multipart framing.
-  if (length > Math.ceil(MAX_PHOTO_BYTES * 1.4) + 4096) {
-    throw new ApiError("photo_too_large", "The photo is over 1.5 MB. Send a smaller one (1024 px JPEG).", {
-      max_bytes: MAX_PHOTO_BYTES,
-    });
-  }
+  // base64 inflates by 4/3; allow some slack for JSON or multipart framing. R10: avatars ≤ 200 KB.
+  if (length > Math.ceil(MAX_AVATAR_BYTES * 1.4) + 4096) tooLarge(MAX_AVATAR_BYTES);
 
   let bytes: Uint8Array;
   const type = (c.req.header("content-type") ?? "").toLowerCase();
@@ -129,9 +131,9 @@ users.put("/api/profile/avatar", async (c) => {
     bytes = new Uint8Array(await (file as File).arrayBuffer());
   } else {
     const input = await body(c, z.object({ image: z.string().min(8) }).strict());
-    bytes = decodeBase64Image(input.image);
+    bytes = decodeBase64Image(input.image, MAX_AVATAR_BYTES);
   }
-  const mime = checkImage(bytes);
+  const mime = checkImage(bytes, MAX_AVATAR_BYTES);
 
   const id = ulid();
   const now = nowIso();
@@ -194,7 +196,8 @@ users.get("/api/export", async (c) => {
         controller.enqueue(
           enc.encode(`{"exported_at":${JSON.stringify(nowIso())},"user_id":${JSON.stringify(user.id)},"tables":{`),
         );
-        // First page of every table in ONE D1 batch (Phase 6: ~40 separate queries cost ~20 ms CPU).
+        // First page of every table in ONE D1 batch (Phase 6: ~40 separate queries cost ~20 ms CPU),
+        // then each table is written out as it is read, page by page.
         const selectPage = (t: (typeof tables)[number], offset: number) =>
           env.DB.prepare(`SELECT ${t.select ?? "*"} FROM ${t.table} WHERE ${userWhere(t, false)} ORDER BY rowid LIMIT ?2 OFFSET ?3`).bind(
             t.by === "email" ? user.email : user.id,
@@ -211,17 +214,11 @@ users.get("/api/export", async (c) => {
           let firstRow = true;
           let rows = first[ti]!.results;
           for (;;) {
-            // Photo bytes: read as hex chunks, one query per page (a BLOB comes back as a number
-            // array: ~90 ms CPU per 1.5 MB) and spliced in as base64, which needs no JSON escaping.
-            const photoBytes = t.photoBytes ? await readPhotosBytes(env.DB, rows.map((r) => String(r.id)), user.id) : null;
             for (const row of rows) {
               for (const col of t.omit ?? []) delete row[col];
-              let text = JSON.stringify(row);
-              if (photoBytes) {
-                const b = photoBytes.get(String(row.id));
-                text = text.replace('"bytes":null', `"bytes":${b ? `"${bytesToBase64(b)}"` : "null"}`);
-              }
-              controller.enqueue(enc.encode(`${firstRow ? "" : ","}${text}`));
+              // R12: a photo is listed by id and the URL that serves it; its bytes are never embedded.
+              if (t.photoUrls) await photoUrl(env.SESSION_SECRET, row);
+              controller.enqueue(enc.encode(`${firstRow ? "" : ","}${JSON.stringify(row)}`));
               firstRow = false;
             }
             if (rows.length < page) break;
@@ -247,6 +244,18 @@ users.get("/api/export", async (c) => {
     },
   });
 });
+
+/** Sets `url` on an exported photo row (session routes for avatar and scan photos, a 1 h signed link for progress photos). */
+async function photoUrl(secret: string, row: Record<string, unknown>): Promise<void> {
+  const id = String(row.id);
+  let url: string | null = null;
+  if (row.kind === "avatar") url = `/api/profile/avatar?v=${id}`;
+  else if (row.kind === "scan" && row.scan_id) url = `/api/coach/scans/${String(row.scan_id)}/photos/${id}`;
+  else if (row.progress_photo_id) url = (await signPhotoLink(secret, String(row.progress_photo_id))).url;
+  delete row.scan_id;
+  delete row.progress_photo_id;
+  row.url = url;
+}
 
 // ---------------------------------------------------------------- delete account
 

@@ -13,6 +13,7 @@ import { body, check, q as qp, query } from "../lib/validate";
 import { rankFor } from "../lib/xp";
 import { newInviteCode } from "./friends";
 import { deliver } from "../lib/notify";
+import { PHOTO_BUDGET_MB } from "../lib/photos";
 
 export const admin = new Hono<AppEnv>();
 
@@ -43,7 +44,10 @@ admin.get("/api/admin/overview", async (c) => {
               (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND created_at > ?1) AS signups_7d,
               (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND last_seen_at > ?2) AS active_today,
               (SELECT COUNT(*) FROM scans WHERE created_at >= ?3) AS scans_today,
-              (SELECT COUNT(*) FROM coach_messages WHERE role = 'user' AND created_at >= ?3) AS chat_today`,
+              (SELECT COUNT(*) FROM coach_messages WHERE role = 'user' AND created_at >= ?3) AS chat_today,
+              (SELECT COALESCE(SUM(length(bytes)), 0) FROM photos) AS photo_bytes,
+              (SELECT COUNT(*) FROM photos) AS photos_count,
+              (SELECT COUNT(DISTINCT user_id) FROM photos) AS users_with_photos`,
     )
       .bind(since(7 * 86_400_000), since(86_400_000), dayStart)
       .first<Record<string, number>>(),
@@ -64,6 +68,13 @@ admin.get("/api/admin/overview", async (c) => {
     text_model: text ? "online" : "offline",
     vision_model: vision ? "online" : "offline",
     invite_only: invite,
+    // R10: photos live in D1 (500 MB per database on the free plan); 400 MB is the photo budget.
+    storage: {
+      photos_mb: Math.round(((counts?.photo_bytes ?? 0) / (1024 * 1024)) * 100) / 100,
+      photos_count: counts?.photos_count ?? 0,
+      users_with_photos: counts?.users_with_photos ?? 0,
+      budget_mb: PHOTO_BUDGET_MB,
+    },
   });
 });
 

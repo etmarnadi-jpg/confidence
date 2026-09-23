@@ -85,3 +85,49 @@ export function weeklyBars(prev: Bars, completion: Partial<Record<keyof Bars, nu
 export function barForGoal(goal: string): keyof Bars {
   return goal === "social" ? "social" : goal === "mindset" ? "mindset" : "fitness";
 }
+
+// ------------------------------------------------------------------ the fourth pillar: looks (Phase A, R1)
+// Looks is SHOWN, not weighted: the overall score stays 0.35 social + 0.35 fitness
+// + 0.30 mindset (above). Tasks with goal "looks" still count toward fitness there.
+
+/**
+ * looks = clamp(round(0.6 * style + 0.4 * posture), 0, 100), where
+ *   style   = (style_confidence - 1) / 9 * 100   (1–10; missing → 50)
+ *   posture = 100 - 25 * n, n = posture complaints other than "none" (0–4;
+ *             missing or only "none" → 100), clamped 0–100.
+ */
+export function looksFromQuiz(a: QuizAnswers): number {
+  const sc = a.style_confidence;
+  const style = typeof sc === "number" && Number.isFinite(sc) ? ((clamp(sc, 1, 10) - 1) / 9) * 100 : 50;
+  const n = Array.isArray(a.posture) ? Math.min(4, a.posture.filter((p) => p !== "none").length) : 0;
+  const posture = clamp(100 - 25 * n);
+  return clamp(Math.round(0.6 * style + 0.4 * posture));
+}
+
+/**
+ * Weekly looks: round(0.7 * prev + 0.3 * pct), pct = completion % of last week's
+ * tasks with goal "looks". No such tasks → prev. No prev (NULL) → looksFromQuiz.
+ */
+export function weeklyLooks(prev: number | null, pct: number | null, answers: QuizAnswers): number {
+  if (prev === null || prev === undefined) return looksFromQuiz(answers);
+  if (pct === null || pct === undefined) return prev;
+  return Math.round(0.7 * prev + 0.3 * clamp(pct));
+}
+
+/** The four bars in the order every response uses: fitness, mindset, social, looks. */
+export interface FourBars {
+  fitness: number | null;
+  mindset: number | null;
+  social: number | null;
+  looks: number | null;
+}
+
+export function fourBars(b: Partial<Bars> | null | undefined, looks: number | null | undefined): FourBars {
+  return { fitness: b?.fitness ?? null, mindset: b?.mindset ?? null, social: b?.social ?? null, looks: looks ?? null };
+}
+
+/** Quiz answers → overall score and all four bars (the result screen and quiz/complete). */
+export function quizResult(a: QuizAnswers): { score: number; bars: FourBars } {
+  const r = confidenceScore(a);
+  return { score: r.score, bars: fourBars(r.bars, looksFromQuiz(a)) };
+}

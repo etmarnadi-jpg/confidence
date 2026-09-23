@@ -265,6 +265,9 @@ export interface StreamHooks {
 }
 
 const enc = new TextEncoder();
+/** R12: a delta is sent once this many characters are waiting, or this long after the last one. */
+export const DELTA_MIN_CHARS = 64;
+export const DELTA_MIN_MS = 50;
 const sse = (event: string, data: unknown) => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
 /**
@@ -340,13 +343,24 @@ export async function streamText(env: Env, call: StreamCall, hooks: StreamHooks)
     let error: string | undefined;
     // Whole reply capped at 120 s after the first byte.
     const hardTimer = setTimeout(() => ctrl?.abort(), 120_000);
+    // R12: one `delta` per ≥ 50 ms or ≥ 64 characters (not one per token or per read):
+    // fewer events to encode and write keeps CPU down on the free plan. Same event format.
+    let pending = "";
+    let lastFlush = Date.now();
+    const flush = async (force: boolean) => {
+      if (!pending || (!force && pending.length < DELTA_MIN_CHARS && Date.now() - lastFlush < DELTA_MIN_MS)) return;
+      const text = pending;
+      pending = "";
+      lastFlush = Date.now();
+      await writer.write(sse("delta", { text }));
+    };
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         clearTimeout(firstTimer);
+        // One streaming decoder for the whole reply (a character split across reads stays whole).
         buf += dec.decode(value, { stream: true });
-        // One delta event per upstream read (not per token) keeps CPU low on the free plan.
         let pieces = "";
         // Split once per read (not a slice per line: that copied the rest of the buffer every line).
         const lines = buf.split("\n");
@@ -375,9 +389,12 @@ export async function streamText(env: Env, call: StreamCall, hooks: StreamHooks)
         }
         if (pieces) {
           content += pieces;
-          await writer.write(sse("delta", { text: pieces }));
+          pending += pieces;
+          await flush(false);
         }
       }
+      buf += dec.decode();
+      await flush(true);
       if (!content.trim()) error = finish === "length" ? "cut_off" : "empty";
     } catch (err) {
       const name = err instanceof Error ? err.name : "";

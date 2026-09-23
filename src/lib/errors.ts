@@ -20,6 +20,7 @@ const STATUS = {
   no_freeze_left: 409,
   nothing_to_freeze: 409,
   username_taken: 409,
+  photo_limit: 409,
   photo_too_large: 413,
   rate_limited: 429,
   limit_reached: 429,

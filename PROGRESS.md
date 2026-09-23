@@ -9,6 +9,25 @@ Status: https://confidence.etmarnadi.workers.dev/status
 
 ---
 
+## Full build: manager run (started 23 September 2026)
+
+Spec: `../FULL-BUILD-SPEC.md` v2.2 (phases A–G) + `../BACKEND-REST-SPEC.md` v2.1.
+Check pass done by the manager: `../CHECK-REVIEW.md` (3 blockers, 26 must-fixes,
+13 should-fixes, 5 nits, all applied; spec folder commit `380d150` "Spec check:
+fixes applied"). One builder per phase; the manager verifies each phase itself.
+
+| Phase | State |
+|---|---|
+| A backend additions and assets | building |
+| B front-end foundation and marketing | not started |
+| C onboarding, sign-in, Today, task sheet, Ranks | not started |
+| D Train, workout, Focus, Breathing | not started |
+| E Coach, scans, voice, chat, recipes, Stats | not started |
+| F You, Friends, Challenges, Settings, Admin, push | not started |
+| G-manager full check | not started |
+
+---
+
 ## Where the build is (22 September 2026, end of Phase 6)
 
 **All seven backend phases (0–6) are green.** Last three API suite runs, back to back,
@@ -880,3 +899,129 @@ fails on any gap. Result: 134 routes, 0 gaps. Gaps found and fixed:
   all checks passed (647 checks, 4 runs in a row)". Live health both models
   online. No Mac user name in any file. BACKEND COMPLETE. Next is the
   front-end spec.
+
+- 2026-09-23T06:17:13.630Z test run against confidence-test.etmarnadi.workers.dev: Phase A: 686 checks passed, 0 failed, 0 skipped — green run 1 in a row (code ca9147c49ef1)
+
+- 2026-09-23T06:25:15.527Z test run against confidence-test.etmarnadi.workers.dev: Phase A: 686 checks passed, 0 failed, 0 skipped — green run 2 in a row (code ca9147c49ef1)
+
+- 2026-09-23T06:34:15.543Z test run against confidence-test.etmarnadi.workers.dev: Phase A: 686 checks passed, 0 failed, 0 skipped — green run 3 in a row (code ca9147c49ef1)
+
+---
+
+## Phase A: backend additions and assets — built 23 September 2026 (builder; manager check pending)
+
+Spec: `../BACKEND-REST-SPEC.md` v2.1 R1–R13, R17, rollout R15. Suite: 686 checks (647 + 39).
+
+### What changed
+| Item | Change |
+|---|---|
+| R1 looks | `confidence_history.looks`; `looksFromQuiz` / `weeklyLooks` / `quizResult` in `src/lib/score.ts` (looks shown, not weighted); quiz/complete, stats overview and plan/today give bars in the order fitness, mindset, social, looks; weekly cron computes looks from last week's `looks` tasks. `test/fixtures/score-fixtures.json` (5 sets) + `test/unit/score.test.ts`. `ops/backfill-looks.ts`. |
+| R2 plan/today | `confidence { score, delta_vs_last_week, bars }` + `week_totals { streak_days, xp_this_week, workouts_done, workouts_goal, focus_minutes }` (2 statements in one batch). `countingDb` in `src/lib/db.ts` wraps `c.env.DB` per request; every request log line now has `d1`. Measured: plan/today = 8 statements. |
+| R3 calendar | table `streak_freezes`; the freeze writes it in the same batch as the streak; `GET /api/streak/calendar?month=`. |
+| R4 focus | `GET /api/focus/sessions` items carry `result` done / left_early / break / running. |
+| R5 assets | `[assets]` (`web/dist`) and `[env.test.assets]` (`web/dist-test`), SPA fallback, `run_worker_first = ["/api", "/api/*", "/status"]`; `ops/build-web.mjs` writes the one-line placeholder; `deploy` / `deploy:test` build first; wrangler pinned `^4.136.0`; both folders git-ignored. |
+| R7 quiz | `GET /api/quiz` public (on the audit's public list); answers and complete stay gated. |
+| R8 link answers | `magic-link { email, invite_code?, quiz_answers? }` (same per-step zod, ≤ 8 KB) stored on `magic_links.pending_answers`; verify copies them into `quiz_answers` only when the user has no score, then clears them; `GET /api/auth/me` has `onboarding { has_answers, has_score }`. Shared code: `src/lib/quiz-answers.ts`. |
+| R9 reminders | `profiles.notify_streak_risk`, `notify_plan_ready` (default on); PATCH/GET profile; hourly skips streak_risk / plan_ready when off. Time zone check unchanged (see deviations). |
+| R10 photos | photos ≤ 400 KB, avatars ≤ 200 KB (413 `photo_too_large`), 24 progress + 24 saved scan photos per user (409 `photo_limit`, checked before any model call); `GET /api/admin/overview.storage`. |
+| R11 rate limits | D1 limiter only for `auth:<ip>` (10/min) and `model:<ip>` (120/min: scans, voice, chat messages, recipes, plan generate); every other route an in-memory token bucket per isolate (best effort, no D1 write); API.md shows the limiter per route. |
+| R12 CPU | export lists photos by id, size and URL (no bytes, no base64); chat sends one `delta` per ≥ 64 characters or ≥ 50 ms, one streaming decoder, same event format; suite fails on any 1102 response. |
+| R13 tunnel | measured below. |
+| R15 | `--phase <X>` flag (kept in `log/phase.json`, outside the fingerprint). |
+| R17 | notification paths `/app`, `/app/you/friends`, `/app/you/challenges`; the push payload now carries `path` (and still `url`). |
+
+Migration `0010_phase_a.sql` (additive only): `confidence_history.looks`, `streak_freezes`, `magic_links.pending_answers`, `profiles.notify_streak_risk`, `profiles.notify_plan_ready`, index `idx_photos_user_kind`. VERSION 0.7.0.
+
+### Rollout (R15), in this order, all seen
+1. `npm run migrate:test` → `0010_phase_a.sql ✅` ("Executed 7 commands", remote `confidence-test`).
+2. `npm run deploy:test` → placeholder built, 1 asset uploaded, bindings show `env.ASSETS`, version `97739348-ac93-4fb3-8e1b-c49a2b4b13ab`.
+3. `node ops/backfill-looks.ts --env test` → `0 users, 0 with a confidence history, 0 latest rows without looks, 0 written` (the suite deletes its users).
+4. One development run (`--no-write`): 686 passed, 0 failed. Then the three recorded runs back to back, same code `ca9147c49ef1`:
+   - 2026-09-23T06:17:13.630Z Phase A: 686 checks passed, 0 failed, 0 skipped — green run 1 (378 s)
+   - 2026-09-23T06:25:15.527Z Phase A: 686 checks passed, 0 failed, 0 skipped — green run 2 (479 s)
+   - 2026-09-23T06:34:15.543Z Phase A: 686 checks passed, 0 failed, 0 skipped — green run 3 (538 s) → live `/status` "Phase A: all checks passed (686 checks, 3 runs in a row)"
+5. `npm run migrate` → `0010_phase_a.sql ✅` ("Executed 7 commands", remote `confidence`).
+6. `npm run deploy` → bindings show `env.ASSETS`, both crons printed, version `e78dec84-5f52-4944-af5b-14e1171986f3`.
+7. `node ops/backfill-looks.ts` → `0 users, 0 with a confidence history, 0 latest rows without looks, 0 written` (the live D1 has no users).
+8. Live smoke (curl, after edge propagation of about a minute): `/` 200 text/html placeholder; `/no-such-page` 200 text/html; `/api`, `/api/`, `/api/x`, `/api/health.js` 404 JSON `not_found`; `/api/quiz` 200 without a session; `/status` "Phase A: all checks passed (686 checks, 3 runs in a row)"; `/api/health` version 0.7.0, both models online.
+9. `npm run api:docs` → 135 routes, 132 with an example, 0 hardening gaps. Unit tests 55/55.
+
+### CPU (`wrangler tail --format json` + `node ops/cpu-report.mjs`)
+Two captures of the Phase A code: the first part of recorded run 1 (261 events) and a full extra `--no-write` run with a tail restarted every 75 s (763 events; the tail misses a few seconds while it reattaches). 1,024 requests, every outcome `ok`, no 1102. All requests: p50 2 ms, mean 3.5 ms, 53 over 10 ms. Routes with a max of 5 ms or more (the rest are under 5 ms):
+
+| route | n | p50 ms | max ms |
+|---|---|---|---|
+| `POST /api/coach/threads/:id/messages` | 3 | 2 | 78 |
+| `POST /api/auth/login` | 20 | 30 | 42 |
+| `POST /api/auth/password` | 6 | 1 | 35 |
+| `POST /api/quiz/complete` | 10 | 4 | 34 |
+| `GET /api/xp/events` | 11 | 1 | 32 |
+| `POST /api/ops/cron/hourly` | 13 | 3 | 30 |
+| `POST /api/push/test` | 8 | 6 | 26 |
+| `GET /api/auth/me` | 25 | 2 | 23 |
+| `POST /api/tasks/:id/complete` | 22 | 7 | 23 |
+| `POST /api/ops/cron/weekly` | 5 | 1 | 23 |
+| `PATCH /api/tasks/:id` | 8 | 3 | 22 |
+| `POST /api/coach/scan/food` | 2 | 22 | 22 |
+| `POST /api/coach/recipes` | 2 | 22 | 22 |
+| `POST /api/coach/scan/outfit` | 1 | 20 | 20 |
+| `POST /api/coach/scan/posture` | 1 | 18 | 18 |
+| `POST /api/workouts/:id/finish` | 6 | 4 | 17 |
+| `POST /api/breathing/sessions` | 8 | 3 | 13 |
+| `POST /api/coach/voice` | 1 | 12 | 12 |
+| `GET /api/stats/overview` | 5 | 11 | 12 |
+| `POST /api/invite/redeem` | 9 | 2 | 12 |
+| `PUT /api/profile/avatar` | 18 | 3 | 11 |
+| `GET /api/plan/today` | 28 | 6 | 11 |
+| `POST /api/plan/generate` | 8 | 3 | 11 |
+| `POST /api/focus/sessions/:id/finish` | 10 | 4 | 10 |
+| `POST /api/focus/sessions/:id/breaks` | 6 | 2 | 10 |
+| `GET /api/auth/verify` | 19 | 4 | 9 |
+| `GET /api/export` | 10 | 4 | 9 |
+| `POST /api/tasks` | 25 | 3 | 9 |
+| `POST /api/challenges` | 12 | 3 | 9 |
+| `PATCH /api/profile` | 41 | 3 | 8 |
+| `PUT /api/quiz/answers` | 22 | 2 | 8 |
+| `GET /api/quests` | 17 | 3 | 8 |
+| `POST /api/tasks/:id/uncomplete` | 2 | 8 | 8 |
+| `DELETE /api/account` | 8 | 5 | 8 |
+| `POST /api/auth/magic-link` | 33 | 2 | 7 |
+| `GET /api/profile` | 15 | 3 | 7 |
+| `POST /api/quests` | 21 | 5 | 7 |
+| `POST /api/coach/scan/physique` | 2 | 7 | 7 |
+| `POST /api/progress-photos` | 10 | 3 | 7 |
+| `POST /api/friends/request` | 14 | 2 | 7 |
+| `POST /api/friends/:id/accept` | 4 | 1 | 7 |
+| `GET /api/profile/avatar` | 12 | 3 | 6 |
+| `GET /api/coach/scans/:id/photos/:id` | 2 | 6 | 6 |
+| `POST /api/routines` | 6 | 3 | 6 |
+| `GET /api/plan/week` | 10 | 3 | 5 |
+| `GET /api/journal` | 8 | 3 | 5 |
+| `POST /api/tasks/:id/skip` | 2 | 5 | 5 |
+| `PATCH /api/routines/:id` | 5 | 2 | 5 |
+| `POST /api/workouts` | 8 | 4 | 5 |
+| `GET /api/friends` | 10 | 4 | 5 |
+| `POST /api/challenges/:id/accept` | 7 | 2 | 5 |
+
+Against Phase 6: export max 42 → 9 ms (photos no longer embedded); avatar upload 38 → 11 ms (smaller photos). Still over 10 ms: password login and set-password (PBKDF2, by design), the chat stream (78 ms for the one streamed reply captured; 56–91 ms in Phase 6, so the 64-character batching did not move it), and first requests on a new isolate (cold starts, 20–35 ms on any route). Cloudflare let every request through.
+
+Found while measuring: the first capture went silent at 06:12, when the suite's own short `wrangler tail` (the R2 check) was stopped. By hand, a tail stopped receiving after a second tail on the same Worker was killed (one try; a second try and a control with one tail both showed the tail also simply misses some events). So a CPU capture beside the suite must restart its tail (as above), and tail counts are samples, not totals.
+
+### Tunnel recovery (R13)
+Restarted ONLY `confidence-tunnel.service`, once, at 2026-09-23T06:09:29Z (no model unit touched). Live `/api/health` read offline at 31 s; the announce timer wrote the new address into both D1s at 41 s; test `/api/health` both online at 41 s; **live `/api/health` both models online at 64 s**. The timer runs every minute and the Worker caches the address 30 s, so the worst case is about 2 minutes.
+
+### Deviations from BACKEND-REST-SPEC, and why
+- R2 `week_totals.streak_days` is the current streak as the existing `streak` field computes it (0 once a day is missed), not the raw `streaks.current`, which stays stale after a missed day. Same number while the streak is alive.
+- R2 `confidence` for a user with no confidence row (never finished the quiz): `score` and `delta` null, all four bars null. The spec shape has `score: number`; such a user is sent to `/start` by the shell anyway.
+- R2 "latest confidence row" = the latest with week_start ≤ this week (the weekly cron can write next week's row first).
+- R2 statement-count check reads the log line through `wrangler tail` inside the suite (the check is +1, as R15 counts it).
+- R9 time zone: kept the existing check (`Intl.DateTimeFormat` accepts the zone), not `Intl.supportedValuesOf('timeZone')`: that list leaves out `UTC` and the `Etc/GMT±N` zones the suite and some browsers use.
+- R10: photos written before Phase A (up to 1.5 MB) still read back whole. The scan photo cap is checked before the moderation and model calls, so a refused save spends nothing.
+- R12 export: the first page of every table is still read in one D1 batch (Phase 6, fewer statements); each table is then written out page by page. Photos carry `size_bytes` and `url`: `/api/profile/avatar?v=<id>`, `/api/coach/scans/<scan>/photos/<id>`, or a 1 h signed progress-photo link.
+- R17: the push payload keeps `url` (absolute) next to the new `path`.
+- Existing suite checks changed only where Phase A changed the behaviour: the avatar sizes (1.45 MB → 195 KB), the export photo check (bytes → URL), `GET /api/quiz` out of the gated list (now public), quiz bars with looks.
+
+### Not verified
+- `GET /api/plan/today` on a real LIVE session: making one needs a real sign-in mail (the live Worker has no test bypass, and no more test mail may be sent). Proven on the test Worker (the suite, three runs) and the live route answers 401 JSON without a session.
+- The backfill on real rows: both databases had 0 users, so it wrote nothing; its update logic is covered by the unit tests of `looksFromQuiz`, not by a real row.
+- CPU of every request: the tail captures 1,024 requests of two runs, not all of them.

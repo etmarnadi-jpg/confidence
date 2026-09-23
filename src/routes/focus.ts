@@ -280,8 +280,11 @@ focus.get("/api/focus/sessions", async (c) => {
   const { limit } = query(c, z.object({ limit: q.limit(20, 100) }));
   const r = await c.env.DB.prepare(`SELECT ${COLS} FROM focus_sessions WHERE user_id = ? ORDER BY id DESC LIMIT ?`).bind(c.get("userId"), limit).all<SessionRow>();
   const now = Date.now();
-  return c.json({ items: r.results.map((s) => sessionOut(s, now)) });
+  // Phase A (R4): `result` for the "Past sessions" table: Done, Left early, Break, Running.
+  return c.json({ items: r.results.map((s) => ({ ...sessionOut(s, now), result: FOCUS_RESULT[s.status] ?? "left_early" })) });
 });
+
+const FOCUS_RESULT: Record<string, "done" | "left_early" | "break" | "running"> = { done: "done", failed: "left_early", broken: "break", running: "running" };
 
 // ------------------------------------------------------------------ journey
 

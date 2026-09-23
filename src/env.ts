@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Workers Static Assets (R5): the front-end build. The Worker itself only runs for /api, /api/* and /status. */
+  ASSETS?: Fetcher;
   // No R2, ever (Ethan, 22 Sep 2026): photos live in the D1 `photos` table.
 
   // vars
@@ -40,4 +42,4 @@ export type AppEnv = {
   };
 };
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
