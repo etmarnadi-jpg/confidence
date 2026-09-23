@@ -20,8 +20,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 |---|---|
 | A backend additions and assets | GREEN (manager checked 23 Sep, 37/37 own checks, suite 686 ×3, commit 00f408a) |
 | B front-end foundation and marketing | GREEN (manager checked 23 Sep: home page pixel-matches the look file at 390/1440, sign-in link not swallowed by the offline cache, zero style/watermark hits; commit b8bc9b0) |
-| C onboarding, sign-in, Today, task sheet, Ranks | building |
-| D Train, workout, Focus, Breathing | not started |
+| C onboarding, sign-in, Today, task sheet, Ranks | GREEN (manager checked 23 Sep: both e2e specs green in the manager's run; commits 49b0fd6, 5356c77) |
+| D Train, workout, Focus, Breathing | building |
 | E Coach, scans, voice, chat, recipes, Stats | not started |
 | F You, Friends, Challenges, Settings, Admin, push | not started |
 | G-manager full check | not started |
@@ -1151,6 +1151,11 @@ In `web/` (`export PATH="$HOME/.local/bin:$PATH"`): `npm run dev` (dev server wi
 - 2026-09-23T08:14:15.526Z test run against confidence-test.etmarnadi.workers.dev: Phase C: 686 checks passed, 0 failed, 0 skipped — green run 2 in a row (code 1ee8335407d8)
 
 ---
+
+## Phase C report for Ethan (manager checked, 23 September 2026)
+- Works (seen): a new person takes the quiz, gets the sign-in link, lands on their own plan made by the Spark, ticks tasks, adds or removes weekly goals, asks for a new plan, and sees ranks, badges and the streak calendar.
+- Link: https://confidence.etmarnadi.workers.dev
+- Broken: nothing found. Training, focus, coach and profile screens come next.
 
 ## Phase C: onboarding, sign-in, Today, task sheet, Ranks
 
