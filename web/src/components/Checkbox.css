@@ -1,0 +1,7 @@
+.box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 4px; background: var(--t3); color: #000; transition: background .16s; }
+.box.on { background: var(--acc); }
+.cb { position: relative; display: inline-flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.cb.off { cursor: default; }
+.cb input:focus-visible + .box { outline: 2px solid var(--acc); outline-offset: 2px; }
+.cbl { font-size: 16px; }
+td.cbx { width: 22px; padding-right: 0; line-height: 0; }

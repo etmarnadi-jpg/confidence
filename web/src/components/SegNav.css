@@ -1,0 +1,7 @@
+nav.top { display: flex; gap: 2px; background: var(--t1); padding: 3px; border-radius: var(--r); }
+nav.top a { font: 600 14px/1 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 9px 14px; border-radius: 4px; transition: color .16s, background .16s; }
+nav.top a:hover { color: var(--text); }
+nav.top a.on { color: var(--text); background: var(--t3); }
+@media (max-width: 860px) {
+  nav.top { display: none; }
+}

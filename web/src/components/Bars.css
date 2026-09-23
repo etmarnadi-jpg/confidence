@@ -1,0 +1,4 @@
+.pillars { display: grid; gap: 14px; }
+.pl { display: grid; grid-template-columns: 78px 1fr 30px; align-items: center; gap: 12px; font: 500 14px/1 var(--mono); }
+.pl .lab { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+.pl em { font-style: normal; text-align: right; }

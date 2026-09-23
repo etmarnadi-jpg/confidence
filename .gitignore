@@ -6,3 +6,4 @@ log/
 .claude/
 web/dist/
 web/dist-test/
+web/shots/

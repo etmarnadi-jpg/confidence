@@ -1,0 +1,3 @@
+.tm { display: grid; gap: 18px; text-align: center; }
+.tm-n { font: 700 clamp(120px, 14vw, 240px)/.8 var(--cond); letter-spacing: -.02em; }
+.tm.paused .tm-n { color: var(--muted); }

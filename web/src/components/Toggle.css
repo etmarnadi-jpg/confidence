@@ -1,0 +1,8 @@
+.tg { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer; }
+.tgl { font-size: 16px; }
+.trk { flex: none; position: relative; width: 44px; height: 26px; border-radius: 4px; background: var(--t3); transition: background .16s; }
+.knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 3px; background: var(--text); transition: background .16s; }
+.tg input:checked + .trk { background: var(--acc); }
+.tg input:checked + .trk .knob { left: 21px; background: #000; }
+.tg input:focus-visible + .trk { outline: 2px solid var(--acc); outline-offset: 2px; }
+.tg input:disabled + .trk { opacity: .5; }

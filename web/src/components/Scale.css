@@ -1,0 +1,7 @@
+.sc-strip { display: grid; gap: 2px; background: var(--t1); padding: 3px; border-radius: var(--r); }
+.sc-strip button { height: 48px; min-width: 0; font: 600 18px/1 var(--cond); color: var(--muted); border-radius: 4px; transition: background .16s, color .16s; }
+.sc-strip button:hover { color: var(--text); }
+.sc-strip button.below { background: var(--t3); color: var(--text); }
+.sc-strip button.on { background: var(--acc); color: #000; }
+.sc-ends { display: flex; justify-content: space-between; margin-top: 8px; }
+.tile .sc-strip { background: var(--t2); }

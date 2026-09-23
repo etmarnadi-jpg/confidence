@@ -1,0 +1,9 @@
+.score { display: flex; align-items: flex-end; gap: 16px; }
+.score b { font: 700 clamp(120px, 14vw, 240px)/.8 var(--cond); letter-spacing: -.02em; }
+.score.sz b { font: 700 clamp(40px, 4vw, 64px)/.9 var(--cond); letter-spacing: 0; }
+.score small { font: 500 14px/1.3 var(--mono); color: var(--acc); padding-bottom: 10px; }
+.score small.down { color: var(--muted); }
+.score small.u { color: var(--muted); }
+@media (max-width: 560px) {
+  .score.sz b { font-size: 44px; }
+}

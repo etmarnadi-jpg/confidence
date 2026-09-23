@@ -1,0 +1,5 @@
+.lc { width: 100%; height: auto; display: block; }
+.lc .bd { fill: var(--t2); }
+.lc .ln { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lc .pt { fill: var(--acc); }
+.lc-ax { display: flex; justify-content: space-between; margin-top: 8px; font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }

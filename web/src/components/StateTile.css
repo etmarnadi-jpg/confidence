@@ -1,0 +1,11 @@
+.st { display: flex; flex-direction: column; align-items: flex-start; }
+.st .mono { margin-bottom: 12px; }
+.st-line { margin-bottom: 12px; }
+.st-num { margin-bottom: 12px; }
+.st-act { margin-top: 20px; }
+.sk-set { display: grid; gap: 14px; }
+.sk { display: block; max-width: 100%; border-radius: 4px; background: var(--t2); animation: sk-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes sk-pulse { from { opacity: 1; } to { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+}

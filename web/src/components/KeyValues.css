@@ -1,0 +1,3 @@
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.kv > div { padding: 16px 18px 18px; }
+.kv b { display: block; font: 700 38px/1 var(--cond); margin-top: 6px; }

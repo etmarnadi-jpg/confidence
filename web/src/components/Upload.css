@@ -1,0 +1,13 @@
+.up { display: flex; flex-direction: column; gap: 8px; height: 220px; }
+.up-area { position: relative; flex: 1; min-height: 0; border-radius: 4px; background: var(--t2); overflow: hidden; transition: background .16s; }
+.up-area.over { background: var(--t3); }
+.up-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 100%; padding: 16px; text-align: center; }
+.up-add:hover { background: var(--t3); }
+.up-big { font: 700 22px/1 var(--cond); text-transform: uppercase; }
+.up-area img { width: 100%; height: 100%; object-fit: cover; }
+.up-change { position: absolute; right: 8px; bottom: 8px; background: var(--t1); }
+.up-change:hover { background: var(--t2); }
+@media (max-width: 560px) {
+  .up { height: 160px; }
+  .up-add .muted { font-size: 15px; }
+}

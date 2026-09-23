@@ -1,0 +1,10 @@
+.chs { display: grid; gap: var(--gap); }
+.ch { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 16px 18px; text-align: left; font: 700 22px/1 var(--cond); text-transform: uppercase; transition: background .16s; }
+.ch .ix { font: 500 12px/1 var(--mono); color: var(--muted); }
+.ch:hover { background: var(--t2); }
+.ch.on { background: var(--accbg); }
+.ch.on .ix { color: var(--acc); }
+.chs.cols { grid-template-columns: repeat(var(--cols), 1fr); }
+@media (max-width: 560px) {
+  .chs.cols { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,8 @@
+.rm { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--t3); color: var(--text); font-family: var(--cond); font-weight: 700; line-height: 1; }
+.rm28 { width: 28px; height: 28px; font-size: 14px; }
+.rm56 { width: 56px; height: 56px; font-size: 21px; }
+.rm88 { width: 88px; height: 88px; font-size: 38px; }
+.rm.cur { background: var(--acc); color: #000; }
+.rm.lock { background: var(--t2); color: var(--faint); }
+.rmx { display: flex; align-items: center; gap: 16px; }
+.rmx .rank + .muted { margin-top: 4px; }

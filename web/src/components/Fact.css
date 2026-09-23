@@ -1,0 +1,11 @@
+.facts { grid-template-columns: repeat(4, 1fr); }
+.f { padding: 20px 22px; }
+.f b { display: block; font: 700 clamp(40px, 4vw, 64px)/.9 var(--cond); margin-bottom: 6px; }
+.f span { color: var(--muted); font-size: 14px; }
+@media (max-width: 860px) {
+  .facts { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  .f { padding: 16px; }
+  .f b { font-size: 44px; }
+}

@@ -1,0 +1,11 @@
+header.hd { position: sticky; top: 0; z-index: 10; background: var(--bg); display: flex; align-items: center; gap: 28px; height: calc(var(--hh) + var(--safe-t)); padding: var(--safe-t) var(--g) 0; }
+header.hd.demo { position: static; padding: 0; height: var(--hh); }
+.mark { font: 700 20px/1 var(--cond); letter-spacing: .14em; }
+.mark i { display: inline-block; width: 8px; height: 8px; background: var(--acc); margin-left: 4px; vertical-align: 2px; }
+.hr { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+@media (max-width: 560px) {
+  header.hd { gap: 10px; }
+}
+@media (max-width: 359px) {
+  header.hd .btn.p { display: none; }
+}

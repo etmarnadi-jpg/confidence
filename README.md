@@ -1,8 +1,9 @@
-# Confidence app — backend
+# Confidence app
 
 A Cloudflare Worker (Hono + zod + D1, free plan) and two local AI models on the
 Spark. No R2, no paid APIs, no payments. The same Worker serves the front end
-(Workers Static Assets, `web/dist` live and `web/dist-test` test).
+(Workers Static Assets, `web/dist` live and `web/dist-test` test); the front end
+itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 
 | | Live | Test |
 |---|---|---|
@@ -48,8 +49,8 @@ What each one does:
 
 - **deploy** — builds that Worker's front end first (`npm run build:web` → `web/dist`, or
   `build:web:test` → `web/dist-test`), then `wrangler deploy` (`--env test` for the test Worker).
-  Prints the URL, the assets binding and the cron schedules. Until Phase B the build is a
-  one-line placeholder page (`ops/build-web.mjs`).
+  Prints the URL, the assets binding and the cron schedules. `ops/build-web.mjs` runs the
+  Vite build in `web/` (installing `web/node_modules` first if it is missing).
 - **migrate** — `wrangler d1 migrations apply <db> --remote`. Applies any new file in
   `migrations/` in order; already-applied ones are skipped. Run it before deploying code
   that needs a new table.
@@ -76,6 +77,33 @@ Other: `npm run typecheck`, `npm run api:docs` (rewrites `API.md` from the route
 and the last suite run's examples; exits 1 if the hardening audit finds a gap).
 `node ops/backfill-looks.ts [--env test]` fills the looks bar on each user's latest
 confidence row (run once per database after migration 0010; safe to repeat).
+
+## Front end (`web/`)
+
+Vite + TypeScript + Preact, no UI library. Its own `package.json`; run these in `web/`
+(`export PATH="$HOME/.local/bin:$PATH"` first):
+
+| | |
+|---|---|
+| `npm run dev` | dev server on http://localhost:5173 with `/dev/components`; `/api` and `/status` are passed to the TEST Worker. Add `?mock=1` for sample data. |
+| `npm run build` | live build → `web/dist` (no dev routes) |
+| `npm run build:test` | test build → `web/dist-test` (`VITE_DEV_ROUTES=1`: `/dev/components`) |
+| `npm test` | unit tests: `clean()`, units, the markdown renderer, the API client's error mapping and SSE parser |
+| `node scripts/check-style.mjs` | the §8.20 searches (border, shadows, gradients, outline, `<hr`, hex colours) plus watermarks, logs, the word Critique, the Mac user's name, home paths and source maps, over `src`, `public`, `dist`, `dist-test` |
+| `node scripts/shots.mjs <url> <out> <paths> [widths]` | full-page screenshots (default widths 320, 360, 390, 768, 1024, 1440, 1920), and fails on sideways scroll, console output or any request to another origin |
+| `node scripts/sw-check.mjs <url>` | service worker: installs; `/api/auth/verify?token=x`, `/status` and `/api/*` still reach the Worker; offline pages load with the Offline tile |
+| `node scripts/phase-b-check.mjs <url> [--live]` | clicks through the Phase B pages (menu sheet, nav, links, `/age`, sheet focus trap, `?mock=1`) |
+
+Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `npm run deploy`
+(builds `web/dist`). The edge serves the new files within about a minute.
+
+- Review switches: `?mock=1` (kept for the visit; `?mock=0` turns it off) reads `src/mock.ts`
+  instead of the API; `?state=loading|empty|error|limit|offline|coach` shows that state in
+  every data view.
+- Service worker `sw.js` is written after each build from the files the build produced; it
+  never answers `/api`, `/api/*` or `/status`. Manifest: `start_url` `/app`, `scope` `/`.
+- Fonts: the 7 files of Barlow Condensed, IBM Plex Mono and Barlow in `web/public/fonts`.
+- Home-screen icons: `node scripts/icons.mjs` redraws `public/icons/icon-192.png` and `icon-512.png`.
 
 ## Free-plan budgets (Phase A)
 

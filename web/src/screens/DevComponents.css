@@ -1,0 +1,21 @@
+/* /dev/components layout helpers (test build only). */
+.dev-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.dev-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); }
+.dev-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.dev-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dev-gap { margin-top: 14px; }
+.dev-pad { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 10px 4px; }
+.dev-pad .tag { margin-left: 0; }
+.dev-prog { display: inline-flex; align-items: center; gap: 12px; }
+.dev-prog .bar { width: 120px; }
+.dev-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dev-chat { height: 520px; min-width: 0; }
+.dev-chat.short { height: 320px; }
+.dev-icons { gap: 18px; }
+@media (max-width: 860px) {
+  .dev-grid3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .dev-halves { grid-template-columns: 1fr; }
+  .dev-prog .bar { width: 64px; }
+}

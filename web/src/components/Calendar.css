@@ -1,0 +1,16 @@
+.cal { display: grid; gap: var(--gap); min-width: 0; }
+.cal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 4px 6px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--gap); }
+.cal-d, .cal-b { aspect-ratio: 1; border-radius: var(--r); }
+.cal-d { padding: 8px; font: 500 12px/1 var(--mono); color: var(--muted); background: var(--t2); }
+.cal-d.a { background: var(--text); color: var(--bg); }
+.cal-d.fz { background: var(--muted); color: var(--bg); }
+.cal-d.td { background: var(--acc); color: var(--bg); }
+.cal-d.fu { background: var(--t1); color: var(--faint); }
+.cal-key { display: flex; gap: 18px; padding: 8px 4px 0; }
+.cal-key .k { display: inline-block; width: 8px; height: 8px; margin-right: 8px; }
+.cal-key .k.a { background: var(--text); }
+.cal-key .k.fz { background: var(--muted); }
+@media (max-width: 560px) {
+  .cal-d { padding: 4px; }
+}

@@ -1,0 +1,14 @@
+.wb { width: 100%; height: auto; display: block; }
+.wb .tr { fill: var(--t3); }
+.wb .pa { fill: var(--text); }
+.wb .td { fill: var(--acc); }
+.wb .lb { font-family: var(--mono); font-size: 11px; fill: var(--muted); text-anchor: middle; }
+.wb .lb .td { fill: var(--acc); }
+.wb.grow .pa rect, .wb.grow > rect.td { transform-box: fill-box; transform-origin: center bottom; animation: wb-grow .6s ease-out both; }
+@keyframes wb-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .wb.grow .pa rect, .wb.grow > rect.td { animation: none; }
+}
+/* A chart tile: mono label on top, the chart under it. */
+.chart { padding: 18px 22px 20px; }
+.chart svg { margin-top: 14px; }

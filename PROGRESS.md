@@ -1032,3 +1032,113 @@ Restarted ONLY `confidence-tunnel.service`, once, at 2026-09-23T06:09:29Z (no mo
 - `GET /api/plan/today` on a real LIVE session: making one needs a real sign-in mail (the live Worker has no test bypass, and no more test mail may be sent). Proven on the test Worker (the suite, three runs) and the live route answers 401 JSON without a session.
 - The backfill on real rows: both databases had 0 users, so it wrote nothing; its update logic is covered by the unit tests of `looksFromQuiz`, not by a real row.
 - CPU of every request: the tail captures 1,024 requests of two runs, not all of them.
+
+- 2026-09-23T07:28:14.562Z test run against confidence-test.etmarnadi.workers.dev: Phase B: 686 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 1ee8335407d8)
+
+---
+
+## Phase B: front-end foundation and marketing
+
+Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase B, §1, §8;
+`../FRONTEND-DESIGN-SPEC.md`; the look file.
+
+### What was built (`web/`, Vite 8 + TypeScript + Preact, no UI library)
+- `index.html` shell: title, description, `theme-color #000000`, the look file's favicon,
+  `apple-mobile-web-app-*` (black-translucent), `manifest.webmanifest`, `/fonts/fonts.css`.
+- `public/fonts`: the 7 files of the three families (barlow-condensed-0/1/2, ibm-plex-mono-3/4,
+  barlow-5/6) and a `fonts.css` with only those 7 rules.
+- `public/manifest.webmanifest`: name Confidence, `start_url /app`, `scope /`, standalone,
+  theme and background `#000000`, icons 192 and 512 (`public/icons`, the favicon bars on
+  black, square corners, drawn by `scripts/icons.mjs`).
+- `src/sw.js` → `dist/sw.js`, written after each build from the files the build produced
+  (vite.config.ts plugin): precaches `/`, every hashed JS/CSS file, `/fonts`, icons, manifest.
+  Never answers `/api`, `/api/*`, `/status` (navigations included). Other navigations:
+  network first, the cached shell offline. `push` shows the notification;
+  `notificationclick` opens its same-origin `path`.
+- `src/styles/tokens.css` (§3–5 + `--vh: 100dvh` with the `100vh` fallback, safe areas) and
+  `base.css` (the look file's page rules, the type scale).
+- `src/components/`: one file per component (43 `.tsx`, each with its `.css`): Tile, Header,
+  SegNav, MenuSheet, BottomBar, Button, Mono, BigNumber, Fact, KeyValues, Bar, Bars,
+  Pillars (§8.15 order, null bars), XpLine, Table, Status, SummaryStrip, Tag, WeekBars,
+  LineChart, MacroSplit, Checkbox, Field (input, textarea, select, "Check:" errors),
+  ChoiceTiles, Scale, Stepper, Strip, Sheet (focus trap, Escape, scrim), ConfirmDialog
+  (typed DELETE), Chips, Toggle, Note, StateTile (six states, §8.19 limit sentences),
+  Upload, ResultBlock (§8.3 action row), Timer, Breathing, RankMark, BadgeGrid, Calendar
+  (§8.23 frozen look, key, aria-labels), Chat, PhotoCompare, Icons (the six), SectionHead,
+  Footer.
+- `src/router.ts` (History API, link interception, `/api`/`/status` always to the network,
+  titles "<Screen> · Confidence"), `src/api.ts` (§1.4 mapping in full, busy/coach retries,
+  return_to, §1.8 SSE reader), `src/text.ts` (`clean()`, §1.13), `src/units.ts` (§1.15),
+  `src/lib/md.ts` (§8.14), `src/data/` (`?mock=1` kept in sessionStorage, `?state=` six
+  values, `useData` + `DataView`, `legal.ts`), `src/mock.ts`, `src/shell/landing.ts`
+  (`?signed_in=` and `?invite=` stubs for Phase C: they call nothing).
+- Screens: `/` (the look file with 10.1's three changes), `/terms` and `/privacy` (live from
+  `GET /api/legal/*`, date from `updated`), `/age` (§8.1), 404, and `/dev/components` in the
+  TEST build only (`VITE_DEV_ROUTES=1`; the live bundle does not contain it).
+- `ops/build-web.mjs` now runs the Vite builds: `npm run build:web` → `web/dist`,
+  `npm run build:web:test` → `web/dist-test`; `deploy` / `deploy:test` unchanged.
+
+### How to run it
+In `web/` (`export PATH="$HOME/.local/bin:$PATH"`): `npm run dev` (dev server with
+`/dev/components`; `/api` proxied to the test Worker), `npm run build`, `npm run build:test`,
+`npm test` (33 unit tests). Checks: `node scripts/check-style.mjs`,
+`node scripts/shots.mjs <url> <out> <paths> [widths]`, `node scripts/sw-check.mjs <url>`,
+`node scripts/phase-b-check.mjs <url> [--live]`. Deploy from the app folder:
+`npm run deploy:test`, `npm run deploy`. README "Front end" has the table.
+
+### Verified (all run and seen)
+- `/` on the test Worker against the look file served locally, full-page screenshots at
+  320, 360, 390, 768, 1024, 1440, 1920: same page height at every width and pixel-identical
+  except one 8 px band in the footer (the changed links row). Side by side:
+  `web/shots/phase-b/compare/home-vs-look-390.png` and `-1440.png`.
+- 6 pages × 7 widths on the test Worker (`/`, `/terms`, `/privacy`, `/age`, 404,
+  `/dev/components`): no sideways scroll, no console output, no request to another origin.
+  Every `?state=` on `/dev/components` and `/terms` at 390 and 1440.
+- `node scripts/check-style.mjs` over src, public, dist, dist-test: 0 hits (§8.20 border /
+  shadow / gradient / backdrop-filter / text-shadow / outline / `<hr` / hex; plus logs,
+  TODO, watermarks, Critique, the Mac user's name, `/home/`, source maps).
+- Live Worker: `/dev/components` → the 404 screen ("Not found · Confidence"); the live JS has
+  no `DevComponents`.
+- `sw-check.mjs` on both Workers: worker installed and controlling on the second load; a
+  navigation to `/api/auth/verify?token=x` got the Worker's 302 (not from the service worker)
+  and landed on `/?signed_in=0&error=invalid_link`; `/status` and `/api/health` from the
+  Worker; offline, `/terms` came from the cached shell with the Offline tile.
+- `phase-b-check.mjs`: menu sheet, scroll-following nav, links to `/start`, footer links,
+  in-app navigation, `/age` (disabled until ticked; 401 → `/signin` with `return_to`),
+  sheet focus trap and focus return, task row tick, `?mock=1` kept.
+- `web/dist` and `web/dist-test`: no `.map` file. Served `index.html` and `sw.js` on both
+  Workers equal the local builds (md5).
+- API suite once with `--phase B`: 686 passed, 0 failed, 0 skipped (fingerprint changed by
+  `ops/build-web.mjs`, so green run 1 in a row); unit tests 55/55.
+
+### Deviations and choices the specs left open
+- 403 `invite_required` sends the visitor to `/start/invite` (`INVITE_STEP` in `src/api.ts`);
+  Phase C must make that the invite-code step of `/start`.
+- Titles: `/` keeps the look file's "Confidence"; others "Terms · Confidence",
+  "Privacy · Confidence", "Age · Confidence", "Not found · Confidence", "Components · Confidence".
+- 404: one full-width hero tile (no right tile), header with the wordmark only, marketing footer.
+- `/age`: header wordmark only; after `confirm-age` it returns to `sessionStorage.age_return`
+  (set by the API client on `age_required`) or `/app`; the busy label is "SAVING".
+- Limit tile: Stat small + the §8.19 sentence only ("Come back tomorrow" in design spec 6.24's
+  copy column is not drawn).
+- Mono labels are weight 400 as in the look file (design spec §4 says 500; the look file wins).
+- `Strip` (segmented choice strip: 25/50/90, LOSE/KEEP/GAIN, KG/LB, FRIENDS/TOP 100) is the 6.3
+  nav look as its own component; inside a tile it steps to --t2 so it stays visible.
+- Side-by-side choice tiles (task sheet slots) stack at 560 px and under: "AFTERNOON" does not
+  fit a third of a phone.
+- Legal markdown: inline `code` shows as plain text; body in --muted with bold in --text (the
+  lede style); headings `##` in the H3 style.
+- CSS is minified with esbuild: Vite 8's default (lightningcss) rewrote the scrim
+  `rgba(0,0,0,.72)` as `#000000b8`, which the §8.20 hex search forbids.
+- Line-chart end labels are HTML under the SVG so they stay 11 px at any width.
+- Bars on `/` do not animate (the look file has no motion); elsewhere they fill once.
+- Nulls print "—" as the specs ask (§1.5, §8.4, §8.17); `looks/check.mjs`'s copy scan would
+  flag that character.
+
+### Not verified
+- Real iPhone behaviour (safe areas, home-screen install, push display): no device here.
+- A push shown by the service worker: the handler is written, no push was sent this phase.
+- Keyboard-open layout at 390 px: no screen in this phase has a pinned action row with a field.
+- One run of `phase-b-check.mjs` against the test Worker, made while the API suite was running,
+  stopped on a Playwright TimeoutError (which step was not captured; the cause is not known);
+  the three runs after it passed, and the live run passed.

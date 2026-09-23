@@ -1,0 +1,2 @@
+.sum { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; margin: 8px 0 0; border-radius: 4px; background: var(--accbg); font: 600 13px/1 var(--mono); color: var(--acc); }
+.sum span:first-child { color: var(--text); }
