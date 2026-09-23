@@ -1243,3 +1243,24 @@ Builder's record, 23 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase C, 
 - A real sign-in on the LIVE Worker (no bypass there, no test mail may be sent).
 - Real iPhone behaviour; the `/?invite=` redeem path with a friend's code in a browser (the
   handler is written; no e2e covers it).
+
+### Phase C addition: quests and new-plan controls (FULL-BUILD-SPEC §8.30, manager decision)
+- Today: Quiet "Add a quest" under the quests table (hidden at 6 active) → sheet "THIS WEEK ·
+  150 XP" / "Add a quest": Quest input, metric choice tiles (Conversations, Workouts, Evening
+  reviews, Focus sessions, Scans, Tasks, Breathing), target stepper 1–100 default 3, Primary
+  "Add quest" → `POST /api/quests { custom_title, metric, target }`. A quest row opens a sheet
+  with the title, its progress line and Secondary "Remove this quest" → confirm (Cancel /
+  Remove) → `DELETE /api/quests/:key`. Quiet "New plan" beside Stats / Ranks → sheet "Plan
+  this week again", textarea "What happened this week" prefilled from `GET /api/plan/week`
+  `plan.note`, Primary "Make a new plan" → `PUT /api/plan/note` then `POST /api/plan/generate
+  { note }`, busy "PLANNING"; a 429 `limit_reached` shows the Limit tile content with "Plan
+  changes reset at midnight." in the sheet. Files: `screens/QuestSheet.tsx`,
+  `screens/PlanSheet.tsx`, `data/today.ts` (with mock versions).
+- Verified: `npm run e2e` 2 passed (screens 2.5 min, check 32.8 s). The screens spec added a
+  quest (in the table; API: metric workouts, target 2, custom), removed it (gone from table
+  and API), and made one new plan: `POST /api/plan/generate` answered 200, `plan.note` read
+  back from `GET /api/plan/week`. Sheet shots at 390 and 1440 in `web/shots/phase-c/live`
+  (`sheet-quest-add|view|remove-*`, `sheet-plan-*`), looked at. tsc clean, `npm test` 41/41,
+  check-style 0 hits (154 files).
+- Not verified in a browser: the limit sentence in the sheet (the run got 200, so the 429
+  branch did not happen).

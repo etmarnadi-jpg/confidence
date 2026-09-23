@@ -6,3 +6,4 @@
 @media (max-width: 560px) {
   .dlg-act .dlg-sp { display: none; }
 }
+.ps-limit { display: grid; gap: 8px; }

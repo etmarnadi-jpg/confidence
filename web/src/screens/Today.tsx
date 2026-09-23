@@ -13,7 +13,6 @@
 // 4. The XP line (6.11) as the last tile.
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
-import { Bar } from "../components/Bar";
 import { BigNumber } from "../components/BigNumber";
 import { Button } from "../components/Button";
 import { Box } from "../components/Checkbox";
@@ -36,6 +35,8 @@ import { useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
 import { useOnline } from "../shell/online";
 import { num } from "../text";
+import { PlanSheet } from "./PlanSheet";
+import { QuestProgress, QuestSheet, type QuestMode } from "./QuestSheet";
 import { TaskSheet, type SheetMode } from "./TaskSheet";
 import "../components/WeekBars.css";
 import "./Marketing.css";
@@ -181,6 +182,8 @@ type Open = { mode: SheetMode; id: string | null } | null;
 function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: TodayData | null) => TodayData | null)) => void }) {
   const p = d.plan;
   const [open, setOpen] = useState<Open>(null);
+  const [questOpen, setQuestOpen] = useState<QuestMode | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const tasks = allTasks(p);
@@ -330,6 +333,9 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
             <Button kind="q" href="/app/ranks">
               Ranks
             </Button>
+            <Button kind="q" onClick={() => setPlanOpen(true)}>
+              New plan
+            </Button>
           </div>
         </div>
         <div class="tile td-score">
@@ -379,8 +385,8 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
 
       <section aria-labelledby="quests-h">
         <SectionHead id="quests-h" title="This week's quests" sub={`${d.quests.items.length} goals. 150 XP each.`} />
-        {d.quests.items.length > 0 && (
-          <div class="tile tw">
+        <div class="tile tw">
+          {d.quests.items.length > 0 && (
             <Table
               caption="This week's quests"
               cols={[{ label: "Quest", cls: "t" }, { label: "Progress" }, { label: "XP", cls: "n", min: true }, { label: "Status" }]}
@@ -390,26 +396,35 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
                 return {
                   key: q.key,
                   cls: done ? "done" : undefined,
-                  cells: [
-                    q.title,
-                    <span class="qp">
-                      <Bar pct={q.target ? (Math.min(q.progress, q.target) / q.target) * 100 : 0} />
-                      <span class="data">
-                        {Math.min(q.progress, q.target)} of {q.target}
-                      </span>
-                    </span>,
-                    String(q.xp),
-                    { v: word, cls: statusClass(word) },
-                  ],
+                  onClick: () => setQuestOpen({ mode: "view", key: q.key }),
+                  label: `${q.title}, ${Math.min(q.progress, q.target)} of ${q.target}, ${word}`,
+                  cells: [q.title, <QuestProgress q={q} />, String(q.xp), { v: word, cls: statusClass(word) }],
                 };
               })}
             />
-          </div>
-        )}
+          )}
+          {d.quests.items.length < (d.quests.max_active || 6) && (
+            <div class="td-add">
+              <Button kind="q" onClick={() => setQuestOpen({ mode: "add" })}>
+                Add a quest
+              </Button>
+            </div>
+          )}
+        </div>
       </section>
 
       <XpLine class="td-xp" rank={x.rank_name} xp={`${num(x.total)} XP`} pct={x.pct} next={x.next_rank ? `${num(x.xp_to_next)} to ${x.next_rank}` : "—"} />
 
+      {questOpen && (
+        <QuestSheet
+          open={questOpen}
+          quests={d.quests.items}
+          onMode={setQuestOpen}
+          onClose={() => setQuestOpen(null)}
+          onItems={(items) => setD((cur) => (cur ? { ...cur, quests: { ...cur.quests, items } } : cur))}
+        />
+      )}
+      {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} onDone={refresh} />}
       {open && (
         <TaskSheet
           mode={open.mode}

@@ -1,7 +1,8 @@
 // Phase C screens against the TEST Worker (beside the Check in phase-c.spec.ts):
 // - the task sheet on the live API: view, edit + save, move down, delete, add a
 //   daily task and delete it "every time", a journal task marked done with text,
-//   skip today; the badge filter on /app/ranks;
+//   skip today; §8.30: add a quest and remove it, one "Make a new plan" (200 with a
+//   plan, or the plan-change limit sentence); the badge filter on /app/ranks;
 // - screenshots of every Phase C screen at the design spec §5 widths, the six
 //   ?state= views of Today and Ranks and the four sheet modes at 390 and 1440, into
 //   web/shots/phase-c/live, failing on sideways scroll, console output or a request
@@ -136,6 +137,58 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     p = await plan(page);
     expect(all(p).find((t) => t.id === open.id)!.status).toBe("skipped");
 
+    // §8.30 quests: add one (it appears in the table), then remove it (gone).
+    await page.getByRole("button", { name: "Add a quest" }).click();
+    await expect(dlg.getByRole("heading", { name: "Add a quest" })).toBeVisible();
+    await dlg.locator("#qs-title").fill("Two long walks");
+    await dlg.getByRole("radio", { name: /Workouts/ }).click();
+    await dlg.getByRole("button", { name: "Target: less" }).click();
+    await shot(page, "sheet-quest-add-390", problems);
+    await dlg.getByRole("button", { name: "Add quest" }).click();
+    await expect(dlg).toHaveCount(0);
+    const questRow = page.locator('section[aria-labelledby="quests-h"] tr.tap', { hasText: "Two long walks" });
+    await expect(questRow).toBeVisible();
+    const qs = await (await page.request.get("/api/quests")).json();
+    const mine = (qs.items as Array<{ key: string; title: string; metric: string; target: number; custom: boolean }>).find((q) => q.title === "Two long walks");
+    expect(mine).toMatchObject({ metric: "workouts", target: 2, custom: true });
+    await questRow.click();
+    await expect(dlg.getByRole("heading", { name: "Two long walks" })).toBeVisible();
+    await shot(page, "sheet-quest-view-390", problems);
+    await dlg.getByRole("button", { name: "Remove this quest" }).click();
+    await expect(dlg.getByText("This quest is removed from this week.")).toBeVisible();
+    await shot(page, "sheet-quest-remove-390", problems);
+    await dlg.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(dlg).toHaveCount(0);
+    await expect(questRow).toHaveCount(0);
+    const qs2 = await (await page.request.get("/api/quests")).json();
+    expect((qs2.items as Array<{ key: string }>).some((q) => q.key === mine!.key)).toBe(false);
+
+    // §8.30 New plan: the note is saved and one new plan is asked for. The API answers
+    // 200 with a plan, or 429 limit_reached if today's plan change was already used.
+    await page.getByRole("button", { name: "New plan" }).click();
+    await expect(dlg.getByRole("heading", { name: "Plan this week again" })).toBeVisible();
+    await dlg.locator("#ps-note").fill("Busy week at work, keep it light.");
+    await shot(page, "sheet-plan-390", problems);
+    const gen = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/plan/generate", { timeout: 150_000 });
+    await dlg.getByRole("button", { name: "Make a new plan" }).click();
+    await expect(dlg.getByRole("button", { name: "Planning" })).toBeVisible();
+    const genRes = await gen;
+    expect([200, 429]).toContain(genRes.status());
+    if (genRes.status() === 200) {
+      const body = await genRes.json();
+      expect(body.plan.note).toBe("Busy week at work, keep it light.");
+      await expect(dlg).toHaveCount(0, { timeout: 60_000 });
+      await expect(page.locator(".td-plan table")).toBeVisible();
+    } else {
+      expect((await genRes.json()).error.code).toBe("limit_reached");
+      await expect(dlg.getByText("Plan changes reset at midnight.")).toBeVisible();
+      await shot(page, "sheet-plan-limit-390", problems);
+      await page.keyboard.press("Escape");
+    }
+    const wk = await (await page.request.get("/api/plan/week")).json();
+    expect(wk.plan.note).toBe("Busy week at work, keep it light.");
+    console.log(`plan/generate answered ${genRes.status()}`);
+
     // Ranks: the badge filter.
     await page.goto("/app/ranks");
     await expect(page.locator(".bdg")).toHaveCount(24);
@@ -156,6 +209,18 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     await expect(dlg).toHaveCount(0);
     await page.getByRole("button", { name: "Add a task" }).click();
     await shot(page, "sheet-new-1440", problems);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Add a quest" }).click();
+    await shot(page, "sheet-quest-add-1440", problems);
+    await page.keyboard.press("Escape");
+    await page.locator('section[aria-labelledby="quests-h"] tr.tap').first().click();
+    await shot(page, "sheet-quest-view-1440", problems);
+    await dlg.getByRole("button", { name: "Remove this quest" }).click();
+    await shot(page, "sheet-quest-remove-1440", problems);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New plan" }).click();
+    await expect(dlg.locator("#ps-note")).toHaveValue("Busy week at work, keep it light.");
+    await shot(page, "sheet-plan-1440", problems);
     await page.keyboard.press("Escape");
 
     // Every Phase C app screen at every width (signed in).

@@ -158,3 +158,58 @@ export async function reorderSlot(date: string, slot: Slot, ids: string[]): Prom
   p.slots[slot] = ids.map((id, i) => ({ ...byId.get(id)!, position: i }));
   return { tasks: clone(p.slots[slot]) };
 }
+
+// ------------------------------------------------------------------ §8.30 quests and the plan
+
+/** The API's quest metrics and their names on screen (§8.30). */
+export const QUEST_METRICS: Array<{ value: string; label: string }> = [
+  { value: "conversations", label: "Conversations" },
+  { value: "workouts", label: "Workouts" },
+  { value: "evening_reviews", label: "Evening reviews" },
+  { value: "focus_sessions", label: "Focus sessions" },
+  { value: "scans", label: "Scans" },
+  { value: "tasks", label: "Tasks" },
+  { value: "breathing", label: "Breathing" },
+];
+
+/** POST /api/quests { custom_title, metric, target } → this week's quests. */
+export async function addQuest(title: string, metric: string, target: number): Promise<Quests["items"]> {
+  if (!isMock()) {
+    const r = await api.post<{ items: Quests["items"] }>("/api/quests", { custom_title: title.trim(), metric, target }, { mode: "action" });
+    return r.items;
+  }
+  const q = mockStore().quests;
+  q.items.push({ key: `custom${++seq}`, title: title.trim(), description: null, metric, target, progress: 0, xp: 150, completed_at: null, custom: true });
+  return clone(q.items);
+}
+
+/** DELETE /api/quests/:key → this week's quests. */
+export async function removeQuest(key: string): Promise<Quests["items"]> {
+  if (!isMock()) {
+    const r = await api.del<{ items: Quests["items"] }>(`/api/quests/${encodeURIComponent(key)}`, { mode: "action" });
+    return r.items;
+  }
+  const q = mockStore().quests;
+  q.items = q.items.filter((x) => x.key !== key);
+  return clone(q.items);
+}
+
+/** The week's note ("What happened this week") from GET /api/plan/week. */
+export async function loadPlanNote(): Promise<string> {
+  if (isMock()) return mockNote;
+  const r = await api.get<{ plan: { note: string | null } | null }>("/api/plan/week", { mode: "action" });
+  return r.plan?.note ?? "";
+}
+
+let mockNote = "";
+
+/** PUT /api/plan/note, then POST /api/plan/generate { note } (one a day, plan_regen). */
+export async function newPlan(note: string): Promise<void> {
+  const text = note.trim();
+  if (isMock()) {
+    mockNote = text;
+    return;
+  }
+  await api.put("/api/plan/note", { note: text ? text : null }, { mode: "action" });
+  await api.post("/api/plan/generate", text ? { note: text } : {}, { mode: "action" });
+}
