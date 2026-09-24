@@ -598,3 +598,7 @@ real traffic.
      The browser's time zone is sent silently when it differs from the profile's.
 8.36 Friends (10.20): the board heading reads "This week" on FRIENDS and "All time" on
      TOP 100.
+8.37 Owner dashboard (Ethan's request, 24 Sep): `/admin` opens with the owner password as well
+     as with an admin session; see DASHBOARD-SPEC-2026-09-24.md for the tile, the unlock
+     route, the cookie and the Users table. The password is stored only as the Worker secret
+     ADMIN_DASHBOARD_HASH.
