@@ -8,7 +8,8 @@
 //   `/app/focus/live` (10.11), `/app/breathe` (10.12), `/app/coach` (10.13), the
 //   scans `/app/coach/physique|food|posture|outfit` (10.14), `/app/coach/voice`
 //   (10.15), `/app/coach/chat` (10.16), `/app/coach/recipes` (10.17), `/app/stats`
-//   (10.18). You comes in Phase F; until then its links land on the 404 screen.
+//   (10.18), `/app/you` (10.19), `/app/you/friends` (10.20), `/app/you/challenges`
+//   (10.21), `/app/you/settings` (10.22), `/admin` (10.23).
 // - `/dev/components` in the TEST build only (VITE_DEV_ROUTES=1).
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -37,6 +38,11 @@ import { Voice } from "./screens/Voice";
 import { CoachChat } from "./screens/CoachChat";
 import { Recipes } from "./screens/Recipes";
 import { Stats } from "./screens/Stats";
+import { You } from "./screens/You";
+import { Friends } from "./screens/Friends";
+import { Challenges } from "./screens/Challenges";
+import { Settings } from "./screens/Settings";
+import { Admin } from "./screens/Admin";
 
 type Screen = ComponentType<{ search: string }>;
 
@@ -108,6 +114,11 @@ const STATIC: Record<string, Screen> = {
   "/app/coach/chat": CoachChat,
   "/app/coach/recipes": Recipes,
   "/app/stats": Stats,
+  "/app/you": You,
+  "/app/you/friends": Friends,
+  "/app/you/challenges": Challenges,
+  "/app/you/settings": Settings,
+  "/admin": Admin,
 };
 
 function norm(path: string): string {

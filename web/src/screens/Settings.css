@@ -1,0 +1,47 @@
+/* 10.22 Settings: groups as tiles; rows in alternating tones (like table rows),
+   a label on the left and a control on the right. */
+.se-grid { align-items: start; }
+.se-grp { display: grid; gap: 12px; }
+.se-grp .note:not(:empty) { margin-top: 0; }
+.se-rows { display: grid; }
+.se-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; min-height: 60px; padding: 8px 12px 8px 18px; border-radius: 4px; }
+.se-rows > .se-row:nth-child(odd) { background: var(--t2); }
+.se-row .tg { flex: 1; }
+.se-lab { flex: none; font-size: 16px; }
+.se-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; }
+.se-row.fld .se-ctl { flex: 1; max-width: 300px; align-items: stretch; }
+/* Inputs on a --t2 row step to --t3 so they stay visible (rule 2: tone steps). */
+.se-rows > .se-row:nth-child(odd) .in { background: var(--t3); }
+.se-row .in { height: 44px; }
+.se-time { max-width: 160px; margin-left: auto; }
+.se-row.stack { flex-direction: column; align-items: stretch; padding-top: 14px; padding-bottom: 14px; }
+.se-row.stack .se-ctl { align-items: stretch; }
+.se-row .strip { width: 180px; }
+/* A strip on a --t2 row sits on --t1 (inset) so the chosen segment stays the lighter --t3. */
+.se-rows > .se-row:nth-child(odd) .strip { background: var(--t1); }
+.se-rows > .se-row:nth-child(odd) .strip button.on { background: var(--t3); }
+.se-rows > .se-row:nth-child(odd) .ch { background: var(--t3); }
+.se-rows > .se-row:nth-child(odd) .ch.on { background: var(--accbg); }
+.se-photo { display: flex; align-items: center; gap: 14px; }
+.se-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
+.se-say { max-width: 22em; text-align: right; font-size: 15px; }
+@media (max-width: 1100px) {
+  .se-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .se-row { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .se-row.fld .se-ctl { max-width: none; }
+  .se-ctl { align-items: stretch; }
+  .se-ctl > .btn, .se-btns .btn.s { width: 100%; }
+  .se-btns { justify-content: flex-start; }
+  .se-row .strip { width: 100%; }
+  .se-time { max-width: none; margin-left: 0; }
+  .se-say { text-align: left; max-width: none; }
+  .se-photo { justify-content: space-between; }
+}
+/* Secondary buttons on a --t2 row step to --t3 (they would vanish on --t2). */
+.se-rows > .se-row:nth-child(odd) .btn.s { background: var(--t3); }
+.se-rows > .se-row:nth-child(odd) .btn.s:hover { background: var(--t1); }
+.se-rows > .se-row:nth-child(odd) .btn.s:disabled { background: var(--t3); }
+/* The time picker's own icon in the dark theme. */
+.se-time { color-scheme: dark; }

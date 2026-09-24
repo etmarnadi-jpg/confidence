@@ -1635,3 +1635,211 @@ today".
 - Scan judgement on real photos (drawn figures and CC0 photos only).
 
 - 2026-09-23T23:24:15.440Z test run against confidence-test.etmarnadi.workers.dev: Phase E: 686 checks passed, 0 failed, 0 skipped — green run 6 in a row (code 1ee8335407d8)
+
+- 2026-09-24T00:26:13.730Z test run against confidence-test.etmarnadi.workers.dev: Phase F: 686 checks passed, 0 failed, 0 skipped — green run 7 in a row (code 1ee8335407d8)
+
+---
+
+## Phase F: You, Friends, Challenges, Settings, Admin, push, sounds
+
+Builder's record, 23–24 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase F, §1 (1.4, 1.6, 1.9–1.11), §8
+(8.9, 8.10, 8.17, 8.19, 8.28, 8.31); design spec 10.19–10.23, 6.20, 6.22, 7. Mock first (`?mock=1`, every
+`?state=`), then live.
+
+### What was built (`web/src`)
+- You (10.19) `/app/you`: top row 7fr 5fr: the 64x64 avatar (the photo from `/api/profile/avatar?v=`, or the
+  initials in cond on --t3), the name in H2 (profile name, else the username), `@username` in mono muted, rank
+  mark 56 + rank name + motto; key-values Streak, XP, Badges ("1 of 24"), Friends. Link tiles in the 6.4 look
+  with green index: Ranks and badges, Stats, Friends, Challenges, Settings (+ Admin for an admin). Invite tile:
+  "YOUR INVITE CODE", the code in Stat small, "N of 10 used", Secondary "Copy link" → "Link copied.". No header
+  primary (§11).
+- Friends (10.20, §8.9) `/app/you/friends`: top tile with the Add row ("Username or code" + Primary "Add").
+  The §8.9 rule is `addFriendWith` in `data/friends.ts`: a text that is a valid username goes to
+  `POST /api/friends/request` ("Request sent.", or "You and X are friends." when they had asked me); on a 404
+  and a code-shaped text it is redeemed with `POST /api/invite/redeem` ("You and X are friends."); a code-shaped
+  text that is not a username is redeemed at once. "This week": strip FRIENDS / TOP 100, table # | Name | Rank |
+  XP (fixed columns), you-row with the YOU tag (FRIENDS: `me`; TOP 100: the row with my username). A friend's
+  row opens a sheet (XP this week, Friends since, Secondary "Remove friend" with the Cancel / Remove confirm →
+  `DELETE /api/friends/:id`, Primary "Challenge" → Challenges with that friend chosen). "Requests": groups
+  "Asked you" (Secondary "Accept", Quiet "Decline") and "You asked" (Quiet "Cancel" → DELETE). The view reloads
+  in place after a change (no Loading tile).
+- Challenges (10.21, §8.10) `/app/you/challenges`: top row: "THIS WEEK", H2, sentence, Primary "New challenge";
+  key-values Active, Waiting, Won, Lost. "Asked of you" (received pending): friend with the quest under it, Ends,
+  Accept / Decline. "This week": Friend | Quest | You | Them | Ends (week_start + 6 as "Sun 27 Sep"), groups
+  Active and Waiting for them, the leading side's number green. "Finished": ... | Result Won / Lost (tie "—").
+  Sheet: label "UNTIL SUNDAY · 100 XP", friend choice tiles, quest choice tiles (this week's non-custom quests
+  from `GET /api/quests`), "Until Sunday." sentence, Primary "Send challenge". `?to=<friend id>` opens it with
+  the friend chosen.
+- Settings (10.22) `/app/you/settings`: four group tiles (two columns over 1100 px), rows in alternating tones,
+  label left, control right (stacked at 560 px and under). Every control saves on its own with `PATCH
+  /api/profile` and the group's note says "Saved." (field errors "Check: …" under the input): name, username
+  (on change), photo (`lib/avatar.ts`: centre crop 256 × 256, JPEG q0.8, ≤ 200 KB → `PUT /api/profile/avatar`;
+  Remove → DELETE), goals (4 choice tiles), units (KG / LB strip; the kept profile is replaced so Train and
+  Stats follow), morning and evening times, "Streak at risk" and "Weekly plan ready" toggles (R9), mute toggle,
+  notifications (below). Account: "Set a password" (sheet → `POST /api/auth/password`), "Sign out everywhere"
+  (`POST /api/auth/logout-all` → /signin with a note), "Export my data" (`GET /api/export` as a blob → a
+  `confidence-export-YYYY-MM-DD.json` download), "Delete my account" (ConfirmDialog, typed DELETE →
+  `DELETE /api/account { confirm: "DELETE" }` → `/`).
+- Push (§1.9, `lib/push.ts`): offered only with a service worker + `PushManager` + `Notification`; otherwise the
+  row says "Add this site to your home screen first, then turn on notifications here." The VAPID key is read
+  when Settings loads; in the tap, `Notification.requestPermission()` is the first thing awaited, then
+  `pushManager.subscribe({ userVisibleOnly, applicationServerKey })` and `POST /api/push/subscribe`. On: Secondary
+  "Send a test" (`POST /api/push/test`; its own 429 shows its message as the note, §8.19) and Quiet "Turn off"
+  (`DELETE /api/push/subscribe` + unsubscribe). Blocked: a sentence. The service worker's push and
+  notificationclick handlers are the Phase B ones (unchanged). Focus's "Notifications on" row now opens a real
+  Settings screen and reads Done once subscribed.
+- Admin (10.23, §8.28) `/admin`: facts Sign-ups ("sign-ups, N this week"), Scans today, Coach messages today,
+  Spark "ONLINE" (green) only when both models are online, else "OFFLINE"; key-values photo storage (R10), photos,
+  failed model calls in 24 h, median model time; "Sign-ups" table (User with the email under it | Joined | Last
+  seen | XP, `GET /api/admin/users?limit=50`); "Invites": the invite-only toggle (`PATCH /api/admin/settings`),
+  Secondary "New code" (sheet with a Uses stepper, default 20 → `POST /api/admin/invites`), codes table Code |
+  Owner | Uses | Expires. A 403 while loading (a normal user) renders the 404 screen itself, not the app shell.
+- Sounds (§1.10, `lib/sound.ts`): one shared AudioContext, made and resumed on the first pointerdown / keydown
+  (listener set in `main.tsx`); two tones built from oscillators ("done": two notes; "level": four rising
+  notes); `play()` returns false and makes nothing when muted. The mute switch comes from the profile, read once
+  per app load (`primeProfile()` in AppShell) and updated by Settings. Played on: a task ticked on Today (row or
+  sheet; the level tone instead on a level-up), a breathing task ticked, a workout finish with a level-up.
+- Data: `data/{you,friends,challenges,settings,admin}.ts` (each with its sample store), `data/profile.ts` now
+  keeps the whole profile (units + muted). Types in `data/types.ts`, sample data in `mock.ts`. Screens
+  `screens/{You,Friends,Challenges,Settings,Admin,Avatar}.tsx` + CSS. Routes in `App.tsx`.
+- Tests: `web/test/phase-f.test.ts` (8: the §8.9 Add rule with a fake poster, Ends / Won / Lost / leader,
+  §8.28, initials, export name, avatar crop box, VAPID key bytes, sounds with a fake AudioContext: one context,
+  tones, silent when muted); `web/e2e/phase-f.spec.ts` (in `npm run e2e`); `web/scripts/phase-f-mock.mjs`.
+
+### Verified (run and seen)
+- `npx playwright test e2e/phase-f.spec.ts` against the test Worker, final run after the last test deploy:
+  passed (3.1 min). From its log:
+  - two users made through the real front end (quiz → the page's own sign-in link → /app): `sam_4051` (A),
+    `leo_2442` (B).
+  - by username: B's Add → `POST /api/friends/request` 201, "Request sent."; A's Requests → Accept 200, "You and
+    leo_2442 are friends."; both usernames on both users' FRIENDS boards. A removed B from the friend sheet
+    (DELETE 200, `GET /api/friends` empty).
+  - by code: B typed A's code as shown on A's You page (`RTCRTP6N`, = `GET /api/invite`); the page sent
+    `POST /api/friends/request { username: "rtcrtp6n" }` → 404, then `POST /api/invite/redeem { code: "RTCRTP6N" }`
+    → 200, note "You and sam_4051 are friends."; both on both boards.
+  - challenge: A sent `conversations_5` to B (201), B accepted (200), note "Challenge on. Ends Sun 27 Sep.";
+    the Ends cell on both sides equals the test's own week_start (2026-09-21) + 6 = "Sun 27 Sep".
+  - admin: A made admin with `POST /api/admin/users/:id/admin` and the TEST admin token (read in the runner);
+    `/admin` shows 4 facts, Spark ONLINE (overview: online/online), A in Sign-ups. B's `/admin` shows the 404
+    screen ("Not here."); B's `GET /api/admin/overview` → 403.
+  - avatar: the picked photo went up as a 5,480-byte JPEG (`ffd8`, < 200 KB), "Photo saved.", and You shows it
+    with naturalWidth × naturalHeight 256 × 256.
+  - reminder toggles: both turned off (PATCH 200 each), still off after a reload, `GET /api/profile` says
+    `notify_streak_risk: false, notify_plan_ready: false`.
+  - export: a download `confidence-export-2026-09-24.json` that parses, `user_id` = A, `tables.users[0].email` =
+    A's email, 39 tables.
+  - push: B's context had `PushManager.prototype.subscribe` / `getSubscription` replaced by an init script (keys
+    from `newBrowserKeys()` of `test/push-client.ts`, endpoint `<test Worker>/api/test/push-sink/<id>`) and the
+    notifications permission granted; the page showed "Turn on notifications", the click made one `subscribe()`
+    call with a 65-byte application server key and `POST /api/push/subscribe` 201 with exactly that endpoint and
+    those keys; the TEST D1 had 1 `push_subscriptions` row for that endpoint and user (wrangler); "Send a test"
+    → `POST /api/push/test` channel push, sent true; `GET /api/test/push-sink/<id>` (bypass header, read in the
+    runner) held 1 item, VAPID ok, which `decryptPush` opened to "Test notification: it works." with path
+    "/app". Focus's Setup row then read "Notifications on, This browser, Done". A context without `PushManager`
+    showed the home-screen sentence and no button.
+  - delete: Delete disabled until DELETE was typed; `DELETE /api/account { confirm: "DELETE" }` 200, the page
+    went to `/`, `GET /api/auth/me` on that session → 401. B deleted (200). The TEST D1 had 0 users with the
+    run's emails. 0 rate-limited answers, no console output (other than the expected 404 of the code tried as
+    a username and B's 403 on /admin), no request to another origin, no sideways scroll, no 1102.
+- `npm run e2e` (all five specs) against the same code (before the last CSS change on the Friends board):
+  5 passed (12.0 min): phase-c-screens, phase-c, phase-d, phase-e, phase-f.
+- `node scripts/phase-f-mock.mjs http://localhost:5199 shots/phase-f/mock` (vite dev server, sample mode):
+  0 problems. It adds a friend by username and by code, accepts a request, opens a friend's sheet and TOP 100,
+  sends and accepts a challenge, saves a toggle, turns notifications on, opens the password sheet and the
+  delete confirm, makes an admin code, and shoots every `?state=` of the five screens at 390 and 1440 (84 files).
+- Screenshots `web/shots/phase-f/` (51, looked at, most as contact sheets per width): You, Friends,
+  Challenges, Settings, Admin at 320, 360, 390, 768, 1024, 1440, 1920; the six `?state=` of Friends at 390 and
+  1440; the challenge sheet and the delete confirm at 390 and 1440. Fixed after looking: Secondary buttons,
+  inputs and the units strip invisible on --t2 settings rows (stepped to --t3 / --t1), the dark time-picker icon,
+  the Spark fact drawn small, admin key-values wrapping at 390, the challenge answer table 8 px too wide at 390
+  (friend and quest now share one cell; answer buttons stack at 400 px and under), usernames cut off and the YOU
+  tag split at 320 (name wraps, the tag moves under it, narrower columns at 400 px), "1 users".
+- `npm test` in web/: 67 pass (8 new). `tsc --noEmit` clean. `node scripts/check-style.mjs`: 0 hits (after the
+  live build too). No `.map` in dist or dist-test; the live bundle has no DevComponents.
+- Deployed: test Worker version da2f2ab0-19bb-4cd6-9e75-a07113c36323, live Worker version
+  4a8fd4ce-f52d-4ead-8fda-ec523a2078ee; served `/app/you` equals the local `index.html` on both (md5); live
+  `/admin` 200 text/html; live `/api/health` both models online.
+- API suite `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase F` after the last deploy:
+  686 passed, 0 failed, 0 skipped (the R12 "no 1102" check passed); live `/status` "Phase F: all checks passed
+  (686 checks, 7 runs in a row)".
+
+### Deviations and choices
+- No header primary on You, Friends, Challenges, Settings or Admin (§11 "on You none"). Admin uses the app
+  header and bottom bar with no area marked current.
+- Friends: a friend's sheet (remove, challenge) and a "You asked" group with Cancel were composed from existing
+  components (Sheet, KeyValues, Table groups); the design lists only Accept / Decline for requests.
+- Challenges: key-values on the top row; received challenges in their own "Asked of you" table; "This week" in
+  two groups; finished ones in a "Finished" table with a Result column (the design says "Finished ones show
+  Won/Lost status"). A tie shows "—"; declined challenges are not listed. The quest choices are this week's
+  library quests from `GET /api/quests` (custom quests are left out: `POST /api/challenges` only knows library
+  keys).
+- Settings: no Save button; each control saves itself. Name and username save on change (blur / Enter). The
+  groups sit two across over 1100 px. `color-scheme: dark` on the time inputs (a CSS property, not a colour)
+  so the picker icon is light.
+- Push state is read with the Permissions API when present: headless Chromium reports `Notification.permission`
+  as "denied" while the permission is granted (checked: `permissions.query` "granted", `requestPermission()`
+  "granted"). A closed prompt ("default") keeps the button with a note; "denied" shows the blocked sentence.
+- After "Delete my account" the page goes to `/`; after "Sign out everywhere" to `/signin` with the note.
+- Sounds also play for a ticked breathing task and a workout level-up (the spec names task done and level up).
+- `data/profile.ts` keeps the whole profile (it kept only units); every app screen reads `GET /api/profile` once
+  per app load for the mute switch.
+- Sample data uses a few more plain first names (Nora, Ben, Ava, Zoe, Omar) for the TOP 100 and admin lists.
+- The e2e screenshot loop waits 2.5 s between screens and reopens one that shows the Error tile after a minute:
+  35 screens of 4–7 requests each go past the API's 120-a-minute per-IP limit. The first full Phase F run
+  failed there (the Challenges screen showed "Did not load" at one width; the answer code was not captured, so
+  a 429 is likely but not proven); the three runs after the change passed with 0 rate-limited answers.
+
+### Copy I added (not word for word in the specs)
+You: "Ranks and badges", "Admin" (link), "N of M used", "Copy this link: <link>" (when the clipboard is
+blocked), alt "Your photo", label "No photo yet". Friends: "You" (label), "Friends", "Add a friend by their
+username, or by the invite code on their You page.", "Type a username or an invite code.", busy "Adding",
+"You and your friends, by XP this week.", "Everyone, by all-time XP. Top 100.", "Friends" / "Top 100", "No
+friends yet" / "Add your first friend." / "Type their username or their invite code above. Yours is on the You
+page." / "Your invite code", "Top 100" / "No one yet." / "The board fills as people earn XP.", "Requests",
+"Friends see each other's week and can challenge each other.", "Asked you", "You asked", "Asked", "Answer",
+"Cancel", busy "Cancelling", "Request declined.", "Request cancelled.", "<name> is no longer a friend.",
+"Friend · <rank>", "XP this week", "Friends since", "Remove friend", "Challenge", "Remove", busy "Removing",
+"You stop seeing each other's week. You can add each other again later.", "That did not work. Try again.".
+Challenges: "This week" (label), "Pick a friend and one of this week's quests. Most progress by Sunday wins
+100 XP.", "Active", "Waiting", "Won", "Lost", "Asked of you", "Accept and the week's progress starts counting.",
+"Friend and quest", busy "Saving", "Challenge on. Ends <date>.", "Challenge declined.", "Until Sunday. The
+leader's number is green.", "Waiting for them", "No challenges yet" / "Challenge a friend." / "Pick a friend and
+one of this week's quests." / "Add a friend first, then challenge them here." / "Find a friend", "Finished",
+"The winner of each week gets 100 XP.", "Result", "Until Sunday · 100 XP", "Friend", "Quest", "Add a friend
+first. Challenges are between friends.", "No quests this week yet. They start with the week's plan.", "Until
+Sunday. Whoever makes more progress on the quest by then wins.", busy "Sending", "Challenge sent to <name>.".
+Settings: "Each change saves as you make it.", "Name", "Username", "Photo", "Goals", "Units", "Social",
+"Fitness", "Mindset", "Looks", "Morning plan", "Evening review", "Streak at risk", "Weekly plan ready",
+"Notifications", "Notifications · on", "Mute sounds", "Password", "Devices", "Your data", "Account", "Upload
+photo", "Change photo", "Remove", "Send a test", "Turn off", busy "Saving" / "Removing" / "Turning on" /
+"Turning off" / "Sending" / "Signing out" / "Exporting" / "Deleting", "Saved.", "Photo saved.", "Photo
+removed.", "Pick a JPG or PNG photo.", "That photo could not be read. Try another.", "Notifications on. Send a
+test to check.", "Notifications were not allowed. Try again and choose Allow.", "Notifications could not be
+turned on here. Try again.", "Notifications off in this browser.", "Test sent. It shows in a few seconds.",
+"Test sent by email.", "The test did not go out. Try again.", "Notifications are blocked for this site. Allow
+them in the browser's site settings, then come back.", "Signed out on every device.", "Your data is
+downloading.", "Password saved. Use it with your email to sign in.", confirm "Delete my account" / "Your plan,
+your history, your photos and your friends list are removed for good. This cannot be undone.", password sheet
+"Account" / "Set a password" / "A password lets you sign in without a link, for example in the home-screen
+app." / "New password" / "At least 8 characters." / "Use at least 8 characters." / "Save password". Admin:
+"Admin", "Sign-ups, usage, the Spark and invite codes.", "sign-ups, N this week", "scans today", "coach
+messages today", "the Spark, both models", "Photo storage · of 400 MB", "N MB", "Photos · N users" (/ "user"),
+"Model calls failed · 24 h", "N of M", "Median model time", "N.N s", "Sign-ups", "N active today. Newest
+first.", "User", "Joined", "Last seen", "XP", "No sign-ups yet" / "New accounts show here, newest first.",
+"Invites", "Codes let new people in while invite only is on.", "Sign-up", "Invite only", "New code", "Invite
+only is on. New people need a code.", "Invite only is off. Anyone can sign up.", "New code <CODE>.", "Code",
+"Owner", "Uses", "Expires", "Admin" (owner), "N of any", "No codes yet" / "Make one with New code.", sheet
+"Invites" / "New code" / "The code works until it has been used this many times." / "Uses" / "Make code",
+busy "Making".
+
+### Not verified
+- A push on a real phone or a real browser push service, the notification shown by the service worker and a
+  tap on it opening `/app` (only the fake push service; `subscribe()` itself was replaced in headless Chromium).
+- iOS home-screen behaviour (permission prompt inside the tap, standalone push), safe areas, keyboard-open
+  layout of the settings rows and sheets at 390 px.
+- A tone being heard: no audio device here; only the unit test with a fake AudioContext (one context, tones
+  made, none when muted).
+- In a browser on the live API: "Copy link" (clipboard), "Set a password", "Sign out everywhere", the units
+  and goals controls, "Remove" photo, the invite-only toggle and "New code" (left out of the e2e so the TEST
+  D1's invite settings and codes stay as they are); they ran only in sample mode.
+- The cause of the one failed screenshot-loop run (see Deviations).

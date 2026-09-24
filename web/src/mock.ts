@@ -814,3 +814,156 @@ export const statsOverview = (() => {
     })),
   };
 })();
+
+// ---------------------------------------------------------------------------
+// Phase F: You, Friends, Challenges, Settings, Admin. Shapes follow app/API.md.
+
+/** GET /api/auth/me (profile included) for the sample user, Sam. */
+export const me = {
+  user: { id: "u-sam", email: "sam@mail.com", username: "sam_4821", age_confirmed: true, is_admin: true, created_at: "2026-09-01T07:00:00.000Z" },
+  profile: {
+    name: "Sam",
+    username: "sam_4821",
+    avatar_key: null as string | null,
+    avatar_url: null as string | null,
+    goals: ["social", "fitness"],
+    units: "metric" as "metric" | "imperial",
+    height_cm: 180,
+    weight_kg: 78.2,
+    timezone: "Europe/London",
+    notify_morning: "07:30",
+    notify_evening: "20:00",
+    muted: false,
+    notify_streak_risk: true,
+    notify_plan_ready: true,
+    confidence_score: 71,
+    current_program_id: "foundation-fitness",
+    program_started_on: "2026-09-01",
+    minutes_per_day: 30,
+    updated_at: "2026-09-23T07:00:00.000Z",
+  },
+  onboarding: { has_answers: true, has_score: true },
+};
+
+/** GET /api/invite. */
+export const invite = { code: "SAM4821K", link: "https://confidence.etmarnadi.workers.dev/?invite=SAM4821K", uses: 3, max_uses: 10 };
+
+/** GET /api/friends. */
+export const friends = {
+  friends: [
+    { id: "u-priya", username: "priya_2210", rank_name: "Gold", xp_week: 1420, since: "2026-09-03T12:00:00.000Z" },
+    { id: "u-leo", username: "leo_0907", rank_name: "Silver", xp_week: 980, since: "2026-09-05T18:00:00.000Z" },
+    { id: "u-maya", username: "maya_5531", rank_name: "Bronze", xp_week: 610, since: "2026-09-12T09:30:00.000Z" },
+  ],
+  pending_in: [{ id: "u-theo", username: "theo_1204", requested_at: "2026-09-23T06:40:00.000Z" }],
+  pending_out: [{ id: "u-nora", username: "nora_3380", requested_at: "2026-09-22T19:10:00.000Z" }],
+  blocked: [] as Array<{ id: string; username: string | null }>,
+};
+
+/** GET /api/leaderboard/friends: me and my friends by this week's XP. */
+export const friendsBoard = {
+  week_start: "2026-09-21",
+  items: [
+    { position: 1, id: "u-priya", username: "priya_2210", me: false, xp_week: 1420, rank_name: "Gold" },
+    { position: 2, id: "u-sam", username: "sam_4821", me: true, xp_week: 1140, rank_name: "Silver" },
+    { position: 3, id: "u-leo", username: "leo_0907", me: false, xp_week: 980, rank_name: "Silver" },
+    { position: 4, id: "u-maya", username: "maya_5531", me: false, xp_week: 610, rank_name: "Bronze" },
+  ],
+};
+
+/** GET /api/leaderboard/global: top 100 by all-time XP, username, rank and XP only. */
+export const globalBoard = {
+  items: [
+    ["theo_1204", "Elite", 9120],
+    ["ava_0412", "Pro", 6480],
+    ["priya_2210", "Gold", 4210],
+    ["ben_7713", "Gold", 3390],
+    ["sam_4821", "Silver", 2340],
+    ["leo_0907", "Silver", 1980],
+    ["zoe_2045", "Bronze", 1230],
+    ["maya_5531", "Bronze", 890],
+    ["omar_6120", "Rookie", 420],
+    ["nora_3380", "Rookie", 160],
+  ].map(([username, rank_name, xp]) => ({ username: username as string, rank_name: rank_name as string, xp: xp as number })),
+};
+
+const CH = (id: string, quest_key: string, title: string, target: number, status: string, direction: "sent" | "received", mine: number, theirs: number, who: [string, string], winner: string | null = null, week_start = "2026-09-21") => ({
+  id,
+  quest_key,
+  title,
+  metric: quest_key.split("_")[0]!,
+  target,
+  week_start,
+  status,
+  direction,
+  me: { progress: mine },
+  opponent: { id: who[0], username: who[1], progress: theirs },
+  winner,
+  xp_awarded: winner === "u-sam" ? 100 : 0,
+  settled_at: status === "done" ? "2026-09-21T14:00:00.000Z" : null,
+  created_at: "2026-09-21T09:00:00.000Z",
+});
+
+/** GET /api/challenges. */
+export const challenges = {
+  active: [
+    CH("c1", "tasks_20", "20 tasks done", 20, "active", "sent", 14, 11, ["u-priya", "priya_2210"]),
+    CH("c2", "workouts_2", "2 workouts", 2, "active", "received", 1, 2, ["u-leo", "leo_0907"]),
+  ],
+  pending: [
+    CH("c3", "conversations_5", "Start 5 conversations", 5, "pending", "received", 0, 0, ["u-maya", "maya_5531"]),
+    CH("c4", "scans_1", "1 coach scan", 1, "pending", "sent", 0, 0, ["u-leo", "leo_0907"]),
+  ],
+  history: [
+    CH("c5", "tasks_10", "10 tasks done", 10, "done", "sent", 12, 9, ["u-priya", "priya_2210"], "u-sam", "2026-09-14"),
+    CH("c6", "workouts_3", "3 workouts", 3, "done", "received", 2, 3, ["u-maya", "maya_5531"], "u-maya", "2026-09-14"),
+  ],
+};
+
+/** GET /api/push/vapid-public-key (a sample key; sample mode never subscribes). */
+export const vapidKey = "BPsample0000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+/** GET /api/admin/overview. */
+export const adminOverview = {
+  users: 42,
+  signups_7d: 9,
+  active_today: 17,
+  scans_today: 23,
+  chat_today: 64,
+  model_calls_24h: { ok: 211, failed: 3, p50_ms: 4250 },
+  text_model: "online",
+  vision_model: "online",
+  invite_only: true,
+  storage: { photos_mb: 12.4, photos_count: 57, users_with_photos: 14, budget_mb: 400 },
+};
+
+/** GET /api/admin/invites: admin-made codes first, then users' own. */
+export const adminInvites = {
+  items: [
+    { id: "i1", code: "FRIENDS-20", owner_user_id: null, owner_username: null, uses: 7, max_uses: 20, expires_at: null, disabled: 0, created_at: "2026-09-20T10:00:00.000Z" },
+    { id: "i2", code: "SPRING-5", owner_user_id: null, owner_username: null, uses: 5, max_uses: 5, expires_at: "2026-10-01T00:00:00.000Z", disabled: 0, created_at: "2026-09-18T10:00:00.000Z" },
+    { id: "i3", code: "SAM4821K", owner_user_id: "u-sam", owner_username: "sam_4821", uses: 3, max_uses: 10, expires_at: null, disabled: 0, created_at: "2026-09-01T07:00:00.000Z" },
+    { id: "i4", code: "PRIYA22Q", owner_user_id: "u-priya", owner_username: "priya_2210", uses: 1, max_uses: 10, expires_at: null, disabled: 0, created_at: "2026-09-03T12:00:00.000Z" },
+  ],
+};
+
+/** GET /api/admin/users: newest first. */
+export const adminUsers = {
+  items: [
+    ["u-nora", "nora@mail.com", "nora_3380", "2026-09-22T19:00:00.000Z", "2026-09-23T07:10:00.000Z", 160, "Rookie"],
+    ["u-theo", "theo@mail.com", "theo_1204", "2026-09-21T08:00:00.000Z", "2026-09-23T06:40:00.000Z", 9120, "Elite"],
+    ["u-maya", "maya@mail.com", "maya_5531", "2026-09-12T09:00:00.000Z", "2026-09-22T21:00:00.000Z", 890, "Bronze"],
+    ["u-leo", "leo@mail.com", "leo_0907", "2026-09-05T18:00:00.000Z", "2026-09-23T06:55:00.000Z", 1980, "Silver"],
+    ["u-priya", "priya@mail.com", "priya_2210", "2026-09-03T12:00:00.000Z", "2026-09-23T07:20:00.000Z", 4210, "Gold"],
+    ["u-sam", "sam@mail.com", "sam_4821", "2026-09-01T07:00:00.000Z", "2026-09-23T07:30:00.000Z", 2340, "Silver"],
+  ].map(([id, email, username, created_at, last_seen_at, xp, rank_name]) => ({
+    id: id as string,
+    email: email as string,
+    username: username as string,
+    created_at: created_at as string,
+    last_seen_at: last_seen_at as string,
+    is_admin: id === "u-sam",
+    xp: xp as number,
+    rank_name: rank_name as string,
+  })),
+};

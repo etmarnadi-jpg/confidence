@@ -1,0 +1,23 @@
+/* 10.19 You. */
+.yu-top { display: flex; flex-direction: column; justify-content: center; gap: 22px; }
+.yu-id { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.yu-name { display: grid; gap: 8px; min-width: 0; }
+.yu-name h1 { overflow-wrap: anywhere; }
+/* The links: full-width link tiles in the menu-sheet look (6.4), green mono index on the right. */
+.yu-links { display: grid; gap: var(--gap); }
+.yu-links a { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 16px 18px; border-radius: var(--r); background: var(--t1); font: 700 22px/1 var(--cond); letter-spacing: .06em; text-transform: uppercase; transition: background .16s; }
+.yu-links a:hover { background: var(--t2); }
+.yu-links a span { font: 500 12px/1 var(--mono); color: var(--acc); }
+/* The invite tile: the code on the left, Copy link on the right (stacked on phones). */
+.yu-inv { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 28px; }
+.yu-inv-code { display: grid; gap: 8px; min-width: 0; }
+.yu-inv-code .stat-s { overflow-wrap: anywhere; }
+.yu-inv-act { display: flex; flex-direction: column; align-items: flex-end; }
+.yu-inv-act .note { max-width: 34em; overflow-wrap: anywhere; text-align: right; }
+@media (max-width: 560px) {
+  .yu-id { gap: 14px; }
+  .yu-inv { flex-direction: column; align-items: stretch; }
+  .yu-inv-act { align-items: stretch; }
+  .yu-inv-act .btn { width: 100%; }
+  .yu-inv-act .note { text-align: left; }
+}

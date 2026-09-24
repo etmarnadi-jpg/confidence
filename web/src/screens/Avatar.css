@@ -1,0 +1,2 @@
+/* 10.19 avatar: 64x64, radius 4, initials in cond 700 on --t3 when there is no photo. */
+.av { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 4px; background: var(--t3); color: var(--text); font: 700 26px/1 var(--cond); letter-spacing: .04em; object-fit: cover; }

@@ -14,6 +14,7 @@
 // - Action row (pinned at the bottom on phones): Secondary "Add exercise" (the
 //   picker, 10.9), Primary "Finish workout" (the finish sheet: Time, Volume, Sets,
 //   XP +40, note line, Secondary "Delete workout", Primary "Save workout").
+import { play } from "../lib/sound";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { Button } from "../components/Button";
@@ -325,6 +326,7 @@ function FinishSheet({ d, tiles, elapsed, onClose }: { d: LiveWorkout; tiles: Ex
     setNote("");
     try {
       const r = await finishWorkout(d.workout.id);
+      if (r.level_up) play("level");
       passTrainNote(`Workout saved. +${num(r.xp_awarded)} XP.`);
       navigate("/app/train");
     } catch (e) {

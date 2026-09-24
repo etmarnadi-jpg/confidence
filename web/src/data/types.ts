@@ -392,3 +392,83 @@ export type StatsOverview = {
 };
 
 export type XpInfo = { total: number; level: number; rank_name: string; motto: string; next_rank: string | null; xp_to_next: number; pct: number };
+
+// ---------------------------------------------------------------------------
+// Phase F: You, Friends, Challenges, Settings, Admin (app/API.md §4.2, §4.3, §4.12, §4.14, §4.15).
+
+export type FullProfile = Profile & {
+  avatar_key: string | null;
+  avatar_url: string | null;
+  goals: string[];
+  height_cm: number | null;
+  weight_kg: number | null;
+  notify_morning: string;
+  notify_evening: string;
+  notify_streak_risk: boolean;
+  notify_plan_ready: boolean;
+  minutes_per_day: number | null;
+};
+
+export type Invite = { code: string; link: string; uses: number; max_uses: number };
+
+export type Friend = { id: string; username: string | null; rank_name: string; xp_week: number; since: string };
+export type FriendRequest = { id: string; username: string | null; requested_at: string };
+export type FriendsList = { friends: Friend[]; pending_in: FriendRequest[]; pending_out: FriendRequest[]; blocked: Array<{ id: string; username: string | null }> };
+
+export type FriendsBoard = {
+  week_start: string;
+  items: Array<{ position: number; id: string; username: string | null; me: boolean; xp_week: number; rank_name: string }>;
+};
+export type GlobalBoard = { items: Array<{ username: string | null; rank_name: string; xp: number }> };
+
+export type Challenge = {
+  id: string;
+  quest_key: string;
+  title: string;
+  metric: string;
+  target: number;
+  week_start: string;
+  status: "pending" | "active" | "done" | "declined" | string;
+  direction: "sent" | "received";
+  me: { progress: number };
+  opponent: { id: string; username: string | null; progress: number };
+  winner: string | null;
+  xp_awarded: number;
+  settled_at: string | null;
+  created_at: string;
+};
+export type Challenges = { active: Challenge[]; pending: Challenge[]; history: Challenge[] };
+
+export type AdminOverview = {
+  users: number;
+  signups_7d: number;
+  active_today: number;
+  scans_today: number;
+  chat_today: number;
+  model_calls_24h: { ok: number; failed: number; p50_ms: number | null };
+  text_model: string;
+  vision_model: string;
+  invite_only: boolean;
+  storage: { photos_mb: number; photos_count: number; users_with_photos: number; budget_mb: number };
+};
+export type AdminInvite = {
+  id: string;
+  code: string;
+  owner_user_id: string | null;
+  owner_username: string | null;
+  uses: number;
+  max_uses: number | null;
+  expires_at: string | null;
+  disabled: number;
+  created_at: string;
+};
+export type AdminUser = {
+  id: string;
+  email: string;
+  username: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  is_admin: boolean;
+  xp: number;
+  rank_name: string;
+};

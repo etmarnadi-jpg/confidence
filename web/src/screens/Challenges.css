@@ -1,0 +1,8 @@
+/* 10.21 Challenges. The top tile reuses Friends' .fr-top; answer buttons .fr-acts. */
+.ch-cta { margin-top: 8px; }
+.fr-top .note:not(:empty) { margin-top: 0; }
+/* The leading side's number is green (10.21). */
+td.ch-lead { color: var(--acc); }
+/* Asked of you: the friend, and the quest under it in muted text. */
+.ch-two { display: grid; gap: 2px; }
+.ch-two .muted { font-size: 15px; }

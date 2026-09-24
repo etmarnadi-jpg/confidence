@@ -1,0 +1,34 @@
+/* 10.20 Friends. */
+.fr-top { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.fr-top h1 { margin: 4px 0 0; }
+.fr-form { display: flex; align-items: flex-end; gap: 8px; width: 100%; max-width: 640px; margin-top: 8px; }
+.fr-form .fl { flex: 1; }
+.fr-form .fl:has(.fe) + .btn { margin-bottom: 25px; }
+.fr-strip { margin-bottom: var(--gap); }
+/* The leaderboard: fixed columns so the rows line up (6.12). */
+.fr-board th:nth-child(1) { width: 64px; }
+.fr-board th:nth-child(3) { width: 26%; }
+.fr-board th:nth-child(4) { width: 96px; }
+/* A long name wraps (the YOU tag goes under it) rather than being cut. */
+.fr-board td:nth-child(2) { white-space: normal; overflow-wrap: break-word; }
+.fr-board td.k { font-weight: 500; }
+/* Answer buttons sit in the last cell, right-aligned. */
+.fr-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.fr-acts .btn { height: 38px; padding: 0 14px; font-size: 14px; }
+td:has(> .fr-acts) { padding-top: 3px; padding-bottom: 3px; }
+@media (max-width: 560px) {
+  .fr-form { flex-direction: column; align-items: stretch; }
+  .fr-form .fl:has(.fe) + .btn { margin-bottom: 0; }
+  .fr-board th:nth-child(1) { width: 44px; }
+  .fr-board th:nth-child(3) { width: 30%; }
+  .fr-board th:nth-child(4) { width: 72px; }
+  .fr-acts .btn { padding: 0 10px; }
+}
+/* 400px and under: the two answer buttons stack so the table never scrolls sideways. */
+@media (max-width: 400px) {
+  .fr-acts { flex-direction: column; align-items: stretch; }
+  .fr-board th:nth-child(1) { width: 36px; }
+  .fr-board th:nth-child(3) { width: 72px; }
+  .fr-board th:nth-child(4) { width: 56px; }
+}
+.fr-board .tag { display: inline-block; white-space: nowrap; }

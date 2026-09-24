@@ -35,6 +35,7 @@ import { DataView } from "../data/view";
 import { navigate, useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
 import { useOnline } from "../shell/online";
+import { play } from "../lib/sound";
 import { num } from "../text";
 import { PlanSheet } from "./PlanSheet";
 import { QuestProgress, QuestSheet, type QuestMode } from "./QuestSheet";
@@ -223,6 +224,8 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
     try {
       const r = await completeTask(t, journal);
       setD((cur) => (cur ? withComplete(cur, r) : cur));
+      // A short tone unless muted (6.17); the level-up tone instead on a level-up (§7).
+      play(r.level_up ? "level" : "done");
       if (r.level_up) setNote(levelNote(r.rank.level, r.rank.rank_name));
       return true;
     } catch (e) {

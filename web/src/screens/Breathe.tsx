@@ -7,6 +7,7 @@
 // `plan_task_id`: the server marks the task done and pays the task's own XP.
 // POST /api/breathing/sessions is sent when the last round ends; "Stop" ends early
 // and saves nothing.
+import { play } from "../lib/sound";
 import { useRef, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { Breathing } from "../components/Breathing";
@@ -80,6 +81,9 @@ function BreatheView({ task, taskId }: { task: Task | null; taskId: string | nul
     try {
       const r = await saveBreathing(pattern, minutes, taskId && !taskDone ? taskId : null);
       if (r.task) setTaskDone(true);
+      // The task-done tone for a ticked task, the level-up tone on a level-up (§1.10).
+      if (r.level_up) play("level");
+      else if (r.task) play("done");
       setNote(r.task ? `Done. ${r.task.title} is ticked. +${num(r.xp_awarded)} XP.` : `Done. +${num(r.xp_awarded)} XP.`);
     } catch (e) {
       const ui = failureOf(e);

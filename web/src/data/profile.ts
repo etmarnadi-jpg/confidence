@@ -1,17 +1,34 @@
-// The user's units (FULL-BUILD-SPEC §1.15), read once per app load from
-// GET /api/profile and kept in memory. Sample mode (`?mock=1`) is metric.
+// The user's profile, read once per app load from GET /api/profile and kept in
+// memory: its units (FULL-BUILD-SPEC §1.15) and its mute switch (§1.10, the
+// sounds). Settings (10.22) writes it back with PATCH /api/profile and replaces
+// the kept copy. Sample mode (`?mock=1`) reads and changes a copy of src/mock.ts.
 import { api } from "../api.ts";
+import { setMuted } from "../lib/sound.ts";
+import * as sample from "../mock.ts";
 import type { Units } from "../units.ts";
 import { isMock } from "./mode.ts";
+import type { FullProfile } from "./types.ts";
 
-let cached: Promise<Units> | null = null;
+let cached: Promise<FullProfile> | null = null;
+let mockProfile: FullProfile | null = null;
 
-export function loadUnits(signal?: AbortSignal): Promise<Units> {
-  if (isMock()) return Promise.resolve("metric");
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** Sample mode's profile (one copy for the visit, changed by Settings). */
+export function mockProfileStore(): FullProfile {
+  if (!mockProfile) mockProfile = clone(sample.me.profile) as FullProfile;
+  return mockProfile;
+}
+
+export function loadProfile(signal?: AbortSignal): Promise<FullProfile> {
+  if (isMock()) return Promise.resolve(clone(mockProfileStore()));
   if (!cached) {
     cached = api
-      .get<{ profile: { units: Units } }>("/api/profile", { signal, mode: "load" })
-      .then((r) => (r.profile.units === "imperial" ? "imperial" : "metric"))
+      .get<{ profile: FullProfile }>("/api/profile", { signal, mode: "load" })
+      .then((r) => {
+        setMuted(!!r.profile.muted);
+        return r.profile;
+      })
       .catch((e: unknown) => {
         cached = null;
         throw e;
@@ -20,7 +37,31 @@ export function loadUnits(signal?: AbortSignal): Promise<Units> {
   return cached;
 }
 
-/** After Settings changes the units (Phase F). */
-export function setUnits(u: Units | null) {
-  cached = u ? Promise.resolve(u) : null;
+export function loadUnits(signal?: AbortSignal): Promise<Units> {
+  if (isMock()) return Promise.resolve(mockProfileStore().units === "imperial" ? "imperial" : "metric");
+  return loadProfile(signal).then((p) => (p.units === "imperial" ? "imperial" : "metric"));
+}
+
+/** After Settings saved the profile: keep the new copy (units, mute). */
+export function setProfile(p: FullProfile) {
+  setMuted(!!p.muted);
+  if (isMock()) {
+    mockProfile = clone(p);
+    return;
+  }
+  cached = Promise.resolve(p);
+}
+
+/** Forget the kept copy (sign-out, account deleted). */
+export function forgetProfile() {
+  cached = null;
+}
+
+/** Reads the mute switch once so the sounds know it (called by the app shell). */
+export function primeProfile() {
+  if (isMock()) {
+    setMuted(!!mockProfileStore().muted);
+    return;
+  }
+  loadProfile().catch(() => undefined);
 }
