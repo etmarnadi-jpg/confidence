@@ -48,7 +48,7 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 | D Train, workout, Focus, Breathing | GREEN (manager checked 23 Sep: suite 686/686 on the test Worker, no 1102; phase-d spec green (workout 40, XP +90 = xp_awarded, break +10, breathing task done); focus spec green (hidden user Left early 0 XP, visible user Done +30); commits effa499, 3ea31bf) |
 | E Coach, scans, voice, chat, recipes, Stats | GREEN (manager checked 23 Sep: suite 686/686, no 1102; phase-e spec green in the manager's run (4 scans, refusal, photo kept/not kept, typed voice, chat stream + Stopped., 3 recipes + one Save these, Stats from real overview); commit 7ae171f) |
 | F You, Friends, Challenges, Settings, Admin, push | GREEN (manager checked 24 Sep: suite 686/686, no 1102; phase-f spec green in the manager's run (friends by username and code, challenge Ends Sun 27 Sep, admin 200/404+403, avatar, export, push via sink path /app, toggles persist, delete 401); commit 52e210b) |
-| G-manager full check | building |
+| G-manager full check | CHECKED by manager 24 Sep (walk 3/3 green in the manager's run, 255 shots + AUDIT 0 hits + PARITY 31/11/5, live smoke ok; suite 686/686 on rerun after one unexplained failure at 04:14Z). Fix round from the bug hunt + manager walk in progress (FIX-SPEC-2026-09-24.md). |
 
 ---
 
@@ -1977,3 +1977,9 @@ minute.", Secondary "New prompt". (The Today focus line is §8.32's own copy.)
 - A real `?state=limit` / coach-offline answer from the API in a browser (only the forced states).
 
 - 2026-09-24T03:52:13.630Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 686 checks passed, 0 failed, 0 skipped — green run 9 in a row (code 1ee8335407d8)
+
+- 2026-09-24T04:14:14.969Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 685 checks passed, 1 failed, 0 skipped — green run 0 in a row (code 1ee8335407d8)
+
+- 2026-09-24T04:34:16.371Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 686 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 1ee8335407d8)
+
+PROGRESS: Phase G-manager checked by manager (24 Sep). Walk green 3 of 3, suite 686/686 (one earlier run 685/686, cause not captured). Independent bug hunt (BUGHUNT-2026-09-24.md, 40 findings) and the manager's fresh-user walk (MANAGER-WALK-2026-09-24.md) feed the fix round (FIX-SPEC-2026-09-24.md).
