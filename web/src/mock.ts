@@ -870,8 +870,11 @@ export const vapidKey = "BPsample00000000000000000000000000000000000000000000000
 /** GET /api/admin/overview. */
 export const adminOverview = {
   users: 42,
+  users_total: 42,
   signups_7d: 9,
+  new_week: 9,
   active_today: 17,
+  active_week: 31,
   scans_today: 23,
   chat_today: 64,
   model_calls_24h: { ok: 211, failed: 3, p50_ms: 4250 },
@@ -891,23 +894,29 @@ export const adminInvites = {
   ],
 };
 
-/** GET /api/admin/users: newest first. */
+/** GET /api/admin/users: newest first, with the 7-day counts (8.37). */
 export const adminUsers = {
   items: [
-    ["u-nora", "nora@example.com", "nora_3380", "2026-09-22T19:00:00.000Z", "2026-09-23T07:10:00.000Z", 160, "Rookie"],
-    ["u-theo", "theo@example.com", "theo_1204", "2026-09-21T08:00:00.000Z", "2026-09-23T06:40:00.000Z", 9120, "Elite"],
-    ["u-maya", "maya@example.com", "maya_5531", "2026-09-12T09:00:00.000Z", "2026-09-22T21:00:00.000Z", 890, "Bronze"],
-    ["u-leo", "leo@example.com", "leo_0907", "2026-09-05T18:00:00.000Z", "2026-09-23T06:55:00.000Z", 1980, "Silver"],
-    ["u-priya", "priya@example.com", "priya_2210", "2026-09-03T12:00:00.000Z", "2026-09-23T07:20:00.000Z", 4210, "Gold"],
-    ["u-sam", "sam@example.com", "sam_4821", "2026-09-01T07:00:00.000Z", "2026-09-23T07:30:00.000Z", 2340, "Silver"],
-  ].map(([id, email, username, created_at, last_seen_at, xp, rank_name]) => ({
+    ["u-nora", "nora@example.com", "nora_3380", "2026-09-22T19:00:00.000Z", "2026-09-23T07:10:00.000Z", 160, "Rookie", [6, 1, 2, 1]],
+    ["u-theo", "theo@example.com", "theo_1204", "2026-09-21T08:00:00.000Z", "2026-09-23T06:40:00.000Z", 9120, "Elite", [18, 4, 3, 6]],
+    ["u-maya", "maya@example.com", "maya_5531", "2026-09-12T09:00:00.000Z", "2026-09-22T21:00:00.000Z", 890, "Bronze", [0, 0, 1, 0]],
+    ["u-leo", "leo@example.com", "leo_0907", "2026-09-05T18:00:00.000Z", "2026-09-23T06:55:00.000Z", 1980, "Silver", [11, 3, 0, 2]],
+    ["u-priya", "priya@example.com", "priya_2210", "2026-09-03T12:00:00.000Z", "2026-09-23T07:20:00.000Z", 4210, "Gold", [21, 5, 4, 7]],
+    ["u-sam", "sam@example.com", "sam_4821", "2026-09-01T07:00:00.000Z", "2026-09-23T07:30:00.000Z", 2340, "Silver", [14, 3, 2, 5]],
+  ].map(([id, email, username, created_at, last_seen_at, xp, rank_name, n]) => ({
     id: id as string,
     email: email as string,
     username: username as string,
     created_at: created_at as string,
     last_seen_at: last_seen_at as string,
+    last_active: last_seen_at as string,
     is_admin: id === "u-sam",
     xp: xp as number,
     rank_name: rank_name as string,
+    tasks_7d: (n as number[])[0]!,
+    workouts_7d: (n as number[])[1]!,
+    scans_7d: (n as number[])[2]!,
+    focus_7d: (n as number[])[3]!,
   })),
+  next_cursor: null as string | null,
 };

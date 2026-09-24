@@ -72,3 +72,18 @@ export function setBody(t: Pick<ExTile, "key" | "kind" | "bodyweight">, r: Row, 
   return { exercise_key: t.key, set_number: r.n, reps, weight_kg: kg };
 }
 
+
+/** 8.33: a workout pays its 40 XP only with at least one set and after 5 minutes. */
+export const WORKOUT_MIN_S = 5 * 60;
+export const WORKOUT_XP = 40;
+
+/**
+ * The finish sheet's XP key-value and the note line under it (10.8, 8.33), as far as the
+ * client can tell: "+40" with at least one done set and 5 minutes; otherwise "0" and the
+ * reason. The 2-a-day cap is the server's; after saving, the note shows its xp_awarded.
+ */
+export function finishXp(doneSets: number, elapsedS: number): { value: string; note: string } {
+  if (elapsedS < WORKOUT_MIN_S) return { value: "0", note: "Workouts under 5 minutes earn no XP." };
+  if (doneSets < 1) return { value: "0", note: "Workouts with no sets earn no XP." };
+  return { value: `+${WORKOUT_XP}`, note: "" };
+}

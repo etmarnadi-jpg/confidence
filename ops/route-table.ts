@@ -223,7 +223,7 @@ function declarations(): Decl[] {
 
 function authLabel(mw: string[], path: string): string {
   if (mw.includes("requireAdminToken")) return "ADMIN_TOKEN (Bearer)";
-  if (mw.includes("requireAdmin")) return "admin (Bearer ADMIN_TOKEN, or an admin's session)";
+  if (mw.includes("requireAdmin")) return "admin (Bearer ADMIN_TOKEN, an admin's session, or the adm cookie)";
   if (mw.includes("requireAuth") && mw.includes("requireAge")) return "session + 18+ confirmed";
   if (mw.includes("requireAuth")) return "session";
   if (path.startsWith("/api/signed/")) return "none (the signed link is the pass: exp + sig, 1 h)";
@@ -304,6 +304,9 @@ export const PUBLIC = new Set([
   "POST /api/auth/magic-link",
   "GET /api/auth/verify",
   "POST /api/auth/login",
+  // 8.37: the owner dashboard's password check and its cookie clear (no session).
+  "POST /api/admin/unlock",
+  "POST /api/admin/lock",
   "GET /api/signed/progress-photos/:id",
   "POST /api/test/push-sink/:id",
   "GET /api/test/push-sink/:id",

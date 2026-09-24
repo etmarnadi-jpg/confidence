@@ -202,6 +202,8 @@ const ID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 function redact(v: unknown, key = ""): unknown {
   if (typeof v === "string") {
+    // 8.37: a password (the owner dashboard's comes from DASHBOARD_PASSWORD) never reaches log/ or API.md, whatever its length.
+    if (/password/i.test(key)) return "<password>";
     if (/token|secret|sig$|^auth$|authorization|p256dh|vapid|public_key|^key$/i.test(key) && v.length >= 16) return `<${key}>`;
     let t = v.replace(/[\w.+-]+@test\.invalid/g, "you@example.com").replace(/([?&](token|sig)=)[^&\s"]+/g, "$1<$2>").replace(BASE, "https://<worker>");
     if (t.length > 200 && /^[A-Za-z0-9+/=_:;,.-]+$/.test(t.slice(0, 200))) t = `<base64, ${t.length} chars>`;
@@ -2884,6 +2886,84 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("GET /api/admin/users?q= → this run's users with id, email, username, created_at, last_seen_at, xp", r.status === 200 && us.length === 3 && us.every((u: any) => typeof u.id === "string" && u.email.startsWith(`p1-${RUN}`) && "username" in u && typeof u.created_at === "string" && "last_seen_at" in u && typeof u.xp === "number") && us.find((u: any) => u.id === userA?.id)?.xp === xpA, us);
     r = await call("GET", "/api/admin/users?q=%25", { headers: ADMIN_H });
     check("q is matched literally (a lone % finds nobody)", r.status === 200 && r.json?.items?.length === 0, r.json?.items?.length);
+  }
+
+  section("owner dashboard (8.37): unlock, the adm cookie, lock, the Users rows");
+  {
+    // The right password comes ONLY from the environment (DASHBOARD_PASSWORD), never a file;
+    // without it those checks are skipped with the reason printed. The other cookie checks
+    // sign cookies with the TEST Worker's own SESSION_SECRET (secrets/test-session-secret).
+    const PW = process.env.DASHBOARD_PASSWORD ?? "";
+    const admFor = (exp: number) => `adm=${exp}.${hmac(`adm:${exp}`)}`;
+    const good = admFor(Math.floor(Date.now() / 1000) + 3600);
+    const expired = admFor(Math.floor(Date.now() / 1000) - 60);
+    const tampered = good.replace(/.$/, (ch) => (ch === "0" ? "1" : "0"));
+    const admSet = (r: Res) => r.cookies.find((x) => x.startsWith("adm="));
+
+    let t0 = Date.now();
+    let r = await call("POST", "/api/admin/unlock", { body: { password: `wrong-${RUN}` } });
+    const wrongMs = Date.now() - t0;
+    check(`unlock, wrong password → 401 invalid_login "That password is wrong." after ≥ 1 s (${wrongMs} ms), no cookie`, isErr(r, 401, "invalid_login") && r.json?.error?.message === "That password is wrong." && wrongMs >= 1000 && !admSet(r), { status: r.status, json: r.json, wrongMs });
+    r = await call("POST", "/api/admin/unlock", { body: {} });
+    check("unlock without a password → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
+    if (PW) {
+      r = await call("POST", "/api/admin/unlock", { body: { password: PW } });
+      const set = admSet(r) ?? "";
+      check("unlock, right password → 200 { ok: true } + adm cookie (HttpOnly, Secure, SameSite=Strict, Path=/api/admin, Max-Age 43200)", r.status === 200 && r.json?.ok === true && /^adm=\d+\.[0-9a-f]{64};/.test(set) && /HttpOnly/i.test(set) && /Secure/i.test(set) && /SameSite=Strict/i.test(set) && /Path=\/api\/admin(;|$)/.test(set) && /Max-Age=43200/.test(set), { status: r.status, set: set.replace(/=[^;]+/, "=<value>") });
+      const real = set.split(";")[0]!;
+      r = await call("GET", "/api/admin/overview", { cookie: real });
+      check("the unlocked cookie opens GET /api/admin/overview", r.status === 200 && typeof r.json?.users_total === "number", r.status);
+      r = await call("GET", "/api/admin/users", { cookie: real });
+      check("the unlocked cookie opens GET /api/admin/users", r.status === 200 && Array.isArray(r.json?.items), r.status);
+    } else {
+      skipped += 3;
+      console.log("  skip  unlock with the right password, and its cookie on overview and users: DASHBOARD_PASSWORD is not set (the manager runs these with it)");
+    }
+
+    r = await call("GET", "/api/admin/overview", { cookie: good });
+    const o = r.json ?? {};
+    check("a valid adm cookie (no session) opens GET /api/admin/overview: users_total, new_week, active_today, active_week", r.status === 200 && o.users_total === o.users && o.new_week === o.signups_7d && typeof o.active_today === "number" && typeof o.active_week === "number" && o.active_week >= o.active_today && o.active_today >= 1, o);
+    r = await call("GET", `/api/admin/users?q=${encodeURIComponent(`p1-${RUN}`)}`, { cookie: good });
+    const rows = r.json?.items ?? [];
+    const rowA = rows.find((u: any) => u.id === userA?.id) ?? {};
+    const dA = q1(`SELECT
+        (SELECT COUNT(*) FROM task_completions WHERE user_id = '${userA?.id}' AND status = 'done' AND completed_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')) AS tasks,
+        (SELECT COUNT(*) FROM workouts WHERE user_id = '${userA?.id}' AND ended_at IS NOT NULL AND started_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')) AS workouts,
+        (SELECT COUNT(*) FROM scans WHERE user_id = '${userA?.id}' AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')) AS scans,
+        (SELECT COUNT(*) FROM focus_sessions WHERE user_id = '${userA?.id}' AND ended_at IS NOT NULL AND started_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')) AS focus`);
+    check("the adm cookie opens GET /api/admin/users; rows carry last_active, tasks_7d, workouts_7d, scans_7d, focus_7d, next_cursor", r.status === 200 && rows.length === 3 && rows.every((u: any) => ["tasks_7d", "workouts_7d", "scans_7d", "focus_7d"].every((k) => typeof u[k] === "number") && "last_active" in u) && "next_cursor" in (r.json ?? {}), rows);
+    check(`A's 7-day counts = the TEST D1 (tasks ${dA.tasks}, workouts ${dA.workouts}, scans ${dA.scans}, focus ${dA.focus}), last_active set`, rowA.tasks_7d === dA.tasks && rowA.workouts_7d === dA.workouts && rowA.scans_7d === dA.scans && rowA.focus_7d === dA.focus && typeof rowA.last_active === "string" && rowA.last_active >= (rowA.last_seen_at ?? ""), { rowA, dA });
+    r = await call("GET", `/api/admin/users?q=${encodeURIComponent(`p1-${RUN}`)}&limit=2`, { headers: ADMIN_H });
+    const p1 = r.json?.items ?? [];
+    const cur = r.json?.next_cursor;
+    r = await call("GET", `/api/admin/users?q=${encodeURIComponent(`p1-${RUN}`)}&limit=2&cursor=${cur}`, { headers: ADMIN_H });
+    const p2 = r.json?.items ?? [];
+    check("users paging: limit 2 + next_cursor walks the 3 users once, newest first; the last page's next_cursor is null", p1.length === 2 && typeof cur === "string" && p2.length === 1 && r.json?.next_cursor === null && [...p1, ...p2].map((u: any) => u.id).join() === rows.map((u: any) => u.id).join(), { p1: p1.length, cur, p2: p2.length });
+    r = await call("GET", "/api/admin/users?limit=101", { headers: ADMIN_H });
+    check("users limit 101 → 400 (≤ 100)", isErr(r, 400, "validation_failed"), r.json);
+
+    for (const [label, cookie] of [["expired", expired], ["tampered", tampered]] as const) {
+      r = await call("GET", "/api/admin/overview", { cookie });
+      check(`an ${label} adm cookie, no session → 401`, isErr(r, 401, "unauthorized"), r.json);
+      r = await call("GET", "/api/admin/users", { ...A, cookie });
+      check(`an ${label} adm cookie with a normal user's session → 403`, isErr(r, 403, "forbidden"), r.json);
+    }
+    r = await call("GET", "/api/admin/users", A);
+    check("a normal user's session alone → still 403", isErr(r, 403, "forbidden"), r.json);
+    r = await call("GET", "/api/admin/users", { ...A, cookie: good });
+    check("a normal user's session plus a valid adm cookie → 200", r.status === 200, r.status);
+    r = await call("POST", "/api/admin/lock", { cookie: good });
+    const cleared = admSet(r) ?? "";
+    check("POST /api/admin/lock → 200, clears the cookie (adm=; Max-Age=0; Path=/api/admin)", r.status === 200 && r.json?.ok === true && /^adm=;/.test(cleared) && /Max-Age=0/.test(cleared) && /Path=\/api\/admin(;|$)/.test(cleared), cleared);
+
+    // Last, so the right-password check above is not locked out: 5 tries a minute per IP.
+    // In memory per isolate (best effort): up to 8 tries must meet one 429.
+    let limited: Res | null = null;
+    for (let i = 0; i < 8 && !limited; i++) {
+      const x = await call("POST", "/api/admin/unlock", { body: { password: `wrong-${RUN}-${i}` }, noPace: true });
+      if (x.status === 429) limited = x;
+    }
+    check("unlock: over 5 tries a minute → 429 rate_limited with retry_after_seconds and Retry-After", !!limited && isErr(limited, 429, "rate_limited") && limited.json?.error?.retry_after_seconds >= 1 && Number(limited.headers.get("retry-after")) >= 1, limited?.json);
   }
 
   section("phase 5: admin invite_only switch (D1 settings), restored afterwards");

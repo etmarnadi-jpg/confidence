@@ -443,7 +443,11 @@ export type Challenges = { active: Challenge[]; pending: Challenge[]; history: C
 export type AdminOverview = {
   users: number;
   signups_7d: number;
+  /** 8.37: users_total (= users), new_week (= signups_7d), active_today (any activity since 00:00 UTC), active_week (last 7 days). */
+  users_total: number;
+  new_week: number;
   active_today: number;
+  active_week: number;
   scans_today: number;
   chat_today: number;
   model_calls_24h: { ok: number; failed: number; p50_ms: number | null };
@@ -469,7 +473,13 @@ export type AdminUser = {
   username: string | null;
   created_at: string;
   last_seen_at: string | null;
+  /** 8.37: the latest of last seen, a task done, a workout, a scan, a focus session, a chat message. */
+  last_active: string | null;
   is_admin: boolean;
   xp: number;
   rank_name: string;
+  tasks_7d: number;
+  workouts_7d: number;
+  scans_7d: number;
+  focus_7d: number;
 };

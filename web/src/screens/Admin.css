@@ -1,4 +1,4 @@
-/* 10.23 Admin. The toggle row borrows Settings' row look (.se-rows / .se-row). */
+/* 10.23 Admin and the 8.37 owner dashboard. The toggle row borrows Settings' row look (.se-rows / .se-row). */
 .ad-on { color: var(--acc); }
 .ad-user { display: grid; gap: 4px; min-width: 0; }
 .ad-user .data { font-size: 12px; overflow-wrap: anywhere; }
@@ -6,8 +6,25 @@ td.ad-code { font: 500 14px/1.2 var(--mono); letter-spacing: .04em; }
 .ad-inv { align-items: start; }
 .ad-ctl { display: grid; gap: 12px; align-content: start; }
 .ad-ctl .note:not(:empty) { margin-top: 0; }
+/* The two facts rows sit one gap apart, like any two rows. */
+.ad-facts { display: grid; gap: var(--gap); }
+/* "Show more" under the Users table; its note line under that. */
+.ad-more { padding: 8px 10px 4px; }
+.ad-users > .note:not(:empty) { margin: 0 10px 8px; }
+/* The lock tile (8.37): the /age pattern, the form as on /signin. */
+.ad-lock { display: grid; gap: 14px; align-content: start; }
+.ad-form { display: grid; gap: 18px; max-width: 34em; }
+.ad-form .cta { margin-top: 4px; }
 @media (max-width: 1100px) {
   .ad-inv { grid-template-columns: 1fr; }
+}
+/* Users: eight columns do not fit between 561 and 860px: "Joined" hides and the cells
+   take the 560px padding (9px, 12px at the row ends) a little early. */
+@media (max-width: 860px) {
+  .ad-utab th:nth-child(2), .ad-utab td:nth-child(2) { display: none; }
+  .ad-utab th, .ad-utab td { padding-left: 9px; padding-right: 9px; }
+  .ad-utab th:first-child, .ad-utab td:first-child { padding-left: 12px; }
+  .ad-utab th:last-child, .ad-utab td:last-child { padding-right: 12px; }
 }
 /* The Spark fact: the word is the Stat (a span inside the fact's number). */
 .f b > span { font-size: inherit; color: inherit; }

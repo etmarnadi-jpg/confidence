@@ -80,13 +80,24 @@ test("Phase D: workout, break, breathing from a task, Train extras, screenshots"
     await shot(page, OUT, "workout-live-rest-390", problems);
     await page.getByRole("button", { name: "Finish workout" }).click();
     await expect(dlg.getByRole("heading", { name: "Finish workout" })).toBeVisible();
+    // 8.33 on the sheet (24 Sep follow-up): under 5 minutes the XP reads 0 with the reason.
+    await expect(dlg.getByText("Workouts under 5 minutes earn no XP.")).toBeVisible();
+    await expect(dlg.getByText("+40")).toHaveCount(0);
+    await shot(page, OUT, "sheet-finish-under5-390", problems);
+    await dlg.getByRole("button", { name: "Close" }).click();
+    // Fix round (8.33): a workout pays 40 XP only after 5 minutes: its start moves back 6 (TEST D1),
+    // and the page is loaded again so the sheet sees the new start.
+    startedAgo("workouts", new URL(page.url()).searchParams.get("workout") ?? "", 360);
+    await page.reload();
+    await expect(push.getByRole("checkbox", { name: "Push-Up, set 1 done" })).toBeChecked({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Finish workout" }).click();
+    await expect(dlg.getByRole("heading", { name: "Finish workout" })).toBeVisible();
     await expect(dlg.getByText("+40")).toBeVisible();
+    await expect(dlg.getByText("Workouts under 5 minutes earn no XP.")).toHaveCount(0);
     await shot(page, OUT, "sheet-finish-390", problems);
     await size(page, 1440);
     await shot(page, OUT, "sheet-finish-1440", problems);
     await size(page, 390);
-    // Fix round (8.33): a workout pays 40 XP only after 5 minutes: its start moves back 6 (TEST D1).
-    startedAgo("workouts", new URL(page.url()).searchParams.get("workout") ?? "", 360);
     const fin = page.waitForResponse((r) => /\/api\/workouts\/[^/]+\/finish$/.test(new URL(r.url()).pathname));
     await dlg.getByRole("button", { name: "Save workout" }).click();
     const finish = await (await fin).json();

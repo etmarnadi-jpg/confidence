@@ -2208,3 +2208,117 @@ account deletes everything and every photo at once." (The other lines are FIX-SP
 - 2026-09-24T08:32:13.612Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 4 in a row (code 241505eb1f20)
 
 PROGRESS: Fix round verified by manager (24 Sep, 08:55 UTC). Manager's own runs: suite 731/731 (4 in a row on /status), npm run e2e 7/7 incl. walk, tsc, npm test 107, check-style 0, live bundle free of mock data, live ?mock=1 goes to /signin, /assets 404. Manager's second fresh-user walk: quiz height in ft/in (5'10" → 178 cm, 170 lb → 77.1 kg), name and username set, Back after Save workout stays on Train with 0 open workouts, chat capped at 2,000. Found: finish sheet shows "+40" while a <5 min workout pays 0 (follow-up). STOPPED testing: Cloudflare D1 free daily row-write limit exceeded (account-wide, so live writes fail too) until 00:00 UTC 25 Sep; cause: tonight's test volume. One test user (me-walk2-…@test.invalid) could not be deleted while writes are blocked; delete it after the reset. Food scan macro split (MW-1) not seen in a browser (500 from the write limit); unit test only.
+
+## Owner dashboard and finish-sheet XP (24 Sep)
+
+Builder's record, 24 September 2026 (about 19:00 UTC by this machine's clock). Specs: `../DASHBOARD-SPEC-2026-09-24.md`,
+FULL-BUILD-SPEC 8.31, 8.33, 8.37, design spec 10.23, 10.8 and §6. The D1 daily write limit was used up, so nothing
+here wrote to D1: no suite run, no e2e sign-up.
+
+### What was built
+- **`POST /api/admin/unlock { password }`** (no session): `verifyPassword(password, env.ADMIN_DASHBOARD_HASH)`. Right:
+  200 `{ ok: true }` and the cookie `adm=<expiry>.<hmac>` (HMAC-SHA256 with SESSION_SECRET over `"adm:"+expiry`, expiry
+  in unix seconds, 12 h, HttpOnly, Secure, SameSite=Strict, Path=/api/admin). Wrong (or no secret on the Worker): 401
+  `invalid_login` "That password is wrong." after a fixed 1 s. In-memory bucket per IP, 5 tries a minute, then 429
+  `rate_limited` with `retry_after_seconds` and Retry-After. No D1 statement at all (unit test counts 0).
+- **`POST /api/admin/lock`** (open): clears the cookie (`adm=; Max-Age=0; Path=/api/admin; HttpOnly; Secure; SameSite=Strict`).
+- **Every other `/api/admin/*` route**: Bearer ADMIN_TOKEN, then a valid unexpired `adm` cookie (no D1 read), then the
+  session (`is_admin` / admin.json emails). Cookie helpers `signAdm` / `checkAdm` in `src/lib/signed.ts`.
+- **`GET /api/admin/overview`** adds `users_total` (= users), `new_week` (= signups_7d), `active_today` (any activity
+  since 00:00 UTC) and `active_week` (any activity in 7 days). Activity = last seen, a task done, a workout, a scan, a
+  focus session, a user chat message. Still one statement for the counts.
+- **`GET /api/admin/users`**: zod `{ q?, cursor?, limit ≤ 100 (default 100) }`; each row adds `last_active` (the latest
+  of the six above), `tasks_7d`, `workouts_7d`, `scans_7d`, `focus_7d`; the answer adds `next_cursor` (null on the last
+  page). ONE statement (`ADMIN_USERS_SQL`: the page, then each count grouped over the page's ids). Newest first,
+  ordered by (created_at, id).
+- **`/admin`**: without access (signed out, or a normal user's session) ONE tile: mono "OWNER", H2 "Dashboard", input
+  "Password", Primary "Open dashboard" (off until something is typed, busy "CHECKING"); wrong → "Check: That password is
+  wrong." under the input. With access: header Quiet "Lock"; facts rows Users / New this week / Active today / Spark and
+  Active this week / Scans today / Coach messages today / Photo storage; section "Users" / "Everyone who signed up. Newest
+  first." with Username | Joined | Last active | XP | Tasks 7d | Workouts 7d | Scans 7d | Focus 7d (null username "—",
+  email in mono muted under it; optional columns hide at 560 px), Quiet "Show more" for the next 100; Invites unchanged.
+  All admin calls are "probe" calls: a 401/403 shows the lock tile, never /signin or the 404 screen. The app shell does
+  not read the profile on /admin (`AppShell prime={false}`).
+- **Finish sheet (10.8)**: `finishXp(doneSets, elapsed)` in `web/src/lib/sets.ts`. XP reads "+40" only with ≥ 1 done set
+  and 5 minutes; otherwise "0" and the note line says "Workouts under 5 minutes earn no XP." (or, at 5 minutes with no
+  set, "Workouts with no sets earn no XP."). An error still takes the note line. After saving, Train's note still uses
+  the server's `xp_awarded`.
+- API.md regenerated: 137 routes, 0 hardening gaps; the admin auth label and conventions line name the `adm` cookie.
+
+### Verified (run and seen)
+- `npm run test:unit` (backend): 67 pass (5 new in `test/unit/dashboard.test.ts`: the real Hono app on an in-memory
+  SQLite built from `migrations/` — cookie sign/check incl. expired, tampered, malformed, other secret; unlock right →
+  cookie with all attributes, wrong → 401 after ≥ 1 s, 400s, no secret → 401, lock clears, 0 D1 statements; 5 tries then
+  429 with no 1 s wait, other IP unaffected; overview's four numbers and the users rows' counts / last_active / paging /
+  limit 101 → 400 / bad cursor → 400 / q, no D1 write, ≤ 20 statements; expired/tampered cookie → 401; Bearer still
+  works; route table: unlock and lock open, the rest admin). `tsc --noEmit` clean (backend and web).
+- `npm test` (web): 111 pass (4 new in `web/test/dashboard.test.ts`: 401 and 403 load as locked with one call and no
+  navigation; open load hits overview, users?limit=100, invites; unlock/lock/429/expired-cookie action; `finishXp`).
+- `node scripts/check-style.mjs`: 0 hits. `node ops/gen-api.ts --check`: up to date.
+- Deployed: test Worker 1a7327d4-bde2-48b6-9300-ed17d250a7e1, live Worker bf51d0e8-c319-4e8e-9fa8-7a8bda9f9761. Both
+  Workers list a secret named ADMIN_DASHBOARD_HASH (names only were listed; the value was never read).
+- Test Worker, read-only (no password): wrong password → 401 invalid_login "That password is wrong." in 1.2 s, no
+  Set-Cookie; no password → 400; lock → 200 with the clearing cookie; a cookie signed with the test SESSION_SECRET opens
+  `GET /api/admin/users` (the real D1 ran the new statement; rows carry the new keys; `next_cursor` null with the one user
+  there); limit 101 → 400; expired and tampered cookies → 401; overview without a cookie → 401.
+- `npx playwright test e2e/dashboard.spec.ts` against the test Worker (DASHBOARD_PASSWORD unset): passed (5 s). Lock
+  tile at 390 and 1440 (exactly one tile, still on /admin, button off until typed), wrong password shows the Check line
+  and sets no cookie; right-password part printed as SKIPPED. Shots `web/shots/dashboard/lock-390|1440.png`,
+  `wrong-390|1440.png`, looked at.
+- Local `vite` (test build, `?mock=1`): the dashboard at 320, 360, 390, 561–700, 768, 861, 1024, 1440, 1920 has no
+  sideways scroll, 8 facts, 3 columns at 390, 8 from 861; screenshots at 390 and 1440 looked at. The finish sheet in
+  sample mode (34 min, 0 sets): XP "0", note "Workouts with no sets earn no XP." (screenshot looked at).
+- Live, read-only: `/admin` 200 and is the lock tile (headless: OWNER, 1 tile, button off, 0 other-origin requests, 0 page
+  errors); `/api/admin/overview` 401; a wrong password 401 invalid_login (the very first try right after the deploy got
+  the old version's 401 "Please sign in."; the next ones the new answer); `/api/health` ok, both models online; live
+  `/admin` = local `web/dist/index.html`; `web/dist` has 0 hits for the sample names, no `.map`, no `/home/`.
+
+### Deviations and choices
+- Admin auth is per route (`requireAdmin` on each handler) instead of `admin.use("/api/admin/*")`, so unlock and lock
+  can share the prefix; an unknown `/api/admin/x` now answers 404, not 401.
+- `active_today` changed meaning: any activity since 00:00 UTC (it was last seen in the last 24 h). "Today" is the UTC
+  day, like `scans_today`. `users` and `signups_7d` stay beside the new names.
+- Counts: Tasks 7d = task completions with status done, completed in 7 days; Workouts 7d = finished workouts started in
+  7 days; Scans 7d = scans made in 7 days, deleted ones included; Focus 7d = ended focus sessions started in 7 days.
+- `GET /api/admin/users` `limit` max 100 (was 200), default 100 (was 50).
+- The page no longer shows the key-values (photo count, model calls failed, median model time): the spec lists the two
+  facts rows only; the numbers stay in the API. "Photo storage" became the eighth fact.
+- A normal user on /admin now gets the lock tile, not the 404 screen (8.37); `e2e/phase-f.spec.ts` updated (B sees
+  "Dashboard" + Password; `.facts .f` 8; table "Users").
+- Lock shows the tile at once. For someone who is ALSO an admin by session, a reload shows the dashboard again (the
+  session still opens it).
+- Users table from 561 to 860 px: "Joined" hides and the cells take the 560 px padding early, or the eight columns
+  scroll sideways (seen at 600 px before the change). Small layout choice under 8.31.
+- Finish sheet: at 5 minutes with no done set the note reads "Workouts with no sets earn no XP." rather than the
+  5-minute sentence (which would be untrue there). Under 5 minutes it is always the 5-minute sentence.
+- The unlock bucket counts every try (right ones too); it is per isolate (best effort), like the "api" bucket.
+- Suite: the right-password checks read `DASHBOARD_PASSWORD` from the environment only; unset, they count as 3 skipped
+  (so such a run is not "green"). The other cookie checks sign cookies with the test Worker's own SESSION_SECRET
+  (`secrets/test-session-secret`, already used by the suite). The example recorder now writes `<password>` for any
+  `password` field, so the real one can never reach `log/api-examples.json` or API.md (the old "long enough 123"
+  examples in API.md become `<password>` at the next regeneration).
+- `e2e/phase-d.spec.ts`: the sheet is checked first under 5 minutes (XP "0", the 5-minute note, no "+40"), then Close,
+  the start moves back 6 minutes, the page reloads, and the sheet shows "+40" before saving.
+
+### Copy I added
+"Users, usage, the Spark and invite codes." (Admin sub-line; was "Sign-ups, …"), fact captions "users", "new this
+week", "active today", "active this week", "photo storage, of <N> MB"; busy labels "Checking" (Open dashboard) and
+"Loading" (Show more); finish sheet "Workouts with no sets earn no XP." (the 5-minute sentence is the manager's);
+server "Too many tries. Wait a moment and try again." (unlock 429; the page shows §1.4's "Slow down. Try again in N
+seconds."). The rest is the spec's own ("OWNER", "Dashboard", "Password", "Open dashboard", "Check: That password is
+wrong.", "Lock", "Users", "Everyone who signed up. Newest first.", the column names, "Show more").
+
+### Not verified / left for after the reset (after 00:05 UTC 25 Sep; the manager runs these)
+1. With `DASHBOARD_PASSWORD` set in the shell (never in a file):
+   `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase G` — the new section "owner dashboard
+   (8.37)" has 18 checks (15 + 3 that need the password), so the total should be 749 with 0 skipped; three runs in a row
+   as usual.
+2. `cd web && DASHBOARD_PASSWORD=… npm run e2e` (all specs; `phase-d` and `phase-f` changed, `dashboard` new). The
+   dashboard spec then also opens the dashboard, checks the cookie's attributes, reloads, and Locks.
+3. Not seen at all yet: the right password (unknown to me), `GET /api/admin/overview` with the new SQL on real D1 (I did
+   not call it with a valid cookie: it pings the models; unit-tested on SQLite only), users paging over more than one
+   page on real D1 (the test D1 holds one user), the dashboard with real data in a browser, the finish sheet's under-5
+   and "+40" states in a browser against the Worker (unit test and sample mode only).
+4. Delete the manager's leftover test user `me-walk2-…@test.invalid` (from the note above).
+5. The 2-a-day workout cap cannot be seen by the client: a third qualifying workout still shows "+40" on the sheet
+   and "+0 XP" after saving.

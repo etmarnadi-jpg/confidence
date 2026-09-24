@@ -9,7 +9,8 @@
 // 3. Challenge: A sends one to B, B accepts; the Ends cell shows the week's Sunday,
 //    computed here from the API's week_start + 6 ("Sun 27 Sep" format).
 // 4. Admin: A is made admin with the TEST Worker's admin token (read here, never in
-//    page code); /admin opens for A; for B it is the 404 screen and the API says 403.
+//    page code); /admin opens for A; for B it is the owner lock tile (8.37: a normal
+//    user has no admin session) and the API says 403.
 // 5. Settings: A uploads a photo (256 × 256 JPEG, shown on You), turns both reminder
 //    toggles off (they stay off after a reload and in GET /api/profile), exports the
 //    data (a JSON download that parses and holds A).
@@ -291,14 +292,15 @@ test("Phase F: friends, challenges, admin, settings, push", async ({ browser, ba
     expect(mk.status()).toBe(200);
     await a.goto("/admin");
     await expect(a.getByRole("heading", { name: "Admin", level: 1 })).toBeVisible({ timeout: 60_000 });
-    await expect(a.locator(".facts .f")).toHaveCount(4);
+    await expect(a.locator(".facts .f")).toHaveCount(8);
     const ov = await (await A.ctx.request.get("/api/admin/overview")).json();
     await expect(a.locator(".facts .f").nth(3).locator("b")).toHaveText(ov.text_model === "online" && ov.vision_model === "online" ? "ONLINE" : "OFFLINE");
-    await expect(a.getByRole("table", { name: "Sign-ups" })).toContainText(uA);
+    await expect(a.getByRole("table", { name: "Users" })).toContainText(uA);
     await b.goto("/admin");
-    await expect(b.getByRole("heading", { name: "Not here.", level: 1 })).toBeVisible({ timeout: 60_000 });
+    await expect(b.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible({ timeout: 60_000 });
+    await expect(b.getByLabel("Password")).toBeVisible();
     expect((await B.ctx.request.get("/api/admin/overview")).status()).toBe(403);
-    console.log(`admin: A sees /admin (Spark ${ov.text_model}/${ov.vision_model}); B sees the 404 screen, API 403`);
+    console.log(`admin: A sees /admin (Spark ${ov.text_model}/${ov.vision_model}); B sees the lock tile, API 403`);
 
     // ------------------------------------------------------------ 5. settings (A)
     await a.goto("/app/you/settings");
@@ -391,7 +393,7 @@ test("Phase F: friends, challenges, admin, settings, push", async ({ browser, ba
     await widths(a, "/app/you/friends", "friends", async (p) => void (await expect(p.locator("table").first()).toBeVisible({ timeout: 60_000 })), problems);
     await widths(a, "/app/you/challenges", "challenges", async (p) => void (await expect(p.locator("table").first()).toBeVisible({ timeout: 60_000 })), problems);
     await widths(a, "/app/you/settings", "settings", async (p) => void (await expect(p.locator(".se-grp").first()).toBeVisible({ timeout: 60_000 })), problems);
-    await widths(a, "/admin", "admin", async (p) => void (await expect(p.locator(".facts")).toBeVisible({ timeout: 60_000 })), problems);
+    await widths(a, "/admin", "admin", async (p) => void (await expect(p.locator(".facts").first()).toBeVisible({ timeout: 60_000 })), problems);
     for (const st of STATES) {
       for (const wd of [390, 1440]) {
         await size(a, wd);

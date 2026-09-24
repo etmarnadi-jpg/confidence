@@ -13,6 +13,8 @@ export interface Env {
   LLM_API_KEY: string;
   SESSION_SECRET: string;
   ADMIN_TOKEN?: string;
+  /** 8.37: the owner dashboard password, stored only as a PBKDF2 hash (crypto.ts hashPassword format). */
+  ADMIN_DASHBOARD_HASH?: string;
   /** Absent on the test Worker on purpose: it can never send real mail. */
   RESEND_API_KEY?: string;
   /** Test Worker only. Never set on the live Worker. */

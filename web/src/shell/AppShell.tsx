@@ -18,11 +18,18 @@ type Props = {
   note?: ComponentChildren;
   /** false during a live workout: no bottom bar (10.8, it would invite mistakes). */
   bar?: boolean;
+  /**
+   * false on /admin (8.37): the owner dashboard opens with a password and no session,
+   * so the shell must not read the profile (its 401 would send the visitor to /signin).
+   */
+  prime?: boolean;
 };
 
-export function AppShell({ area, action, children, note, bar = true }: Props) {
+export function AppShell({ area, action, children, note, bar = true, prime = true }: Props) {
   // The profile's mute switch, read once per app load, so the sounds know it (§1.10).
-  useEffect(() => primeProfile(), []);
+  useEffect(() => {
+    if (prime) primeProfile();
+  }, [prime]);
   return (
     <>
       <Header home="/app" nav={APP_NAV} navLabel="Main" current={area} action={action} />

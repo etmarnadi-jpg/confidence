@@ -13,7 +13,8 @@
 //   rest; unticking deletes it; editing a done set saves it again. Quiet "Add set".
 // - Action row (pinned at the bottom on phones): Secondary "Add exercise" (the
 //   picker, 10.9), Primary "Finish workout" (the finish sheet: Time, Volume, Sets,
-//   XP +40, note line, Secondary "Delete workout", Primary "Save workout").
+//   XP "+40", or "0" with the reason in the note line when 8.33 would pay nothing,
+//   Secondary "Delete workout", Primary "Save workout").
 import { play } from "../lib/sound";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { failureOf } from "../api";
@@ -27,7 +28,7 @@ import { Sk } from "../components/StateTile";
 import { Table, type Col } from "../components/Table";
 import { mmss, Timer } from "../components/Timer";
 import { passTrainNote } from "../data/train";
-import { DEFAULT_REST, DEFAULT_SEC, bestLine, buildTiles, setBody, type ExTile, type Row } from "../lib/sets";
+import { DEFAULT_REST, DEFAULT_SEC, bestLine, buildTiles, finishXp, setBody, type ExTile, type Row } from "../lib/sets";
 import type { Best, Exercise } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -343,6 +344,8 @@ function FinishSheet({ d, tiles, elapsed, onClose }: { d: LiveWorkout; tiles: Ex
       const b = setBody(t, r, u);
       if (b && b.weight_kg) volume += b.reps * b.weight_kg;
     }
+  // 8.33: "+40" only when the workout qualifies as far as this screen can tell.
+  const xp = finishXp(sets, elapsed);
   const save = async () => {
     setBusy("Saving");
     setNote("");
@@ -393,10 +396,10 @@ function FinishSheet({ d, tiles, elapsed, onClose }: { d: LiveWorkout; tiles: Ex
           { label: "Time", value: hoursMinutes(elapsed / 60) },
           { label: "Volume", value: `${formatVolume(volume, u)} ${unitLabel(u).toLowerCase()}` },
           { label: "Sets", value: String(sets) },
-          { label: "XP", value: "+40" },
+          { label: "XP", value: xp.value },
         ]}
       />
-      <Note text={note} />
+      <Note text={note || xp.note} />
     </Sheet>
   );
 }
