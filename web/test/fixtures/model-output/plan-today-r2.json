@@ -1,0 +1,164 @@
+{
+  "route": "GET /api/plan/today",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:10.305Z",
+  "body": {
+    "date": "2026-09-24",
+    "week_start": "2026-09-21",
+    "plan_id": "01M38E2VQJ6773VK724M73VNW6",
+    "source": "model",
+    "focus_label": "Mindset Reset",
+    "focus_pct": 88,
+    "completion_pct": 0,
+    "week": [
+      {
+        "date": "2026-09-21",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-22",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-23",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-24",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-25",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-26",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-27",
+        "done_pct": 0
+      }
+    ],
+    "slots": {
+      "morning": [
+        {
+          "id": "01M38E2VQJYD4P8E93HFZPTCFD",
+          "date": "2026-09-24",
+          "slot": "morning",
+          "title": "Make Your Bed",
+          "one_line": "First win of the day, done in two minutes",
+          "why": "Small wins build momentum.",
+          "minutes": 2,
+          "xp": 10,
+          "icon": "bed",
+          "kind": "do",
+          "goal": "mindset",
+          "position": 0,
+          "task_key": "make_your_bed",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        },
+        {
+          "id": "01M38E2VQJ4WME1D4FTC6VK01Q",
+          "date": "2026-09-24",
+          "slot": "morning",
+          "title": "Deep Breathing",
+          "one_line": "Two minutes of slow box breathing",
+          "why": "Slow breathing calms your nerves in minutes.",
+          "minutes": 2,
+          "xp": 15,
+          "icon": "wind",
+          "kind": "breathing",
+          "goal": "mindset",
+          "position": 1,
+          "task_key": "deep_breathing",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        }
+      ],
+      "afternoon": [
+        {
+          "id": "01M38E2VQJPM70BHQVAK8XFN8B",
+          "date": "2026-09-24",
+          "slot": "afternoon",
+          "title": "Walk Without Your Phone",
+          "one_line": "Fifteen minutes outside, no phone",
+          "why": "Boredom is where your own ideas show up.",
+          "minutes": 15,
+          "xp": 20,
+          "icon": "footprints",
+          "kind": "do",
+          "goal": "mindset",
+          "position": 0,
+          "task_key": "walk_without_phone",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        }
+      ],
+      "evening": [
+        {
+          "id": "01M38E2VQJ07VPFHARGJZK73PF",
+          "date": "2026-09-24",
+          "slot": "evening",
+          "title": "Evening Review",
+          "one_line": "Three lines: what went well, what did not, tomorrow's one thing",
+          "why": "Closing the day on purpose makes tomorrow start clear.",
+          "minutes": 5,
+          "xp": 20,
+          "icon": "moon",
+          "kind": "journal",
+          "goal": "mindset",
+          "position": 0,
+          "task_key": "evening_review",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        }
+      ]
+    },
+    "program": {
+      "program": {
+        "slug": "mindset-reset",
+        "name": "Mindset Reset",
+        "days": 66,
+        "goal": "mindset",
+        "description": "66 days to take back your attention, calm your mind and trust yourself.",
+        "started_on": "2026-09-24"
+      },
+      "day": 1,
+      "days": 66,
+      "pct": 2
+    },
+    "rank": {
+      "level": 1,
+      "rank_name": "Rookie",
+      "motto": "First steps",
+      "xp_total": 0,
+      "next_rank": "Bronze",
+      "xp_to_next": 500,
+      "pct": 0
+    },
+    "streak": 0,
+    "confidence": {
+      "score": 56,
+      "delta_vs_last_week": null,
+      "bars": {
+        "fitness": 66,
+        "mindset": 50,
+        "social": 51,
+        "looks": 53
+      }
+    },
+    "week_totals": {
+      "streak_days": 0,
+      "xp_this_week": 0,
+      "workouts_done": 0,
+      "workouts_goal": 2,
+      "focus_minutes": 0
+    }
+  }
+}

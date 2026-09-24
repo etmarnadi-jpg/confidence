@@ -1,0 +1,145 @@
+{
+  "route": "GET /api/plan/today",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:21.397Z",
+  "body": {
+    "date": "2026-09-24",
+    "week_start": "2026-09-21",
+    "plan_id": "01M38E1BZMK9MSMVMM5T9PRNNY",
+    "source": "model",
+    "focus_label": "Social Confidence",
+    "focus_pct": 73,
+    "completion_pct": 0,
+    "week": [
+      {
+        "date": "2026-09-21",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-22",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-23",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-24",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-25",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-26",
+        "done_pct": 0
+      },
+      {
+        "date": "2026-09-27",
+        "done_pct": 0
+      }
+    ],
+    "slots": {
+      "morning": [
+        {
+          "id": "01M38E1BZMV1JYS4FTZ3K7RD95",
+          "date": "2026-09-24",
+          "slot": "morning",
+          "title": "Morning Sunlight",
+          "one_line": "Get ten minutes of daylight within an hour of waking",
+          "why": "Morning light sets your body clock.",
+          "minutes": 10,
+          "xp": 15,
+          "icon": "sun",
+          "kind": "do",
+          "goal": "fitness",
+          "position": 0,
+          "task_key": "morning_sunlight",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        },
+        {
+          "id": "01M38E1BZMV49R71K7DJSJTEQV",
+          "date": "2026-09-24",
+          "slot": "morning",
+          "title": "20 Push-ups",
+          "one_line": "Do 20 push-ups in as many sets as you need",
+          "why": "Upper-body strength shows up in how you carry yourself.",
+          "minutes": 5,
+          "xp": 20,
+          "icon": "dumbbell",
+          "kind": "workout",
+          "goal": "fitness",
+          "position": 1,
+          "task_key": "pushups_20",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        }
+      ],
+      "afternoon": [],
+      "evening": [
+        {
+          "id": "01M38E1BZMG92QMWASYMK1GW7T",
+          "date": "2026-09-24",
+          "slot": "evening",
+          "title": "Evening Review",
+          "one_line": "Three lines: what went well, what did not, tomorrow's one thing",
+          "why": "Closing the day on purpose makes tomorrow start clear.",
+          "minutes": 5,
+          "xp": 20,
+          "icon": "moon",
+          "kind": "journal",
+          "goal": "mindset",
+          "position": 0,
+          "task_key": "evening_review",
+          "custom": false,
+          "recurrence": "none",
+          "status": "todo"
+        }
+      ]
+    },
+    "program": {
+      "program": {
+        "slug": "foundation-fitness",
+        "name": "Foundation Fitness",
+        "days": 66,
+        "goal": "fitness",
+        "description": "66 days to build the training, sleep and food habits a confident body is built on.",
+        "started_on": "2026-09-24"
+      },
+      "day": 1,
+      "days": 66,
+      "pct": 2
+    },
+    "rank": {
+      "level": 1,
+      "rank_name": "Rookie",
+      "motto": "First steps",
+      "xp_total": 0,
+      "next_rank": "Bronze",
+      "xp_to_next": 500,
+      "pct": 0
+    },
+    "streak": 0,
+    "confidence": {
+      "score": 54,
+      "delta_vs_last_week": null,
+      "bars": {
+        "fitness": 73,
+        "mindset": 54,
+        "social": 36,
+        "looks": 57
+      }
+    },
+    "week_totals": {
+      "streak_days": 0,
+      "xp_this_week": 0,
+      "workouts_done": 0,
+      "workouts_goal": 3,
+      "focus_minutes": 0
+    }
+  }
+}

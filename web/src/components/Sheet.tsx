@@ -5,7 +5,7 @@
 // action on the right. Close: Quiet "Close", Escape, or a tap on the scrim.
 // Focus is trapped inside and returns to the opener. Appears instantly.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button } from "./Button";
 import "./Sheet.css";
 
@@ -27,7 +27,9 @@ let seq = 0;
 export function Sheet({ open, onClose, label, title, children, actions, inline }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useRef(`dlg-${++seq}`).current;
-  useEffect(() => {
+  // A layout effect runs right after the sheet is put in the page, before the browser
+  // handles the next key press: a fast Tab cannot move focus before the opener is known.
+  useLayoutEffect(() => {
     if (!open || inline) return;
     const opener = document.activeElement as HTMLElement | null;
     const el = box.current;

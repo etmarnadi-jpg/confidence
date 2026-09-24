@@ -1,0 +1,17 @@
+{
+  "route": "POST /api/coach/threads/:id/messages",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:54.344Z",
+  "body": {
+    "content_type": "text/event-stream; charset=utf-8",
+    "done": {
+      "content": "Hey Sam!  \n1. Start with a light “catch‑up” session: 10–12 push‑ups, a 5‑minute walk, and a short stretch.  \n2. Pick one small habit to build daily—like a 5‑minute posture check or a quick 2‑minute breathing exercise.  \n3. Keep the rest of your routine as it was; you’re not overdoing it by staying consistent.  \n\n**Next step:** Log a 10‑push‑up set now and set a phone reminder to check your posture at 10 pm tonight.",
+      "tokens": 127,
+      "finish_reason": "stop",
+      "message_id": "01M38E2C93V6QJQKYY03KK67QE",
+      "user_message_id": "01M38E2A1K1Q9RG6P1DQTZWAJ9",
+      "thread_id": "01M38E29Q1WKG2SMVHB6NRYWC0"
+    },
+    "events": 31
+  }
+}

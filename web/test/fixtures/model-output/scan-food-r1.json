@@ -1,0 +1,38 @@
+{
+  "route": "POST /api/coach/scan/food",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:30.096Z",
+  "body": {
+    "scan_id": "01M38E1MJHBTFBVS3WB02QQ4SN",
+    "kind": "food",
+    "result": {
+      "items": [
+        {
+          "name": "Burger with egg and cheese",
+          "grams": 200,
+          "calories": 400
+        },
+        {
+          "name": "Arugula salad with cherry tomatoes",
+          "grams": 150,
+          "calories": 100
+        }
+      ],
+      "calories": 500,
+      "protein_g": 25,
+      "carbs_g": 30,
+      "fat_g": 30,
+      "confidence": "medium",
+      "tip": "Looks like a satisfying breakfast or lunch. Add a small side of whole grain toast for extra fiber if you're feeling hungry.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Food scan: Burger with egg and cheese, Arugula salad with cherry tomatoes, 500 kcal, 25 g protein",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 4138,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

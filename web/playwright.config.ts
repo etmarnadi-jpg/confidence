@@ -10,10 +10,13 @@ if (/\/\/confidence\.etmarnadi\.workers\.dev/.test(base)) throw new Error("e2e r
 // when that file is named: `npx playwright test e2e/phase-d-focus.spec.ts` or
 // `npm run e2e:focus`. The env var set here reaches the worker processes too.
 if (process.argv.some((a) => a.includes("phase-d-focus"))) process.env.E2E_FOCUS = "1";
+// The Phase G screenshot manifest (e2e/shots.spec.ts, ~40 min) runs only when named:
+// `npm run shots`.
+if (process.argv.some((a) => a.includes("shots.spec"))) process.env.E2E_SHOTS = "1";
 
 export default defineConfig({
   testDir: "e2e",
-  testIgnore: process.env.E2E_FOCUS ? [] : ["**/phase-d-focus.spec.ts"],
+  testIgnore: [...(process.env.E2E_FOCUS ? [] : ["**/phase-d-focus.spec.ts"]), ...(process.env.E2E_SHOTS ? [] : ["**/shots.spec.ts"])],
   timeout: 15 * 60_000,
   expect: { timeout: 20_000 },
   workers: 1,

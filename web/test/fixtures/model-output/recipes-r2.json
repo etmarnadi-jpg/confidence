@@ -1,0 +1,83 @@
+{
+  "route": "POST /api/coach/recipes",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:54.939Z",
+  "body": {
+    "recipe_id": "01M38E47F1N0PXB8NNW27X3W4F",
+    "result": {
+      "recipes": [
+        {
+          "name": "Spinach Feta Egg Scramble on Toast",
+          "minutes": 15,
+          "ingredients": [
+            "2 large eggs",
+            "1 cup fresh spinach",
+            "50 g feta cheese",
+            "2 slices whole‑grain bread",
+            "1 medium tomato, diced",
+            "1 tbsp olive oil",
+            "salt & pepper to taste"
+          ],
+          "steps": [
+            "Heat oil in a skillet over medium heat; sauté spinach until wilted.",
+            "Add diced tomato and cook 2 minutes, then stir in beaten eggs and feta.",
+            "Cook, stirring gently, until eggs are set; season with salt and pepper.",
+            "Toast bread slices and serve the scramble on top."
+          ],
+          "protein_g": 38,
+          "carbs_g": 55,
+          "fat_g": 28,
+          "calories": 624
+        },
+        {
+          "name": "Spinach & Feta Egg Bake",
+          "minutes": 35,
+          "ingredients": [
+            "4 large eggs",
+            "200 g spinach",
+            "100 g feta cheese",
+            "2 medium tomatoes",
+            "2 slices whole‑grain bread",
+            "30 g rolled oats",
+            "1 tbsp olive oil",
+            "salt & pepper"
+          ],
+          "steps": [
+            "Preheat oven to 180°C. Grease a small baking dish with olive oil.",
+            "Whisk eggs in a bowl, stir in chopped spinach, crumbled feta, diced tomatoes, oats, salt, pepper, and a splash of water. Pour mixture into the dish.",
+            "Place bread slices on top, press lightly. Bake for 25–30 minutes until the top is golden and the eggs set. Let cool for a few minutes before serving."
+          ],
+          "protein_g": 45,
+          "carbs_g": 55,
+          "fat_g": 35,
+          "calories": 715
+        },
+        {
+          "name": "Spinach Feta Egg Breakfast Bowl",
+          "minutes": 20,
+          "ingredients": [
+            "2 large eggs",
+            "1/2 cup rolled oats",
+            "1 cup fresh spinach",
+            "1/4 cup crumbled feta",
+            "1 medium tomato, diced",
+            "2 slices whole‑grain bread, toasted"
+          ],
+          "steps": [
+            "Whisk eggs and pour into a hot skillet, cooking until set; flip and cook the other side.",
+            "Meanwhile, toast bread and set aside.",
+            "In the same skillet, sauté spinach until wilted, then stir in oats and feta until the oats are lightly toasted and the feta melts slightly.",
+            "Divide the egg mixture into bowls, top with the spinach‑feta oat blend, diced tomato, and toasted bread on the side.",
+            "Serve immediately, adding a pinch of salt and pepper to taste."
+          ],
+          "protein_g": 45,
+          "carbs_g": 55,
+          "fat_g": 30,
+          "calories": 670
+        }
+      ]
+    },
+    "ingredients_seen": [],
+    "ms": 4491
+  }
+}

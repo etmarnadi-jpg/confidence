@@ -1,0 +1,18 @@
+{
+  "route": "POST /api/quiz/complete",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:10.177Z",
+  "body": {
+    "confidence_score": 56,
+    "average": 62,
+    "bars": {
+      "fitness": 66,
+      "mindset": 50,
+      "social": 51,
+      "looks": 53
+    },
+    "plan_id": "01M38E2VQJ6773VK724M73VNW6",
+    "plan_source": "model",
+    "model_ms": 9798
+  }
+}

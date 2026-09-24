@@ -1,0 +1,17 @@
+{
+  "route": "POST /api/coach/threads/:id/messages",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:50.218Z",
+  "body": {
+    "content_type": "text/event-stream; charset=utf-8",
+    "done": {
+      "content": "Here’s a quick 30‑minute‑per‑day plan that keeps your exam prep on track while staying true to your Mindset Reset goals:\n\n1. **Morning (5 min)** – Make your bed & do a 2‑minute breathing exercise.  \n2. **Mid‑day (15 min)** – Focused study block: pick one exam topic, read, and jot 3 key points.  \n3. **Evening (10 min)** – Review what you learned, write a short reflection on how you felt, and set a tiny goal for tomorrow.\n\n**Small next step:** Put a phone reminder for “Study 15 min” at 2 pm today. Good luck!",
+      "tokens": 153,
+      "finish_reason": "stop",
+      "message_id": "01M38E42TM5SV57C05FCVTDDCY",
+      "user_message_id": "01M38E408V9FNQ1477NR0ABP5C",
+      "thread_id": "01M38E400F3PP419P348CKAQ52"
+    },
+    "events": 37
+  }
+}

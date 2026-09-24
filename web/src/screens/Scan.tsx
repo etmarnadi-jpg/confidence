@@ -175,6 +175,8 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
   if (phase.k === "result" || phase.k === "opening" || (scanId && phase.k === "failed")) {
     return (
       <AppShell area="/app/coach">
+        {/* The page's one h1 (design spec §9); the result's own label names the scan. */}
+        <h1 class="vh">{name}</h1>
         {phase.k === "result" ? (
           <ScanResultView scan={phase.scan} onDeleted={() => fresh("Scan deleted.")} onNew={() => fresh()} />
         ) : phase.k === "opening" ? (

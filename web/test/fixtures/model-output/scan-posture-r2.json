@@ -1,0 +1,67 @@
+{
+  "route": "POST /api/coach/scan/posture",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:37.692Z",
+  "body": {
+    "scan_id": "01M38E3PJSC4ETE45DF4213FH0",
+    "kind": "posture",
+    "result": {
+      "issues": [
+        {
+          "name": "Forward head",
+          "severity": "mild",
+          "likely_causes": [
+            "Looking down at a screen for long periods",
+            "Weak neck muscles",
+            "Poor ergonomics"
+          ]
+        },
+        {
+          "name": "Rounded shoulders",
+          "severity": "mild",
+          "likely_causes": [
+            "Tight chest muscles",
+            "Weak upper back",
+            "Carrying heavy bags"
+          ]
+        },
+        {
+          "name": "Anterior pelvic tilt",
+          "severity": "moderate",
+          "likely_causes": [
+            "Sitting for long hours",
+            "Tight hip flexors",
+            "Weak glutes and core"
+          ]
+        }
+      ],
+      "exercises": [
+        {
+          "name": "Chin tucks",
+          "reps_or_time": "3 x 10, hold 3 s",
+          "how": "Stand tall, gently glide your chin straight back without tilting, hold, release."
+        },
+        {
+          "name": "Band pull-aparts",
+          "reps_or_time": "3 x 15",
+          "how": "Hold a band at shoulder height, pull it apart by squeezing your shoulder blades."
+        },
+        {
+          "name": "Glute bridge",
+          "reps_or_time": "3 x 12",
+          "how": "Lie on your back, knees bent, push through your heels and squeeze your glutes at the top."
+        }
+      ],
+      "daily_habit": "Set a phone reminder to check your posture every hour—stand tall and align your ears over your shoulders.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Posture scan: Forward head (mild), Rounded shoulders (mild), Anterior pelvic tilt (moderate); habit: Set a phone reminder to check your posture every hour—stand tall and align your ears over your…",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 9059,
+    "xp_awarded": 0,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

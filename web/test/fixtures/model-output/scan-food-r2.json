@@ -1,0 +1,63 @@
+{
+  "route": "POST /api/coach/scan/food",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:25.284Z",
+  "body": {
+    "scan_id": "01M38E3AEWQJYKSH4B7J56SS19",
+    "kind": "food",
+    "result": {
+      "items": [
+        {
+          "name": "Radicchio or endive leaves",
+          "grams": 120,
+          "calories": 30
+        },
+        {
+          "name": "Arugula",
+          "grams": 60,
+          "calories": 15
+        },
+        {
+          "name": "Radishes",
+          "grams": 30,
+          "calories": 5
+        },
+        {
+          "name": "Avocado",
+          "grams": 60,
+          "calories": 120
+        },
+        {
+          "name": "Citrus segments (grapefruit or orange)",
+          "grams": 80,
+          "calories": 80
+        },
+        {
+          "name": "Toasted nuts (likely hazelnuts or walnuts)",
+          "grams": 20,
+          "calories": 200
+        },
+        {
+          "name": "Vinaigrette (olive oil and vinegar)",
+          "grams": 20,
+          "calories": 180
+        }
+      ],
+      "calories": 630,
+      "protein_g": 5,
+      "carbs_g": 15,
+      "fat_g": 20,
+      "confidence": "medium",
+      "tip": "This looks like a light, refreshing salad. Add a scoop of quinoa or grilled chicken for more protein if you’re feeling hungry.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Food scan: Radicchio or endive leaves, Arugula, Radishes, Avocado, Citrus segments (grapefruit or orange), Toasted nuts (likely hazelnuts or walnuts), Vinaigrette (olive oil and vinegar), 630 kcal, 5…",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 8311,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

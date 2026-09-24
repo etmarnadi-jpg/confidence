@@ -67,7 +67,22 @@ export function Voice({ search }: { search: string }) {
   const { view, retry } = useData<VoicePrompt>(`voice-${turn}`, (signal) => loadPrompt(signal), search);
   return (
     <AppShell area="/app/coach">
-      <DataView view={view} retry={retry} skeleton={skeleton} limitSample={{ metric: "voice", limit: 5 }}>
+      <DataView
+        view={view}
+        retry={retry}
+        skeleton={skeleton}
+        limitSample={{ metric: "voice", limit: 5 }}
+        empty={{
+          label: "Voice coach",
+          title: "No prompt yet.",
+          text: "Get a prompt, then speak for up to a minute.",
+          action: (
+            <Button kind="s" onClick={retry}>
+              New prompt
+            </Button>
+          ),
+        }}
+      >
         {(p) => <VoiceView key={p.key + turn} prompt={p} onNew={() => setTurn((n) => n + 1)} />}
       </DataView>
     </AppShell>

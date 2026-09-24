@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/coach/voice",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:51.593Z",
+  "body": {
+    "session_id": "01M38E29KS125WVG5V0QYCQH3F",
+    "result": {
+      "clarity": 4,
+      "pace_wpm": 51,
+      "filler_count": 3,
+      "fillers": [
+        "like",
+        "so",
+        "um"
+      ],
+      "confidence": 3,
+      "fixes": [
+        "Start with a clear statement of what you’re pitching instead of a filler sentence.",
+        "Use a confident tone: say what you like and why it matters, not “I think.”",
+        "End with a brief, strong closing line that invites the listener to explore it."
+      ],
+      "better_version": "I love \"The Midnight Library\" by Matt Haig. It’s a brilliant story about a woman who gets a chance to explore all the lives she could have lived. The book blends imagination with deep questions about choices and regrets, making it both thought‑provoking and emotionally moving. If you enjoy stories that mix wonder with real human insight, this is a must‑read."
+    },
+    "transcript": "So um I think the best way to say no is to be kind but clear, like, thank you for asking but I can't make it this time, and then just leave it there.",
+    "ms": 2360
+  }
+}

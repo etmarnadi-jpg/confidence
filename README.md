@@ -81,7 +81,22 @@ confidence row (run once per database after migration 0010; safe to repeat).
 ## Front end (`web/`)
 
 Vite + TypeScript + Preact, no UI library. Its own `package.json`; run these in `web/`
-(`export PATH="$HOME/.local/bin:$PATH"` first):
+(`export PATH="$HOME/.local/bin:$PATH"` first).
+
+The four commands:
+
+```sh
+cd ~/ethan/critique-clone/app/web
+export PATH="$HOME/.local/bin:$PATH"
+npm run dev     # dev server on http://localhost:5173, /api passed to the TEST Worker (?mock=1 for sample data)
+npm run build   # live build → web/dist (npm run build:test → web/dist-test)
+npm run e2e     # every Playwright spec against the TEST Worker, walk.spec.ts included (~20 min)
+npm run shots   # the Phase G screenshot manifest: 255 files in web/shots/g + MANIFEST.md + AUDIT.md (~45 min)
+```
+
+`npm run e2e:walk` runs only the Phase G walk (new user → quiz → plan → task → workout → focus →
+scan → chat → friend → settings → delete, about 1 minute). The TEST Worker must be deployed
+with the same code first (`npm run deploy:test` in the app folder).
 
 | | |
 |---|---|
@@ -99,6 +114,10 @@ Vite + TypeScript + Preact, no UI library. Its own `package.json`; run these in 
 | `npm run e2e` (Phase F) | also runs `phase-f.spec.ts`: two users befriend by username (request → accept) and by invite code (instant), a challenge sent and accepted (Ends = the week's Sunday), `/admin` for an admin (made with the TEST admin token, read in the runner) and the 404 screen for a normal user, avatar upload, reminder toggles, data export, push through the test Worker's fake push service (PushManager.subscribe replaced in an init script; row checked in the TEST D1 with wrangler), account delete with the typed DELETE, screenshots into `shots/phase-f`. About 3 minutes. |
 | `node scripts/phase-f-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of You, Friends, Challenges, Settings and Admin and every `?state=` of the five, screenshots at 390 and 1440 |
 | `node scripts/phase-e-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of the Phase E screens and every `?state=` of Coach, scan, voice, chat, recipes and Stats, screenshots at 390 and 1440 |
+| `npm run e2e` (Phase G) | also runs `walk.spec.ts` (the walk above). Every API response body the page receives is written to `web/log/walk-<time>.jsonl` and searched for the word Critique; both users are deleted and the TEST D1 is checked for leftovers. |
+| `npm run shots` | `e2e/shots.spec.ts` then `scripts/g-report.mjs`: a test user with a plan from the Spark and data made through the API, the 25 screens of design spec §10 at 320, 360, 390, 768, 1024, 1440, 1920, the six `?state=` of Today, Train, Focus, Coach, Stats, Friends at 390 and 1440, the task, finish and break sheets and the picker at 390 and 1440 (255 files in `web/shots/g`). Each shot runs the looks-AI and watermark audit on the page (`e2e/audit.ts`); each screen gets the keyboard, reduced-motion, listener, link and `?state=` checks. Writes `web/log/g-audit.json`, `web/shots/g/MANIFEST.md` and `web/AUDIT.md`. |
+| `node scripts/record-model-output.mjs [rounds]` | records real model answers (plan, four scans, voice, chat, recipes) from the TEST Worker into `test/fixtures/model-output/`; `npm test` runs them through `clean()` (`test/model-output.test.ts`) |
+| `node scripts/g-report.mjs` | rewrites `MANIFEST.md` and `AUDIT.md` from the last `npm run shots` (notes from looking at the screenshots: `web/log/g-notes.json`) |
 | `npm run e2e:focus` | `phase-d-focus.spec.ts` only (same as `npx playwright test e2e/phase-d-focus.spec.ts`): two test users run 25-minute focus sessions at the same time, one with the tab "hidden" (an init script overrides `document.visibilityState`) from minute 5 to 10 → "Left early", 0 XP; the other visible → "Done", +30. About 30 minutes. `npm run e2e` leaves it out. |
 
 Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `npm run deploy`

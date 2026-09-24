@@ -1,11 +1,35 @@
-# PROGRESS — confidence app backend
+# PROGRESS: the Confidence app
 
-The single source of truth for where this build is. Re-read this after any
-reset and continue from the last green phase. Spec: `../BACKEND-SPEC.md`.
+## Where it is (24 September 2026, Phase G checked by the builder, waiting for the manager and Ethan)
 
-Live Worker: https://confidence.etmarnadi.workers.dev
-Health: https://confidence.etmarnadi.workers.dev/api/health
-Status: https://confidence.etmarnadi.workers.dev/status
+**The app is built and on the web.** Every screen works on a phone and a computer: the quiz,
+sign-in, today's plan, training, focus, breathing, the coach (four photo checks, voice, chat,
+recipes), stats, ranks, friends, challenges, settings and the admin page.
+
+Link: https://confidence.etmarnadi.workers.dev
+
+What was checked this time: all 25 screens photographed at 7 sizes and looked at (255 pictures),
+zero hits on the looks-AI list and the watermark list, the word "Critique" nowhere a user can
+see, every feature on the list of the app we copied is built (5 left out on purpose: payments,
+the rating pop-up, Apple Health, community posts, and their app-lock bugs, which do not
+apply to a website), and a full run from new
+user to deleted account passed three times in a row.
+
+**What Ethan does now (on his iPhone, in Safari):**
+1. Open the link, sign in with his email (if the mail app opens the link in its own browser,
+   copy it into Safari).
+2. Tell the manager he has signed in, so he is made admin and gets his invite code.
+3. In Settings, set a password (in case the home-screen app asks him to sign in again).
+4. Then add the site to the home screen, open it from there, turn on notifications, and send
+   the test notification.
+5. Tick a task, open every tab, and say whether it looks like the chosen look.
+
+**Not working or not proven yet:** a real sign-in email reaching his inbox, a notification on a
+real phone, the home-screen app, talking to the voice coach with a real microphone, and the
+Monday plan arriving on its own. Only the account owner's inbox gets sign-in emails until a
+domain of his is set up.
+
+Status line: https://confidence.etmarnadi.workers.dev/status · Health: https://confidence.etmarnadi.workers.dev/api/health
 
 ---
 
@@ -1852,3 +1876,104 @@ busy "Making".
 - The cause of the one failed screenshot-loop run (see Deviations).
 
 - 2026-09-24T00:35:16.601Z test run against confidence-test.etmarnadi.workers.dev: Phase F: 686 checks passed, 0 failed, 0 skipped — green run 8 in a row (code 1ee8335407d8)
+
+---
+
+## Phase G: full check (G-manager items 1 to 5)
+
+Builder's record, 24 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase G (G.1–G.5), §1, §5, §8
+(8.31, and 8.32 added by the manager during this phase). G-Ethan (item 6) is not part of this record.
+
+### What was built
+- Fixes: the running breathing block and its "Round n of N" line now sit above the phone tab bar
+  (Begin scrolls the block under the header, `screens/Breathe.tsx`); the empty Train and Focus tiles
+  use a Secondary button (one Primary per view, as the other empty states); badge names with a word of
+  10 letters or more take both columns at 400 px and under, so no word is cut in two
+  (`components/BadgeGrid.*`); the scan result has the page's one h1 (hidden, the tool name); sheets
+  are left-aligned even when opened over the centred focus tile (`Sheet.css`); a sheet now takes its
+  opener and first focus in a layout effect (`Sheet.tsx`), because a Tab pressed right after opening
+  could run first and focus did not return to the opener on Escape (seen 6 of 12 times in the
+  keyboard check, 0 of 12 after); chat and voice draw a real `?state=empty` (a new chat with the six
+  suggestions; a "No prompt yet." tile) instead of the Error tile.
+- §8.32 (manager decision, parity row 13): Today's focus line "FOCUS · SOCIAL CONFIDENCE · 85%" under
+  the program line, from `plan/today.focus_label` / `focus_pct` through `clean()`, none when the label
+  is null (`src/lib/focus.ts`, `screens/Today.tsx`, sample value in `mock.ts`, `test/focus.test.ts`).
+- G.1 `e2e/shots.spec.ts` (`npm run shots`, left out of `npm run e2e`): a test user with a Spark plan
+  and data made through the API, 255 screenshots in `web/shots/g/`, the page audit on every one, and
+  per screen the §14 checks; `scripts/g-report.mjs` writes `web/shots/g/MANIFEST.md` and `web/AUDIT.md`
+  from `web/log/g-audit.json` and the notes in `web/log/g-notes.json`.
+- G.2 `e2e/audit.ts` (looks-AI and watermark items from computed styles, DOM, text, style sheets,
+  requests; keyboard, sheet, reduced-motion and listener checks); `scripts/record-model-output.mjs`
+  (22 real answers in `web/test/fixtures/model-output/`); `test/model-output.test.ts`.
+- G.3 `PARITY.md`: 47 rows, 31 Built, 11 Built differently, 5 Not in v1 (rows 2, 4, 28, 33, 44).
+- G.4 `e2e/walk.spec.ts` (in `npm run e2e`; `npm run e2e:walk` alone): new user → quiz → plan (with
+  the §8.32 focus line asserted on the live test Worker's Today) → task → workout → focus → scan →
+  chat → friend → settings → delete; every API body the page receives goes to
+  `web/log/walk-<time>.jsonl` and is searched for Critique.
+- G.5 README: the four commands (dev, build, e2e, shots) and the Phase G tools.
+
+### Verified (run and seen)
+- Walk, three runs in a row after the last test deploy (test Worker version
+  e51c69a2-0da3-420a-8b60-c2591e437b10), each passed and each deleted its two users (test D1: 0 left):
+  - run 1, 2026-09-24T03:42:50Z: passed (25.8 s), focus line "FOCUS · SOCIAL CONFIDENCE · 80%", 68 API bodies, 0 Critique
+  - run 2, 2026-09-24T03:43:24Z: passed (27.5 s), focus line "FOCUS · SOCIAL CONFIDENCE · 88%", 68 API bodies, 0 Critique
+  - run 3, 2026-09-24T03:43:52Z: passed (26.5 s), focus line "FOCUS · SOCIAL CONFIDENCE · 88%", 68 API bodies, 0 Critique
+  (Two earlier passing runs, before the last fixes, are not counted.)
+- Shots: `npx playwright test e2e/shots.spec.ts` passed (24.4 min), 255 files; `node scripts/g-report.mjs`:
+  AUDIT.md total hits 0, MANIFEST.md 255 rows, every row looked at with a note. No sideways scroll on any
+  of the 255; 0 external requests; 0 rate-limited answers; fonts only Barlow Condensed, IBM Plex Mono,
+  Barlow; keyboard: every tab stop on the 23 screens with a page of their own has the green 2 px ring in
+  DOM order; 14 sheets (task, finish, break, picker, quest, new plan, add task, log weight, routine,
+  daily goal, challenge, password, delete confirm, admin code) trap Tab, close on Escape and give focus
+  back to the opener; the phone menu opens with Enter and closes with Escape; reduced motion: no
+  animation running on any screen; every control has a listener; 23 of 23 internal links open a real
+  screen; all six `?state=` on 21 data views show their tile. Breathing while running at 320/360/390 ×
+  568/640/844: block and round line between the header and the tab bar every time (e.g. 320×568: block
+  top 103, round line ends 496, bar at 502). One console line in the whole run, a Chromium network log of
+  the API's 409 "one session already running" when the reduced-motion check reloaded the running focus
+  page (by design; the page carries on with that session).
+- Model output: 22 fixtures recorded from the test Worker (plan ×3 kinds, 4 scans + a typed food scan,
+  voice, chat, recipes; two rounds, users deleted 200). Before clean() they hold "!" and em/en dashes;
+  after clean(): 0 looks-AI words, 0 "!", 0 dashes, 0 emoji, 0 Critique (23 tests pass).
+- Critique (any case): 0 in web/src, web/dist, web/dist-test, the walk's recorded API bodies, the model
+  fixtures, the email and notification templates, the legal text, and the rendered pages (AUDIT.md).
+  web/dist: no `.map`, no Mac user's name, no `/home/`.
+- `npm test` in web/: 93 pass. `tsc --noEmit` clean. `node scripts/check-style.mjs`: 0 hits (216 files,
+  after the live build).
+- API suite `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase G` after the last deploy:
+  686 passed, 0 failed, 0 skipped (427 s), the R12 "no 1102" check passed; live `/status` "Phase G: all
+  checks passed (686 checks, 9 runs in a row)" (run line below).
+- 75 s after the suite, the full `npm run e2e` (all six specs, walk included) against the same test build:
+  6 passed (12.0 min): phase-c-screens 2.4 min, phase-c 24.6 s, phase-d 3.1 min, phase-e 2.6 min, phase-f
+  3.0 min, walk 29.9 s. Afterwards the test D1 had 0 users with an @test.invalid email (wrangler).
+- Deployed: test Worker e51c69a2-0da3-420a-8b60-c2591e437b10, live Worker
+  5e1e37d0-2f2a-4234-9b25-98d14fd309a0 (live `/app` serves the new index.html, md5 equal). Live smoke:
+  `/` 200 text/html "Confidence, measured daily."; `/app` → `/signin` ("Sign in · Confidence",
+  return_to /app); `/api/health` ok, both models online; `/dev/components` → the 404 screen; 0 external
+  requests.
+
+### Deviations and choices
+- The 25 screens are design spec 10.1–10.25 one each: 10.2 is shot as question 2 of the quiz (result and
+  account were shot in Phase C), 10.12 as it runs (the view, not the full page), 10.14 as a saved
+  physique result.
+- The sheet screenshots (and 10.5 / 10.9) are the view: a sheet is fixed to the view. The task sheet and
+  the picker at 390 and 1440 appear twice (in 10.5 / 10.9 and as `sheet-*`), as §4 G.1 counts them.
+- Screenshots and logs stay local (`web/shots/` and `web/log/` are git-ignored, as in earlier phases);
+  `web/shots/g/MANIFEST.md` is committed with `git add -f`.
+- A forced `?state=limit` on Train, Focus, Stats and Friends shows the scans sentence (the DataView
+  default sample); those screens have no daily limit of their own.
+- Page-audit rules that the design itself breaks were narrowed, not the design: choice tiles inside a
+  settings group or sheet (6.19) are not "cards inside cards"; plain class names like `sc-row` are not
+  tool prefixes; "©" is not an emoji; a "© 2026 Confidence" line is not a wrong-year credit.
+
+### Copy I added (not word for word in the specs)
+Voice `?state=empty` tile: label "Voice coach", "No prompt yet.", "Get a prompt, then speak for up to a
+minute.", Secondary "New prompt". (The Today focus line is §8.32's own copy.)
+
+### Not verified
+- G-Ethan (item 6): real sign-in mail in his inbox, the iPhone home-screen app, a push on a real phone,
+  Safari speech recognition, the look on his phone.
+- Keyboard-open layouts at 390 px (headless has no on-screen keyboard).
+- A real `?state=limit` / coach-offline answer from the API in a browser (only the forced states).
+
+- 2026-09-24T03:52:13.630Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 686 checks passed, 0 failed, 0 skipped — green run 9 in a row (code 1ee8335407d8)

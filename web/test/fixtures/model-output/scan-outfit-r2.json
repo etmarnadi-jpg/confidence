@@ -1,0 +1,44 @@
+{
+  "route": "POST /api/coach/scan/outfit",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:44.959Z",
+  "body": {
+    "scan_id": "01M38E3XN82591M6E2Z50NBH69",
+    "kind": "outfit",
+    "result": {
+      "score": 3,
+      "fit": {
+        "score": 6,
+        "note": "The dress has a loose, flowing silhouette that lacks structure for a formal setting."
+      },
+      "colour": {
+        "score": 4,
+        "note": "The muted gold tone is understated but lacks visual impact for a professional environment."
+      },
+      "proportion": {
+        "score": 5,
+        "note": "The length hits mid-calf, which is appropriate, but the sheer, embellished fabric feels too casual."
+      },
+      "footwear": {
+        "score": null,
+        "note": "Shoes are not visible in the photo."
+      },
+      "changes": [
+        "Swap the dress for a tailored, knee-length skirt suit in neutral tones",
+        "Add a structured blazer to add formality and balance the silhouette",
+        "Choose closed-toe, professional heels or loafers in black or nude"
+      ],
+      "keep": "The elegant, vintage-inspired design could work if reimagined for a formal occasion.",
+      "occasion": "job interview",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Outfit scan for job interview: 3/10; change: Swap the dress for a tailored, knee-length skirt suit in neutral tones",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 5976,
+    "xp_awarded": 0,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

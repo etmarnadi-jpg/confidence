@@ -17,6 +17,7 @@ import { forcedState } from "../data/mode";
 import type { Thread } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
+import { chatSuggestions } from "../mock";
 import { plain } from "../lib/coach";
 import { useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
@@ -33,6 +34,9 @@ const skeleton = (
   </div>
 );
 
+/** A forced ?state=empty: a new chat (no thread yet) with the six suggestions. */
+const EMPTY: ChatData = { thread: null, lines: [], suggestions: chatSuggestions };
+
 export function CoachChat({ search }: { search: string }) {
   useTitle("Chat");
   const forced = forcedState(search);
@@ -44,7 +48,7 @@ export function CoachChat({ search }: { search: string }) {
   return (
     <AppShell area="/app/coach">
       <div class="cc">
-        <DataView view={view} retry={retry} skeleton={skeleton} limitSample={{ metric: "chat", limit: 60 }}>
+        <DataView view={view} retry={retry} skeleton={skeleton} limitSample={{ metric: "chat", limit: 60 }} emptyData={EMPTY}>
           {(d) => <ChatView d={d} forced={forced === "limit" || forced === "coach" ? forced : null} onNew={() => setRound((n) => n + 1)} />}
         </DataView>
       </div>

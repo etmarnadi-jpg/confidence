@@ -1,0 +1,23 @@
+{
+  "route": "POST /api/coach/voice",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:47.196Z",
+  "body": {
+    "session_id": "01M38E3ZXE35T0HHMDSWFQE422",
+    "result": {
+      "clarity": 4,
+      "pace_wpm": 47,
+      "filler_count": 0,
+      "fillers": [],
+      "confidence": 5,
+      "fixes": [
+        "Start with a clear statement of your strategy for handling pressure, not a story first.",
+        "Add a brief example that directly illustrates your point.",
+        "Conclude with a concise summary of your approach."
+      ],
+      "better_version": "I handle pressure by staying calm, focusing on the task at hand, and breaking it into manageable steps. For instance, when I had to speak at a conference with no prior audience, I prepared a clear outline, practiced my timing, and kept my pace steady. This method keeps me grounded and lets me deliver confidently."
+    },
+    "transcript": "Last week I went to a party where I knew nobody. I said hello to the host, asked two people how they knew her, and stayed an hour. It was fine.",
+    "ms": 1975
+  }
+}

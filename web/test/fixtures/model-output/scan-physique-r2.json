@@ -1,0 +1,39 @@
+{
+  "route": "POST /api/coach/scan/physique",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:15.620Z",
+  "body": {
+    "scan_id": "01M38E30WFKCTDNGFA77PPR262",
+    "kind": "physique",
+    "result": {
+      "overall": 6,
+      "body_fat_range": "18–23%",
+      "strengths": [
+        "Solid, proportional frame",
+        "Good posture and stance",
+        "Visible muscle in arms and legs"
+      ],
+      "priorities": [
+        "Add core work for better posture",
+        "Include compound lifts like squats and presses",
+        "Increase daily movement to trim waist"
+      ],
+      "four_week_focus": "Do two full-body strength sessions a week with squats and presses, plus 10,000 steps daily to support muscle definition.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Physique scan: 6/10, body fat 18–23%; priority: Add core work for better posture",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 3851,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": [
+      {
+        "key": "first_physique_scan",
+        "name": "Baseline",
+        "xp_awarded": 50
+      }
+    ]
+  }
+}

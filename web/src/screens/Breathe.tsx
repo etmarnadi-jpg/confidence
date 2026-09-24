@@ -93,6 +93,14 @@ function BreatheView({ task, taskId }: { task: Task | null; taskId: string | nul
     }
   };
   const b = useBreathClock(pattern, rounds, running, () => void save());
+  // On Begin the block moves up under the header, so the block and the round line sit
+  // above the phone's bottom bar (main's bottom padding leaves room for the scroll).
+  const roundRef = useRef<HTMLElement>(null);
+  const begin = () => {
+    setNote("");
+    setRunning(true);
+    requestAnimationFrame(() => (roundRef.current?.previousElementSibling as HTMLElement | null)?.scrollIntoView({ block: "start" }));
+  };
   const label = task ? `${task.title} · ${taskDone ? "Done" : `${task.xp} XP`}` : "Breathing";
   return (
     <>
@@ -112,10 +120,7 @@ function BreatheView({ task, taskId }: { task: Task | null; taskId: string | nul
             <Button
               kind="p"
               busy={busy ? "Saving" : null}
-              onClick={() => {
-                setNote("");
-                setRunning(true);
-              }}
+              onClick={begin}
             >
               Begin
             </Button>
@@ -124,7 +129,7 @@ function BreatheView({ task, taskId }: { task: Task | null; taskId: string | nul
         </div>
       </section>
       <Breathing phase={b.phase} phaseSeconds={b.phaseSeconds} count={b.count} idle={!running} />
-      <section class="tile pd bt-round">
+      <section class="tile pd bt-round" ref={roundRef}>
         <p class="mono" aria-live="polite">
           Round {running ? b.round : 1} of {rounds}
         </p>

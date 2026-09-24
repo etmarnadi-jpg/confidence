@@ -1,0 +1,43 @@
+{
+  "route": "POST /api/coach/scan/food",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:32.577Z",
+  "body": {
+    "scan_id": "01M38E1PYK2VJFM0DB5NZF21D0",
+    "kind": "food",
+    "result": {
+      "items": [
+        {
+          "name": "Two eggs (scrambled)",
+          "grams": 100,
+          "calories": 140
+        },
+        {
+          "name": "Whole wheat toast",
+          "grams": 50,
+          "calories": 120
+        },
+        {
+          "name": "Latte (8 oz, whole milk)",
+          "grams": 240,
+          "calories": 210
+        }
+      ],
+      "calories": 470,
+      "protein_g": 28,
+      "carbs_g": 48,
+      "fat_g": 18,
+      "confidence": "high",
+      "tip": "Add a handful of berries to the latte for extra antioxidants and a touch of natural sweetness.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Food scan: Two eggs (scrambled), Whole wheat toast, Latte (8 oz, whole milk), 470 kcal, 28 g protein",
+    "saved": false,
+    "photos": [],
+    "model": "gpt-oss-20b",
+    "ms": 2114,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

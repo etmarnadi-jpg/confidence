@@ -1,6 +1,7 @@
 // 10.4 Today `/app`. Header nav current: TODAY; header primary "Start workout".
 // 1. Top row 7fr 5fr: left tile "WED 23 SEP · DAY 23 OF 66", H2 "Today's plan", the
-//    program line "FOUNDATION FITNESS · 45% TODAY", Quiet "Stats" and "Ranks"; right
+//    program line "FOUNDATION FITNESS · 45% TODAY", the focus line "FOCUS · SOCIAL
+//    CONFIDENCE · 85%" (§8.32, hidden when the plan has none), Quiet "Stats" and "Ranks"; right
 //    tile the big number block (confidence score, change vs last week) and the four
 //    pillar bars (§8.15). A user with no confidence row shows "—" and empty bars.
 // 2. Plan row 7fr 5fr: the task table with checkboxes (6.17), Morning / Afternoon /
@@ -42,6 +43,7 @@ import { QuestProgress, QuestSheet, type QuestMode } from "./QuestSheet";
 import { TaskSheet, type SheetMode } from "./TaskSheet";
 import "../components/WeekBars.css";
 import "./Marketing.css";
+import { focusLine } from "../lib/focus";
 import "./Today.css";
 
 const SLOT_NAME: Record<Slot, string> = { morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
@@ -315,6 +317,7 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const wt = p.week_totals;
   const prog = p.program;
   const conf = p.confidence;
+  const focus = focusLine(p.focus_label, p.focus_pct);
   const openTask = open?.id ? tasks.find((t) => t.id === open.id) ?? null : null;
   const siblings = openTask ? [...(p.slots[openTask.slot] ?? [])].sort((a, b) => a.position - b.position) : [];
   const x = d.xp;
@@ -332,6 +335,7 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
             {prog ? `${prog.program.name} · ` : ""}
             {p.completion_pct}% today
           </p>
+          {focus && <p class="mono td-focus">{focus}</p>}
           <div class="td-links">
             <Button kind="q" href="/app/stats">
               Stats

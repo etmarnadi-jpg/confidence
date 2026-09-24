@@ -1,0 +1,39 @@
+{
+  "route": "POST /api/coach/scan/physique",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:25.602Z",
+  "body": {
+    "scan_id": "01M38E1FX16M9J7C4SNCZG011S",
+    "kind": "physique",
+    "result": {
+      "overall": 5,
+      "body_fat_range": "19–25%",
+      "strengths": [
+        "Good height and proportional frame",
+        "Upright posture",
+        "Visible leg definition"
+      ],
+      "priorities": [
+        "Add shoulder and back exercises for balance",
+        "Include daily movement like walking",
+        "Focus on consistent strength training twice a week"
+      ],
+      "four_week_focus": "Do two full-body strength sessions a week with rows and presses, walk 30 minutes daily, and track protein at each meal.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Physique scan: 5/10, body fat 19–25%; priority: Add shoulder and back exercises for balance",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 3512,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": [
+      {
+        "key": "first_physique_scan",
+        "name": "Baseline",
+        "xp_awarded": 50
+      }
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "route": "POST /api/coach/recipes",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:59.016Z",
+  "body": {
+    "recipe_id": "01M38E2GTYYJCHYCEGFYC6PHMJ",
+    "result": {
+      "recipes": [
+        {
+          "name": "Lemon Garlic Chicken with Broccoli & Rice",
+          "minutes": 35,
+          "ingredients": [
+            "200 g chicken breast",
+            "150 g cooked rice",
+            "100 g broccoli florets",
+            "2 cloves garlic, minced",
+            "1 lemon (zest & juice)",
+            "1 tbsp olive oil"
+          ],
+          "steps": [
+            "Heat olive oil in a pan, add chicken and cook until browned and cooked through.",
+            "Add minced garlic, broccoli, lemon zest, and a splash of lemon juice; stir-fry until broccoli is tender.",
+            "Serve the chicken and broccoli over cooked rice, squeezing extra lemon juice on top if desired."
+          ],
+          "protein_g": 45,
+          "carbs_g": 60,
+          "fat_g": 15,
+          "calories": 555
+        },
+        {
+          "name": "Lemon Garlic Chicken & Broccoli Bake",
+          "minutes": 45,
+          "ingredients": [
+            "200 g chicken breast",
+            "150 g rice",
+            "100 g broccoli florets",
+            "2 cloves garlic, minced",
+            "1 lemon, sliced",
+            "2 tbsp olive oil"
+          ],
+          "steps": [
+            "Preheat oven to 200°C. Toss chicken, broccoli, garlic, lemon slices, and olive oil in a baking dish, seasoning with salt and pepper. Add rice on top, drizzle a little more oil, and cover with foil. Bake for 30 minutes, then remove foil and bake another 10 minutes until rice is tender and chicken is…",
+            "Serve hot, optionally squeeze extra lemon juice over the dish.",
+            "Enjoy a balanced, one-pot meal!"
+          ],
+          "protein_g": 35,
+          "carbs_g": 55,
+          "fat_g": 20,
+          "calories": 540
+        },
+        {
+          "name": "Lemon Garlic Chicken & Broccoli Rice Bowl",
+          "minutes": 25,
+          "ingredients": [
+            "200 g chicken breast",
+            "100 g rice",
+            "150 g broccoli",
+            "1 clove garlic",
+            "1 lemon",
+            "1 tbsp olive oil"
+          ],
+          "steps": [
+            "Cook rice according to package. 2. Sauté diced chicken in olive oil until browned. 3. Add minced garlic, broccoli florets, and a squeeze of lemon juice; cook until broccoli is tender. 4. Toss the cooked rice with the chicken mixture and season with salt and pepper. 5. Serve warm in a bowl.",
+            "protein_g:45",
+            "carbs_g:70",
+            "fat_g:15",
+            "calories_g:520}"
+          ],
+          "protein_g": 45,
+          "carbs_g": 70,
+          "fat_g": 15,
+          "calories": 595
+        }
+      ]
+    },
+    "ingredients_seen": [],
+    "ms": 4413
+  }
+}

@@ -93,7 +93,7 @@ export function Focus({ search }: { search: string }) {
           title: "Start your first session.",
           text: "Stay on this tab and earn XP.",
           action: (
-            <Button kind="p" href="/app/focus/live">
+            <Button kind="s" href="/app/focus/live">
               Start session
             </Button>
           ),

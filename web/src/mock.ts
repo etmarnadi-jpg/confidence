@@ -205,8 +205,8 @@ export const planToday = {
   week_start: "2026-09-21",
   plan_id: "mock-plan",
   source: "model",
-  focus_label: "Foundation",
-  focus_pct: 70,
+  focus_label: "Social Confidence",
+  focus_pct: 85,
   completion_pct: 44,
   week: [
     { date: "2026-09-21", done_pct: 100 },

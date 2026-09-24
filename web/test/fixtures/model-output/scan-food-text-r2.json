@@ -1,0 +1,43 @@
+{
+  "route": "POST /api/coach/scan/food",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:47:27.507Z",
+  "body": {
+    "scan_id": "01M38E3CMD0KPWBRXPCS5J3ZW7",
+    "kind": "food",
+    "result": {
+      "items": [
+        {
+          "name": "Two eggs (scrambled)",
+          "grams": 100,
+          "calories": 140
+        },
+        {
+          "name": "Whole wheat toast",
+          "grams": 50,
+          "calories": 120
+        },
+        {
+          "name": "Latte (1 cup, whole milk)",
+          "grams": 240,
+          "calories": 190
+        }
+      ],
+      "calories": 450,
+      "protein_g": 28,
+      "carbs_g": 55,
+      "fat_g": 18,
+      "confidence": "high",
+      "tip": "Add a side of fruit to boost vitamins and keep the meal balanced.",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Food scan: Two eggs (scrambled), Whole wheat toast, Latte (1 cup, whole milk), 450 kcal, 28 g protein",
+    "saved": false,
+    "photos": [],
+    "model": "gpt-oss-20b",
+    "ms": 1917,
+    "xp_awarded": 15,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

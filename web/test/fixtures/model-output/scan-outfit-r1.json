@@ -1,0 +1,44 @@
+{
+  "route": "POST /api/coach/scan/outfit",
+  "status": 200,
+  "recorded_at": "2026-09-24T00:46:48.966Z",
+  "body": {
+    "scan_id": "01M38E270EFTA670Z58JJQVBDP",
+    "kind": "outfit",
+    "result": {
+      "score": 7,
+      "fit": {
+        "score": 8,
+        "note": "The shirt is tailored to the torso, and the trousers fit well without being tight."
+      },
+      "colour": {
+        "score": 6,
+        "note": "White and checkered patterns are bold and eye-catching, but the blue trim adds a touch of contrast."
+      },
+      "proportion": {
+        "score": 7,
+        "note": "The cropped shirt and checkered trousers create a balanced silhouette."
+      },
+      "footwear": {
+        "score": null,
+        "note": "Shoes are not visible in the photo."
+      },
+      "changes": [
+        "Swap the white shirt for a darker, more versatile color like charcoal gray",
+        "Add a pair of clean, stylish loafers or suede boots to complete the look",
+        "Consider removing or replacing the large cross pendant for a more subtle accessory"
+      ],
+      "keep": "The checkered trousers and the fitted shirt.",
+      "occasion": "date",
+      "disclaimer": "AI guess, not medical advice."
+    },
+    "summary": "Outfit scan for date: 7/10; change: Swap the white shirt for a darker, more versatile color like charcoal gray",
+    "saved": false,
+    "photos": [],
+    "model": "qwen3-vl-8b",
+    "ms": 5633,
+    "xp_awarded": 0,
+    "quests_advanced": [],
+    "badges_earned": []
+  }
+}

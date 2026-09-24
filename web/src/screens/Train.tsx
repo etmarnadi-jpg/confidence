@@ -126,7 +126,7 @@ export function Train({ search }: { search: string }) {
           title: "Log your first set.",
           text: "Start an empty session, or build a routine first.",
           action: (
-            <Button kind="p" href="/app/train/live">
+            <Button kind="s" href="/app/train/live">
               Start a workout
             </Button>
           ),
