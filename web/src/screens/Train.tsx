@@ -105,7 +105,7 @@ const skeleton = (
 
 export function Train({ search }: { search: string }) {
   useTitle("Train");
-  const { view, retry } = useData<TrainData>("train", (signal) => loadTrain(signal), search);
+  const { view, retry } = useData<TrainData>("train", (signal) => loadTrain(signal), search, { zone: true });
   const online = useOnline();
   return (
     <AppShell

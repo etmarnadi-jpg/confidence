@@ -18,7 +18,8 @@ const outfile = join(APP_DIR, "log", "dashboard.bundle.mjs");
 await build({
   stdin: {
     contents: `export { app } from "./src/app.ts";
-      export { UNLOCK_PER_MIN, UNLOCK_WRONG_DELAY_MS, ADMIN_USERS_PAGE } from "./src/routes/admin.ts";`,
+      export { UNLOCK_PER_MIN, UNLOCK_WRONG_DELAY_MS, ADMIN_USERS_PAGE } from "./src/routes/admin.ts";
+      export { takeUnlock, unlockVerdict } from "./src/lib/ratelimit.ts";`,
     resolveDir: APP_DIR,
     loader: "ts",
   },
@@ -93,7 +94,7 @@ async function req(env: unknown, method: string, path: string, o: { body?: unkno
   } catch {
     json = null;
   }
-  return { status: res.status, json, cookies: res.headers.getSetCookie(), ms: Date.now() - t0 };
+  return { status: res.status, json, cookies: res.headers.getSetCookie(), headers: res.headers, ms: Date.now() - t0 };
 }
 
 // The models are never reached: no LLM base URL, and fetch refuses anyway.
@@ -120,7 +121,7 @@ test("8.37 adm cookie: <expiry>.<hmac of 'adm:'+expiry>, 12 hours; expired, tamp
 
 // ---------------------------------------------------------------- unlock, lock
 
-test("8.37 unlock: right → 200 + adm cookie (HttpOnly, Secure, SameSite=Strict, Path=/api/admin, 12 h); wrong → 401 after 1 s; no D1 write", async () => {
+test("8.37 unlock: right → 200 + adm cookie (HttpOnly, Secure, SameSite=Strict, Path=/api/admin, 12 h); wrong → 401 after 1 s; D1 writes only the try count", async () => {
   const { d1, log } = fakeD1();
   const env = envFor(d1);
   let r = await req(env, "POST", "/api/admin/unlock", { body: { password: PW } });
@@ -157,12 +158,15 @@ test("8.37 unlock: right → 200 + adm cookie (HttpOnly, Secure, SameSite=Strict
   assert.match(cleared!, /^adm=;/);
   assert.match(cleared!, /Max-Age=0/);
   assert.match(cleared!, /Path=\/api\/admin(;|$)/);
-  assert.deepEqual(log.writes, [], "unlock and lock write nothing");
-  assert.equal(log.statements, 0, "unlock and lock run no D1 statement");
+  // Each of the 5 unlock tries above counts once in rate_limits (one write) and reads last
+  // minute's count (one read); lock runs none.
+  assert.equal(log.writes.length, 5, log.writes.join(" | "));
+  assert.ok(log.writes.every((w) => /INSERT INTO rate_limits/.test(w)), "the only write is the try count");
+  assert.equal(log.statements, 10, "two D1 statements per unlock try, none for lock");
 });
 
-test("8.37 unlock: 5 tries a minute per IP, then 429 rate_limited with Retry-After (in memory)", async () => {
-  const { d1 } = fakeD1();
+test("8.37 unlock: 5 tries a minute per IP, then 429 rate_limited with Retry-After (counted in D1, key unlock:<ip>)", async () => {
+  const { db, d1 } = fakeD1();
   const env = envFor(d1);
   const ip = "10.9.9.9";
   const got: number[] = [];
@@ -173,8 +177,73 @@ test("8.37 unlock: 5 tries a minute per IP, then 429 rate_limited with Retry-Aft
   assert.equal(r.json?.error?.code, "rate_limited");
   assert.ok(r.json?.error?.retry_after_seconds >= 1);
   assert.ok(r.ms < 500, "a limited try does not wait the 1 s");
+  assert.ok(Number(r.headers.get("retry-after")) >= 1, "Retry-After header");
   // Another IP is not limited.
   assert.equal((await req(env, "POST", "/api/admin/unlock", { ip: "10.9.9.10", body: { password: PW } })).status, 200);
+  // The count lives in D1 (shared by every isolate), not only in this isolate's memory.
+  const row = db.prepare("SELECT SUM(count) AS count FROM rate_limits WHERE key LIKE ?").get("unlock:10.9.9.9:%") as { count: number } | undefined;
+  assert.equal(row?.count, m.UNLOCK_PER_MIN + 1);
+  // The limit comes from that D1 row, not from this isolate's memory: the same IP against
+  // an empty database (no row yet) gets in at once.
+  const fresh = await req(envFor(fakeD1().d1), "POST", "/api/admin/unlock", { ip, body: { password: PW } });
+  assert.equal(fresh.status, 200);
+});
+
+test("8.37 unlock: a burst over a minute boundary is still limited (sliding window over this and last minute in D1)", async () => {
+  const { d1 } = fakeD1();
+  const W = Date.UTC(2026, 8, 24, 21, 0, 0); // a minute start
+  const ip = "10.7.7.7";
+  const at = async (ms: number) => (await m.takeUnlock(d1, ip, 5, W + ms)).ok;
+  // 3 tries in the last 3 s of one minute, then the next ones just after the boundary:
+  // a fixed window would allow 5 more; the sliding window stops the burst at the 6th.
+  assert.deepEqual([await at(57_000), await at(58_000), await at(59_000)], [true, true, true]);
+  assert.deepEqual([await at(60_500), await at(61_500)], [true, true], "3 + 2 = 5 in the past minute");
+  const r = await m.takeUnlock(d1, ip, 5, W + 62_500);
+  assert.equal(r.ok, false, "the 6th try within a minute is refused across the boundary");
+  assert.ok(r.retryAfter >= 1 && r.retryAfter <= 120, String(r.retryAfter));
+  // A minute and more later the old tries no longer count.
+  assert.equal(await at(3 * 60_000), true);
+  // The verdict itself: allowed while this minute + last minute × (share still inside the past 60 s) ≤ max.
+  assert.deepEqual(m.unlockVerdict(5, 0, 5, 0.5), { ok: true, retryAfter: 0, counter: "D1" });
+  assert.equal(m.unlockVerdict(6, 0, 5, 0.5).ok, false);
+  assert.equal(m.unlockVerdict(1, 5, 5, 0.1).ok, false, "1 + 5 × 0.9 = 5.5 > 5");
+  assert.equal(m.unlockVerdict(1, 5, 5, 0.3).ok, true, "1 + 5 × 0.7 = 4.5");
+  // Retry-After lands where the next try is allowed: at f = 0.1 with cur 1, prev 5, the next
+  // try (cur 2) is allowed once 2 + 5 × (1 − f) ≤ 5, i.e. f ≥ 0.4 → 18 s later.
+  assert.equal(m.unlockVerdict(1, 5, 5, 0.1).retryAfter, 18);
+});
+
+test("8.37 unlock: when D1 fails (e.g. the daily write limit), the in-memory bucket counts instead; the owner still gets in, the 1 s wait stays", async () => {
+  const { d1, log } = fakeD1();
+  const broken = {
+    ...d1,
+    prepare: (sql: string) => {
+      if (!/rate_limits/.test(sql)) return d1.prepare(sql);
+      const failing: any = {
+        bind: () => failing,
+        first: async () => {
+          log.statements++;
+          throw new Error("D1_ERROR: Exceeded maximum daily row writes");
+        },
+      };
+      return failing;
+    },
+  };
+  const env = envFor(broken);
+  const ip = "10.8.8.8";
+  let r = await req(env, "POST", "/api/admin/unlock", { ip, body: { password: PW } });
+  assert.equal(r.status, 200, "D1 down does not lock the owner out");
+  assert.ok(r.cookies.some((c) => c.startsWith("adm=")));
+  r = await req(env, "POST", "/api/admin/unlock", { ip, body: { password: "wrong" } });
+  assert.equal(r.status, 401);
+  assert.ok(r.ms >= m.UNLOCK_WRONG_DELAY_MS - 5, `wrong still waits: ${r.ms} ms`);
+  for (let i = 2; i < m.UNLOCK_PER_MIN; i++) assert.equal((await req(env, "POST", "/api/admin/unlock", { ip, body: { password: "wrong" } })).status, 401);
+  r = await req(env, "POST", "/api/admin/unlock", { ip, body: { password: PW } });
+  assert.equal(r.status, 429, "the 6th try in the minute is limited by the in-memory bucket");
+  assert.equal(r.json?.error?.code, "rate_limited");
+  assert.ok(r.json?.error?.retry_after_seconds >= 1);
+  assert.ok(Number(r.headers.get("retry-after")) >= 1);
+  assert.deepEqual(log.writes, [], "nothing was written (D1 refused)");
 });
 
 // ---------------------------------------------------------------- the admin routes with the cookie

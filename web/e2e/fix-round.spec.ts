@@ -105,10 +105,19 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
     expect((await zoneSent).postDataJSON()).toEqual({ timezone: zone });
     await expect.poll(async () => (await apiJson(a, "/api/profile")).profile.timezone).toBe(zone);
     log(`BH-21 profile zone ${other} → ${zone} on app load`);
+    // 8.35 after the sync: Today loads again for the new zone's date. The first load may
+    // have been for ${other}'s date (Auckland is a day ahead of UTC from 12:00 UTC), so
+    // the page must come to show the date of the plan the server now gives for ${zone}.
+    const plan = await apiJson(a, "/api/plan/today");
+    const shown = (() => {
+      const [y, mo, d] = String(plan.date).split("-").map(Number) as [number, number, number];
+      return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]} ${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][mo - 1]}`;
+    })();
+    await expect(a.locator(".td-top > p.mono").first()).toContainText(shown, { timeout: 30_000 });
+    log(`8.35 Today shows ${shown} (the plan date ${plan.date} in ${zone}) after the sync`);
 
     // BH-24: one failed tick puts back only its own task.
     await expect(a.locator(".td-plan table")).toBeVisible();
-    const plan = await apiJson(a, "/api/plan/today");
     const todo = all(plan).filter((t) => t.status === "todo" && t.kind !== "breathing" && t.kind !== "journal");
     expect(todo.length).toBeGreaterThanOrEqual(2);
     const [tA, tB] = todo;

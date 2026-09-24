@@ -17,13 +17,13 @@ import { newInviteCode } from "./friends";
 import { deliver } from "../lib/notify";
 import { PHOTO_BUDGET_MB } from "../lib/photos";
 import { ADM_COOKIE, ADM_TTL_S, checkAdm, signAdm } from "../lib/signed";
-import { takeToken } from "../lib/ratelimit";
+import { takeUnlock } from "../lib/ratelimit";
 
 export const admin = new Hono<AppEnv>();
 
 /** The `adm` cookie's attributes (8.37): only the admin routes ever see it. */
 const ADM_OPTS = { httpOnly: true, secure: true, sameSite: "Strict", path: "/api/admin" } as const;
-/** 8.37: unlock tries per IP a minute (in memory, per isolate, best effort; no D1 write). */
+/** 8.37: unlock tries per IP a minute (D1 `rate_limits`, sliding window, keys `unlock:<ip>:<minute>`; in memory only if D1 fails). */
 export const UNLOCK_PER_MIN = 5;
 /** 8.37: a wrong password answers after this fixed delay. */
 export const UNLOCK_WRONG_DELAY_MS = 1000;
@@ -50,13 +50,13 @@ const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next();
 };
 
-// POST /api/admin/unlock { password } — 8.37 owner dashboard, no session needed. The password is checked against the Worker secret ADMIN_DASHBOARD_HASH (PBKDF2). Right: 200 { ok: true } and the `adm` cookie (12 h, HttpOnly, Secure, SameSite=Strict, Path=/api/admin). Wrong: 401 invalid_login after a fixed 1 s. 5 tries a minute per IP (in memory), then 429 rate_limited. Writes nothing to D1.
+// POST /api/admin/unlock { password } — 8.37 owner dashboard, no session needed. The password is checked against the Worker secret ADMIN_DASHBOARD_HASH (PBKDF2). Right: 200 { ok: true } and the `adm` cookie (12 h, HttpOnly, Secure, SameSite=Strict, Path=/api/admin). Wrong: 401 invalid_login after a fixed 1 s. 5 tries a minute per IP, counted in D1 (`rate_limits`, one row per IP per minute, key `unlock:<ip>:<minute>`, one row write per try; sliding window: this minute plus the weighted last minute; if D1 fails, an in-memory count per isolate instead), then 429 rate_limited with retry_after_seconds and Retry-After.
 admin.post("/api/admin/unlock", async (c) => {
   const ip = c.req.header("cf-connecting-ip") ?? "unknown";
-  const t = takeToken(`unlock:${ip}`, Date.now(), UNLOCK_PER_MIN);
+  const t = await takeUnlock(c.env.DB, ip, UNLOCK_PER_MIN);
   if (!t.ok) {
-    const res = fail(c, "rate_limited", "Too many tries. Wait a moment and try again.", { retry_after_seconds: t.reset });
-    res.headers.set("Retry-After", String(t.reset));
+    const res = fail(c, "rate_limited", "Too many tries. Wait a moment and try again.", { retry_after_seconds: t.retryAfter });
+    res.headers.set("Retry-After", String(t.retryAfter));
     return res;
   }
   const input = await body(c, z.object({ password: z.string().min(1).max(200) }).strict());

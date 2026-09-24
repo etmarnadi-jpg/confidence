@@ -153,7 +153,7 @@ const skeleton = (
 
 export function Today({ search }: { search: string }) {
   useTitle("Today");
-  const { view, retry } = useData<TodayData>("today", (signal) => loadToday(signal), search);
+  const { view, retry } = useData<TodayData>("today", (signal) => loadToday(signal), search, { zone: true });
   const online = useOnline();
   const [d, setD] = useState<TodayData | null>(null);
   useEffect(() => {

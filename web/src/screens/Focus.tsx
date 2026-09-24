@@ -72,7 +72,7 @@ const skeleton = (
 
 export function Focus({ search }: { search: string }) {
   useTitle("Focus");
-  const { view, retry } = useData<FocusData>("focus", (signal) => loadFocus(signal), search);
+  const { view, retry } = useData<FocusData>("focus", (signal) => loadFocus(signal), search, { zone: true });
   const online = useOnline();
   return (
     <AppShell

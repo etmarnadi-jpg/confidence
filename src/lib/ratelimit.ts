@@ -73,24 +73,76 @@ export function takeToken(key: string, now: number = Date.now(), size: number = 
 
 // ---------------------------------------------------------------- D1 fixed windows ("auth", "model")
 
+/** Counts one hit for `key` in its fixed window; throws when D1 does (see d1Count). */
+async function d1CountOrThrow(db: D1Database, key: string, windowStartMs: number): Promise<number> {
+  const row = await db
+    .prepare(
+      `INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,
+         window_start = excluded.window_start
+       RETURNING count`,
+    )
+    .bind(key, new Date(windowStartMs).toISOString())
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
 async function d1Count(db: D1Database, key: string, windowStartMs: number): Promise<number> {
   try {
-    const row = await db
-      .prepare(
-        `INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?)
-         ON CONFLICT(key) DO UPDATE SET
-           count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,
-           window_start = excluded.window_start
-         RETURNING count`,
-      )
-      .bind(key, new Date(windowStartMs).toISOString())
-      .first<{ count: number }>();
-    return row?.count ?? 0;
+    return await d1CountOrThrow(db, key, windowStartMs);
   } catch (err) {
     // Fail open: a D1 hiccup must not lock everyone out. Logged, no IP.
     console.log(JSON.stringify({ rate_limit_error: String(err instanceof Error ? err.message : err) }));
     return 0;
   }
+}
+
+// ---------------------------------------------------------------- owner dashboard unlock (8.37)
+
+/**
+ * One owner-dashboard password try from `ip`: at most `max` in any minute, counted in D1
+ * (shared by every isolate; an in-memory bucket alone did not hold on Cloudflare, where
+ * the tries land on different isolates). One `rate_limits` row per IP per minute, key
+ * `unlock:<ip>:<minute start ms>`; the limit is a sliding window: this minute's tries plus
+ * last minute's, weighted by how much of last minute still lies inside the past 60 s. A
+ * plain fixed window let a burst over a minute boundary through (seen on the test Worker:
+ * 8 tries, 3 before and 5 after the boundary, no 429). If D1 itself fails (for example the
+ * account's daily write limit), the in-memory bucket counts instead, so the owner can still
+ * get in; the caller's 1 s wait on a wrong password stays either way.
+ */
+export async function takeUnlock(db: D1Database, ip: string, max: number, now: number = Date.now()): Promise<{ ok: boolean; retryAfter: number; counter: "D1" | "memory" }> {
+  const windowStartMs = Math.floor(now / WINDOW_MS) * WINDOW_MS;
+  const prevStartMs = windowStartMs - WINDOW_MS;
+  try {
+    const cur = await d1CountOrThrow(db, `unlock:${ip}:${windowStartMs}`, windowStartMs);
+    const prevRow = await db
+      .prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?")
+      .bind(`unlock:${ip}:${prevStartMs}`, new Date(prevStartMs).toISOString())
+      .first<{ count: number }>();
+    return unlockVerdict(cur, prevRow?.count ?? 0, max, (now - windowStartMs) / WINDOW_MS);
+  } catch (err) {
+    console.log(JSON.stringify({ rate_limit_error: String(err instanceof Error ? err.message : err), fallback: "unlock in memory" }));
+    const t = takeToken(`unlock:${ip}`, now, max);
+    return { ok: t.ok, retryAfter: t.reset, counter: "memory" };
+  }
+}
+
+/**
+ * The sliding-window verdict: `cur` tries this minute (this one included), `prev` last
+ * minute, `f` = how far into this minute we are (0..1). Allowed while
+ * cur + prev × (1 − f) ≤ max. Retry-After: seconds until one more try would be allowed.
+ */
+export function unlockVerdict(cur: number, prev: number, max: number, f: number): { ok: boolean; retryAfter: number; counter: "D1" } {
+  const estimate = cur + prev * (1 - f);
+  if (estimate <= max) return { ok: true, retryAfter: 0, counter: "D1" };
+  // The next try counts as cur + 1 in this minute, or as 1 in the next minute (with cur
+  // as that minute's "last minute").
+  const room = max - 1;
+  let wait: number;
+  if (cur <= room && prev > 0) wait = Math.max(0, (1 - (room - cur) / prev) - f) * 60;
+  else wait = (1 - f) * 60 + (cur > room ? Math.max(0, 1 - room / cur) * 60 : 0);
+  return { ok: false, retryAfter: Math.max(1, Math.ceil(wait - 1e-9)), counter: "D1" };
 }
 
 // ---------------------------------------------------------------- per email ("ml", BH-12)

@@ -72,7 +72,7 @@ const skeleton = (
 
 export function Ranks({ search }: { search: string }) {
   useTitle("Ranks");
-  const { view, retry } = useData<RanksData>("ranks", (signal) => loadRanks(signal), search);
+  const { view, retry } = useData<RanksData>("ranks", (signal) => loadRanks(signal), search, { zone: true });
   const online = useOnline();
   return (
     <AppShell
@@ -85,7 +85,7 @@ export function Ranks({ search }: { search: string }) {
       note={view.status === "ready" && !online ? <Note text="OFFLINE. SHOWING WHAT LOADED LAST." /> : null}
     >
       <DataView view={view} retry={retry} skeleton={skeleton} emptyData={DEV_SWITCHES ? emptyRanks() : undefined}>
-        {(d) => <RanksView d={d} />}
+        {(d) => <RanksView key={d.today} d={d} />}
       </DataView>
     </AppShell>
   );

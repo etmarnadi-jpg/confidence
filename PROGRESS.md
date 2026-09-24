@@ -2393,3 +2393,52 @@ it up. The test Worker now lives on its own free Cloudflare account.
 2. Decide on the unlock-limit check (the in-memory limiter does not hold on Cloudflare) and the
    fix-round spec's Auckland-date problem (or run it before 12:00 UTC).
 3. The old test Worker and D1 on the live account: remove or keep (untouched).
+
+### Follow-up (24 Sep, 21:00–23:00 UTC): unlock limiter on D1, Today reloads after the time-zone sync
+
+Manager decisions on the two open failures above, both fixed.
+
+- **Unlock limit (8.37).** `POST /api/admin/unlock` now counts tries in D1 (`rate_limits`, one
+  row per IP per minute, key `unlock:<ip>:<minute start ms>`; `takeUnlock` in
+  `src/lib/ratelimit.ts`): at most 5 in any minute, as a sliding window (this minute plus last
+  minute weighted by how much of it is still inside the past 60 s), then 429 `rate_limited`
+  with `retry_after_seconds` and Retry-After. The fixed 1 s wait on a wrong password stays. If
+  D1 throws (for example the daily write limit), the old in-memory bucket counts instead, so
+  the owner can still get in. Two D1 statements per try (one write, one read).
+  - Deviation: first built as a plain fixed 60 s window (the existing limiter). It held on
+    the test Worker (7 tries by hand: 401 ×5, then 429 ×2) and passed 3 suite runs, but a 4th run
+    failed the 429 check: the 8 tries straddled a minute boundary (fewer than 6 in either
+    window). Hence the sliding window; a unit test covers exactly that burst.
+  - Unit tests: unlock writes only the try count (5 writes, 10 statements for 5 tries);
+    5 tries then 429, and the count lives in D1 (the same IP on an empty D1 gets in); a burst
+    over a minute boundary is refused at the 6th try, and `unlockVerdict`'s numbers; D1
+    failing → the owner still gets in, wrong still waits 1 s, the 6th try is 429 from memory,
+    nothing written. API.md regenerated with the new description.
+- **Today after the silent time-zone sync (8.35).** After `PATCH /api/profile { timezone }`
+  succeeds, `syncZone` (`web/src/data/profile.ts`) bumps a zone counter; `useData(..., { zone:
+  true })` (Today, Ranks, Train, Focus) loads again quietly (the screen stays until the new
+  answer replaces it; a failed reload keeps it). Ranks' view is keyed by its `today`, so its
+  calendar month starts from the new date.
+  - `fix-round.spec.ts`: after the sync it reads `/api/plan/today` (now in the browser's
+    zone) and waits until Today's top label shows that plan's date, then goes on; no UTC
+    assumption.
+  - Proof: `npx playwright test e2e/fix-round.spec.ts` at 21:12 UTC (the window where it
+    hung before): passed in 1.5 min, "8.35 Today shows Thu 24 Sep (the plan date 2026-09-24 in
+    UTC) after the sync". I did not watch the label change from Fri 25 to Thu 24 in that run;
+    earlier today's trace showed the page stuck on "FRI 25 SEP" for the whole 25 minutes.
+- Deployed: test Worker 42f816c2-e4ea-4def-8112-788ef79114a0, live Worker
+  147ec444-7e3e-43c6-ae24-90c269e09495 (earlier the same evening 3e0d3a3b / 042f8b22 with
+  the fixed-window version). Live `/api/health` ok, both models online.
+
+Runs on the new test Worker with the final code (`--phase G --no-write`, three in a row):
+  - 22:24Z Phase G: 746 checks passed, 0 failed, 3 skipped (484 s)
+  - 22:33Z Phase G: 746 checks passed, 0 failed, 3 skipped (542 s)
+  - 22:42Z Phase G: 746 checks passed, 0 failed, 3 skipped (539 s)
+  (the 3 skipped are the right-password checks; DASHBOARD_PASSWORD not set). Then 75 s, then
+  `npm run e2e`: 8 passed (13.6 min), fix-round included. Unit 69/69, web 111/111, tsc clean.
+  With the fixed-window version before: 746/0/3, a run cut off by a network "fetch failed"
+  from this machine in phase 5 (522 passed), 746/0/3, then 745/1/3 (the boundary), 746/0/3;
+  and `npm run e2e` 8 passed.
+- Test users: the new test D1 has 0 users, 0 sessions, 0 profiles after the last run.
+- Live D1: one write I caused beyond the announce row: a probe `POST /api/admin/unlock {}` on
+  live after the first live deploy (a rate_limits row, 400 answer).

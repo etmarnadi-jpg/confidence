@@ -72,8 +72,30 @@ export function syncZone(p: FullProfile, zone: string | null = browserZone(), pa
   return patch(zone)
     .then((r) => {
       p.timezone = r?.profile?.timezone ?? zone;
+      zoneChanged();
     })
     .catch(() => undefined);
+}
+
+// After the silent sync the user's "today" may be another date: the data views that
+// depend on it (Today, Ranks, Train, Focus; useData with { zone: true }) load again.
+let zoneVersion = 0;
+const zoneListeners = new Set<() => void>();
+
+/** How many time-zone changes this app load has saved (0 at first). */
+export function zoneVersionNow(): number {
+  return zoneVersion;
+}
+
+/** Calls `fn` after each saved time-zone change; returns the unsubscribe. */
+export function onZoneChange(fn: () => void): () => void {
+  zoneListeners.add(fn);
+  return () => zoneListeners.delete(fn);
+}
+
+function zoneChanged() {
+  zoneVersion++;
+  for (const fn of [...zoneListeners]) fn();
 }
 
 /** Forget the kept copy (sign-out, account deleted). */
