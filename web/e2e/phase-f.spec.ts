@@ -26,33 +26,18 @@
 // 8. A deletes the account with the typed DELETE (the session then gets 401); B is
 //    deleted too; the test D1 has 0 users with this run's emails.
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decryptPush, newBrowserKeys } from "../../test/push-client.ts";
 import { deleteUser, email, quizToLink } from "./flow.ts";
+import { testD1 } from "./d1.ts";
 import { shot, size, STATES, watch, WIDTHS } from "./watch.ts";
 
 const OUT = "shots/phase-f";
-const APP = fileURLToPath(new URL("../..", import.meta.url));
 const fx = (f: string) => fileURLToPath(new URL(`../../test/fixtures/${f}`, import.meta.url));
 const secret = (name: string) => readFileSync(join(homedir(), "ethan", "secrets", name), "utf8").trim();
-
-/** One read of the TEST D1 (never the live one). */
-function testD1(sql: string): Array<Record<string, unknown>> {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
-  const out = execFileSync(join(APP, "node_modules", ".bin", "wrangler"), ["d1", "execute", "confidence-test", "--remote", "--env", "test", "--json", "--command", sql], {
-    cwd: APP,
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
-  });
-  return JSON.parse(out.slice(out.indexOf("[")))[0]?.results ?? [];
-}
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

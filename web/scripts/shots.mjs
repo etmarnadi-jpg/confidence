@@ -2,7 +2,7 @@
 // with them: sideways scroll, console output, and any request that leaves the
 // page's own origin.
 //   node scripts/shots.mjs <base-url> <out-dir> <path,path,...> [widths]
-// Example: node scripts/shots.mjs https://confidence-test.etmarnadi.workers.dev shots/phase-b /,/terms 390,1440
+// Example: node scripts/shots.mjs https://confidence-test.ethannikhil661.workers.dev shots/phase-b /,/terms 390,1440
 import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
 

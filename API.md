@@ -9,7 +9,7 @@ Hardening audit (ops/route-table.ts): 0 gaps — every route rate-limited, auth 
 
 ## Conventions (§2)
 
-- Live: `https://confidence.etmarnadi.workers.dev` · Test: `https://confidence-test.etmarnadi.workers.dev`.
+- Live: `https://confidence.etmarnadi.workers.dev` · Test: `https://confidence-test.ethannikhil661.workers.dev`.
 - JSON in, JSON out. Send `Content-Type: application/json` with a body.
 - Session: cookie `sid` (set by `/api/auth/verify` and `/api/auth/login`) or `Authorization: Bearer <session_token>`.
 - 18+: every route marked *session + 18+ confirmed* answers 403 `age_required` until `POST /api/auth/confirm-age`.

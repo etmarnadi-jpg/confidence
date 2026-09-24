@@ -4,28 +4,26 @@
 //   node ops/backfill-looks.ts --env test    → the test D1 (confidence-test)
 //   node ops/backfill-looks.ts               → the live D1 (confidence)
 // Safe to run again: only rows whose looks is still NULL are written.
-// The Cloudflare token is read from the secrets folder at the moment of use, never printed.
+// The Cloudflare token (test account for --env test) is read from the secrets folder at the
+// moment of use by ops/wrangler.mjs, never printed.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { looksFromQuiz } from "../src/lib/score.ts";
+import { WRANGLER_BIN, wranglerEnv } from "./wrangler.mjs";
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const test = process.argv.includes("--env") && process.argv[process.argv.indexOf("--env") + 1] === "test";
 const db = test ? "confidence-test" : "confidence";
 
 function wrangler(args: string[]): string {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) {
-    const p = join(homedir(), "ethan", "secrets", "cloudflare-api-token");
-    if (!existsSync(p)) throw new Error("missing secrets/cloudflare-api-token");
-    env.CLOUDFLARE_API_TOKEN = readFileSync(p, "utf8").trim();
-  }
-  return execFileSync(join(APP_DIR, "node_modules", ".bin", "wrangler"), ["d1", "execute", db, "--remote", ...(test ? ["--env", "test"] : []), ...args], {
+  const full = ["d1", "execute", db, "--remote", ...(test ? ["--env", "test"] : []), ...args];
+  // --env test → the test account's token, else the live one (ops/wrangler.mjs).
+  return execFileSync(WRANGLER_BIN, full, {
     cwd: APP_DIR,
-    env,
+    env: wranglerEnv(full),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,

@@ -4,7 +4,7 @@
 //    reaches the Worker (302 to /?signed_in=0&error=invalid_link), not the shell;
 // 3. /status and an /api fetch are never answered by the service worker;
 // 4. offline, /terms still loads (the cached shell) and shows the Offline tile.
-//   node scripts/sw-check.mjs https://confidence-test.etmarnadi.workers.dev
+//   node scripts/sw-check.mjs https://confidence-test.ethannikhil661.workers.dev
 import { chromium } from "@playwright/test";
 
 const base = process.argv[2];

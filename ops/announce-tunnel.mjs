@@ -13,6 +13,9 @@
 // It writes BOTH databases: the live one (`confidence`) and the test one
 // (`confidence-test`), so the test Worker reaches the same Spark. Each has its
 // own "last told" file; a database that failed is retried the next minute.
+// Since 24 Sep 2026 the test database is on its own Cloudflare account, so each
+// database carries its account and its token file (the test one is
+// secrets/cloudflare-api-token-test).
 //
 // WHAT IT NEVER DOES. It never prints the Cloudflare token; the token is read
 // off disk at the moment of the call and never put in the environment or the
@@ -27,11 +30,22 @@ import { join } from 'node:path';
 const HOME = homedir();
 const TUNNEL_LOG = join(HOME, 'ethan/critique-clone/app/log/tunnel.log');
 const LOG_DIR = join(HOME, 'ethan/critique-clone/app/log');
-const TOKEN_FILE = join(HOME, 'ethan/secrets/cloudflare-api-token');
-const ACCOUNT_ID = '369bac6cfd5d0c04f2f36548687986d8';
+const SECRETS = join(HOME, 'ethan/secrets');
 const DATABASES = [
-  { name: 'confidence', id: 'ed3bfadb-4c02-47ef-ba3e-74dc221510a4', told: join(LOG_DIR, 'ADDRESS.txt') },
-  { name: 'confidence-test', id: 'fc52a0c0-d30f-49e7-8b37-88daad7ae8df', told: join(LOG_DIR, 'ADDRESS-test.txt') },
+  {
+    name: 'confidence',
+    account: '369bac6cfd5d0c04f2f36548687986d8',
+    tokenFile: join(SECRETS, 'cloudflare-api-token'),
+    id: 'ed3bfadb-4c02-47ef-ba3e-74dc221510a4',
+    told: join(LOG_DIR, 'ADDRESS.txt'),
+  },
+  {
+    name: 'confidence-test',
+    account: '2b7c420593f22b06066c0c16be449f9e',
+    tokenFile: join(SECRETS, 'cloudflare-api-token-test'),
+    id: 'e3e81f6c-242c-4767-8888-d64338b3cb1e',
+    told: join(LOG_DIR, 'ADDRESS-test.txt'),
+  },
 ];
 const FORCE = process.argv.includes('--force');
 
@@ -46,10 +60,10 @@ function newestAddress() {
   return hits && hits.length ? hits[hits.length - 1] : null;
 }
 
-async function d1(databaseId, sql, params) {
-  const token = readFileSync(TOKEN_FILE, 'utf8').trim();
+async function d1(db, sql, params) {
+  const token = readFileSync(db.tokenFile, 'utf8').trim();
   const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${databaseId}/query`,
+    `https://api.cloudflare.com/client/v4/accounts/${db.account}/d1/database/${db.id}/query`,
     {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -78,7 +92,7 @@ for (const db of DATABASES) {
   }
   try {
     await d1(
-      db.id,
+      db,
       `INSERT INTO settings (key, value, updated_at) VALUES ('llm_base_url', ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       [address, new Date().toISOString()],

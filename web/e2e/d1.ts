@@ -1,20 +1,15 @@
 // The TEST D1 from an e2e spec (never the live one): reads, and the fix round's
 // "mock clock" for the 5-minute XP rules (FULL-BUILD-SPEC 8.33).
+// Since 24 Sep 2026 the test D1 is on the test Cloudflare account: ops/wrangler.mjs gives
+// every `--env test` call secrets/cloudflare-api-token-test (read now, never printed).
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const APP = fileURLToPath(new URL("../..", import.meta.url));
-const secret = (name: string) => readFileSync(join(homedir(), "ethan", "secrets", name), "utf8").trim();
+import { APP_DIR, WRANGLER_BIN, wranglerEnv } from "../../ops/wrangler.mjs";
 
 export function testD1(sql: string): Array<Record<string, unknown>> {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
-  const out = execFileSync(join(APP, "node_modules", ".bin", "wrangler"), ["d1", "execute", "confidence-test", "--remote", "--env", "test", "--json", "--command", sql], {
-    cwd: APP,
-    env,
+  const args = ["d1", "execute", "confidence-test", "--remote", "--env", "test", "--json", "--command", sql];
+  const out = execFileSync(WRANGLER_BIN, args, {
+    cwd: APP_DIR,
+    env: wranglerEnv(args),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,

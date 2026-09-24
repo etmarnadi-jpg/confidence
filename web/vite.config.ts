@@ -77,7 +77,7 @@ function liveWithoutMock(): Plugin {
 
 // `npm run dev`: the dev server passes /api and /status to the TEST Worker, so the
 // pages run against real routes (or add ?mock=1 for sample data).
-const TEST_WORKER = "https://confidence-test.etmarnadi.workers.dev";
+const TEST_WORKER = "https://confidence-test.ethannikhil661.workers.dev";
 
 export default defineConfig({
   plugins: [liveWithoutMock(), preact(), serviceWorker()],

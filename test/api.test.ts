@@ -1,5 +1,7 @@
 // API suite for BACKEND-SPEC.md §7. Runs against a deployed TEST Worker:
-//   npm test -- --url https://confidence-test.etmarnadi.workers.dev
+//   npm test -- --url https://confidence-test.ethannikhil661.workers.dev
+// (the test Worker lives on its own Cloudflare account since 24 Sep 2026; wrangler calls
+// for it get secrets/cloudflare-api-token-test, see ops/wrangler.mjs).
 // It needs the test Worker's TEST_MAGIC_BYPASS (read from the secrets folder,
 // never printed). It creates two users (and short-lived C and D for the age gates), walks every Phase 1–5 route, deletes
 // both accounts, checks nothing was left behind, then prints
@@ -17,10 +19,14 @@ import { fileURLToPath } from "node:url";
 import * as score from "../src/lib/score.ts";
 import * as voiceMetrics from "../src/lib/voice-metrics.ts";
 import { checkVapid, decryptPush, newBrowserKeys, type FakeBrowser } from "./push-client.ts";
+import { WRANGLER_BIN, wranglerEnv } from "../ops/wrangler.mjs";
 
 // ------------------------------------------------------------------ config
 
 const LIVE_URL = "https://confidence.etmarnadi.workers.dev";
+// The first test Worker, on the live account (retired 24 Sep 2026: its tests spent the live
+// account's D1 write quota). Left in place, but the suite no longer runs against it.
+const OLD_TEST_URL = "https://confidence-test.etmarnadi.workers.dev";
 const LIVE_DB = "confidence";
 const TEST_DB = "confidence-test";
 
@@ -56,12 +62,16 @@ const PHASE = (() => {
 })();
 const WRITE = !process.argv.includes("--no-write");
 if (!BASE) {
-  console.error("usage: npm test -- --url https://confidence-test.etmarnadi.workers.dev");
+  console.error("usage: npm test -- --url https://confidence-test.ethannikhil661.workers.dev");
   process.exit(2);
 }
 if (new URL(BASE).host === new URL(LIVE_URL).host) {
   // The live Worker has no bypass: every magic link there would be real mail.
   console.error("Refusing to run the API suite against the live Worker. Use the test Worker.");
+  process.exit(2);
+}
+if (new URL(BASE).host === new URL(OLD_TEST_URL).host) {
+  console.error("The old test Worker (live account) is retired. Use https://confidence-test.ethannikhil661.workers.dev");
   process.exit(2);
 }
 
@@ -300,11 +310,10 @@ async function signIn(email: string, invite?: string): Promise<{ token: string; 
 // ------------------------------------------------------------------ wrangler helpers (test DB + live /status)
 
 function wrangler(args: string[]): string {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
-  return execFileSync(join(APP_DIR, "node_modules", ".bin", "wrangler"), args, {
+  // `--env test` → the test account's token, anything else → the live one (ops/wrangler.mjs).
+  return execFileSync(WRANGLER_BIN, args, {
     cwd: APP_DIR,
-    env,
+    env: wranglerEnv(args),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
@@ -336,9 +345,8 @@ function d1Query(db: string, sql: string, testEnv: boolean): any[] {
  * log line for `route` shows up, and returns that line's `d1` (null if none came).
  */
 async function loggedD1Count(route: string, doRequest: () => Promise<unknown>, timeoutMs = 90_000): Promise<{ d1: number | null; seen: number }> {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
-  const child = spawn(join(APP_DIR, "node_modules", ".bin", "wrangler"), ["tail", "--env", "test", "--format", "json"], { cwd: APP_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+  const tailArgs = ["tail", "--env", "test", "--format", "json"];
+  const child = spawn(WRANGLER_BIN, tailArgs, { cwd: APP_DIR, env: wranglerEnv(tailArgs), stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   child.stdout.on("data", (b) => (out += String(b)));
   child.stderr.on("data", () => undefined);

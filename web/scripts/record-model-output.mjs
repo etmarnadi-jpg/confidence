@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BASE = process.env.E2E_BASE_URL ?? "https://confidence-test.etmarnadi.workers.dev";
+const BASE = process.env.E2E_BASE_URL ?? "https://confidence-test.ethannikhil661.workers.dev";
 if (/\/\/confidence\.etmarnadi\.workers\.dev/.test(BASE)) throw new Error("records only from the test Worker");
 const rounds = Number(process.argv[2] ?? 2);
 const OUT = fileURLToPath(new URL("../test/fixtures/model-output/", import.meta.url));

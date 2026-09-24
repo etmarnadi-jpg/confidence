@@ -2324,3 +2324,72 @@ wrong.", "Lock", "Users", "Everyone who signed up. Newest first.", the column na
    and "+0 XP" after saving.
 
 PROGRESS: Owner dashboard checked by manager on LIVE (24 Sep 19:00 UTC): the owner password unlocks (200, adm cookie), overview and users read (0 users on live, correct), Lock 200. Left for after the D1 reset: suite with DASHBOARD_PASSWORD (749 expected), npm run e2e, delete the leftover test user.
+
+---
+
+## Test account move (24 Sep 2026, builder; spec `../TEST-MOVE-SPEC-2026-09-24.md`)
+
+Why: the tests shared the live account's free D1 allowance (100,000 row writes a day) and used
+it up. The test Worker now lives on its own free Cloudflare account.
+
+### Done
+- New test account 2b7c420593f22b06066c0c16be449f9e (subdomain `ethannikhil661`), token
+  `~/ethan/secrets/cloudflare-api-token-test`. Test Worker `confidence-test` at
+  https://confidence-test.ethannikhil661.workers.dev, D1 `confidence-test`
+  e3e81f6c-242c-4767-8888-d64338b3cb1e (region WNAM).
+- `wrangler.toml` `[env.test]`: `account_id` of the test account, the new `database_id`,
+  `APP_ORIGIN` the new URL. Live settings unchanged.
+- `ops/wrangler.mjs` (new): `node ops/wrangler.mjs <args>` runs wrangler with
+  `cloudflare-api-token-test` for any `--env test` call and `cloudflare-api-token` otherwise
+  (read at the moment of the call, only in wrangler's environment; a CLOUDFLARE_API_TOKEN in the
+  shell is ignored). Every npm script that calls wrangler uses it; `test/api.test.ts`,
+  `web/e2e/d1.ts` (walk, shots and phase-f now import its `testD1` instead of three copies) and
+  `ops/backfill-looks.ts` use its `wranglerEnv()`. `ops/announce-tunnel.mjs` carries the account
+  and token file per database.
+- All 11 migrations applied, `npm run seed:test` + `npm run test:seed`, `node
+  ops/backfill-looks.ts --env test` (0 users, 0 written). Row counts of every seed table equal
+  the old test D1's (compared read-only); the schema has the same 115 tables and indexes.
+- Secrets on the new test Worker (names checked with `secret list`): LLM_API_KEY,
+  SESSION_SECRET (test-session-secret), ADMIN_TOKEN (test-admin-token), TEST_MAGIC_BYPASS,
+  VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY. No RESEND_API_KEY. **ADMIN_DASHBOARD_HASH is NOT on it:
+  the manager puts it.**
+- Deployed with `npm run deploy:test` (version 0734f44a-fefb-4dd1-a1a2-ed2f3361589a); cron
+  `0 12 * * 1` only (read back from the API).
+- `node ops/announce-tunnel.mjs --force`: "announced" for both `confidence` (live) and
+  `confidence-test` (new). New test `/api/health`: both models online.
+- Old test URL replaced as the default target in `test/api.test.ts`, `package.json` test:api,
+  `web/playwright.config.ts`, `web/vite.config.ts` (dev proxy), web scripts, README, `ops/gen-api.ts`
+  and API.md's header line. The suite still refuses the live URL, and now also refuses the old
+  test URL; `npm run e2e` refuses both.
+- The old test Worker and old test D1 on the live account are untouched (last deployment still
+  1a7327d4 from 18:55 UTC); with `[env.test]` pinned to the test account nothing deploys there
+  any more. A `--env test` call with the live token fails ("not authorized", code 7403, seen).
+
+### Verified on the new test Worker
+- Unit tests 67/67, `tsc --noEmit` backend and web clean, `node ops/gen-api.ts --check` up to date.
+- API suite `--phase G --no-write`, three runs back to back (no live /status write: the manager asked
+  for no live D1 writes today; the three lines are copied here by hand):
+  - run 1: Phase G: 745 checks passed, 1 failed, 3 skipped (437 s)
+  - run 2: Phase G: 745 checks passed, 1 failed, 3 skipped (507 s)
+  - run 3: Phase G: 745 checks passed, 1 failed, 3 skipped (539 s)
+  The 3 skipped are the right-password checks (DASHBOARD_PASSWORD unset). The one failure, every
+  run: "unlock: over 5 tries a minute → 429". The unlock limiter is in memory per isolate and
+  Cloudflare spreads the tries over isolates: 10 wrong tries by hand gave 10 × 401 on the new test
+  Worker, and 8 × 401 on the OLD test Worker too, so it is not the move. This check had never run
+  on a real Worker before (added in 9001333 while the D1 was over its limit).
+- `npm run e2e` (twice): 7 of 8 green both times (dashboard, phase-c-screens, phase-c, phase-d,
+  phase-e, phase-f, walk). `fix-round.spec.ts` failed: first run a 429 on its first sign-in (right
+  after the suite), second run and a rerun alone hang at BH-24. Cause, seen in a trace: user A's
+  profile zone is set to Pacific/Auckland, the page loads Today for Auckland's date (screenshot:
+  "FRI 25 SEP"), the zone then syncs to UTC and the spec reads UTC's plan (Thu 24 Sep) and looks for
+  a task that is not on the page. So the spec fails whenever Auckland's date differs from UTC's
+  (12:00–24:00 UTC); the manager's green runs were at about 08:00 UTC. Not the move.
+- Test users: the failed fix-round runs left 3 `@test.invalid` users; deleted through the API
+  (bypass sign-in, DELETE /api/account → 200 each); the new test D1 has 0 users, 0 sessions.
+- Live `/api/health` ok, both models online; live Worker still on bf51d0e8 (not deployed by me).
+
+### Not done / for the manager
+1. Put ADMIN_DASHBOARD_HASH on the new test Worker.
+2. Decide on the unlock-limit check (the in-memory limiter does not hold on Cloudflare) and the
+   fix-round spec's Auckland-date problem (or run it before 12:00 UTC).
+3. The old test Worker and D1 on the live account: remove or keep (untouched).

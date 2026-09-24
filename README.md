@@ -8,8 +8,10 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | | Live | Test |
 |---|---|---|
 | Worker | `confidence` | `confidence-test` (`[env.test]` in `wrangler.toml`) |
-| URL | https://confidence.etmarnadi.workers.dev | https://confidence-test.etmarnadi.workers.dev |
-| D1 | `confidence` (ed3bfadb-4c02-47ef-ba3e-74dc221510a4) | `confidence-test` (fc52a0c0-d30f-49e7-8b37-88daad7ae8df) |
+| URL | https://confidence.etmarnadi.workers.dev | https://confidence-test.ethannikhil661.workers.dev |
+| Cloudflare account | the live account (369bac…) | its own free test account (2b7c42…, subdomain `ethannikhil661`) |
+| Token | `~/ethan/secrets/cloudflare-api-token` | `~/ethan/secrets/cloudflare-api-token-test` |
+| D1 | `confidence` (ed3bfadb-4c02-47ef-ba3e-74dc221510a4) | `confidence-test` (e3e81f6c-242c-4767-8888-d64338b3cb1e) |
 | Crons | `0 12 * * 1` weekly, `0 * * * *` hourly | `0 12 * * 1` only (the suite runs the hourly one on demand) |
 | Sends mail | yes (Resend) | never (no Resend key) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
@@ -22,17 +24,41 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 ## Before any command
 
 Run everything from `~/ethan/critique-clone/app`. Node is `~/.local/bin/node`
-(Node 22, runs `.ts` files directly). wrangler needs the Cloudflare token from
-the secrets folder, read at the moment of the call, never printed:
+(Node 22, runs `.ts` files directly).
 
 ```sh
 cd ~/ethan/critique-clone/app
 export PATH="$HOME/.local/bin:$PATH"
-export CLOUDFLARE_API_TOKEN=$(cat ~/ethan/secrets/cloudflare-api-token)
 ```
 
+### Two Cloudflare accounts, two tokens (since 24 Sep 2026)
+
+The live Worker and the test Worker are on **different free Cloudflare accounts**. Why:
+the tests used to share the live account, and a night of test runs used up that
+account's free D1 allowance (100,000 row writes a day), so the live site could not save
+anything until the midnight UTC reset. Now the tests spend only the test account's allowance.
+
+| | Live | Test |
+|---|---|---|
+| Account | 369bac… (the first one) | 2b7c42… (made for testing; workers.dev subdomain `ethannikhil661`) |
+| Token file | `~/ethan/secrets/cloudflare-api-token` | `~/ethan/secrets/cloudflare-api-token-test` (Workers Scripts edit, D1 edit, account read) |
+
+Never call `wrangler` directly and never export `CLOUDFLARE_API_TOKEN`: every npm script
+goes through `node ops/wrangler.mjs <wrangler args>`, which reads the right token file at
+the moment of the call (any call with `--env test` gets the test token, every other call
+the live one) and puts it only in wrangler's environment, never on screen. The API suite,
+the e2e specs (`web/e2e/d1.ts`) and `ops/backfill-looks.ts` use the same helper;
+`ops/announce-tunnel.mjs` has each database's account and token file in its list.
+`wrangler.toml` pins `[env.test]` to the test account, so a test command run with the live
+token fails instead of reaching anything. By hand: `node ops/wrangler.mjs d1 execute
+confidence-test --remote --env test --command "SELECT 1"`.
+
+The first test Worker and its D1 (`confidence-test` on the live account,
+https://confidence-test.etmarnadi.workers.dev, D1 fc52a0c0-…) are still there, untouched:
+nothing deploys to them any more, and the suite and `npm run e2e` refuse that address.
+
 Keys live only in `~/ethan/secrets/<name>`, one file per key (chmod 600). They
-are put on the Workers with `wrangler secret put NAME < ~/ethan/secrets/<file>`
+are put on the Workers with `node ops/wrangler.mjs secret put NAME [--env test] < ~/ethan/secrets/<file>`
 and never go into the repo, a log or a message.
 
 ## The five commands
@@ -41,7 +67,7 @@ and never go into the repo, a log or a message.
 |---|---|---|
 | **deploy** | `npm run deploy` | `npm run deploy:test` |
 | **migrate** | `npm run migrate` | `npm run migrate:test` |
-| **test** | — (the suite refuses the live URL: it would send real mail) | `npm test -- --url https://confidence-test.etmarnadi.workers.dev` |
+| **test** | — (the suite refuses the live URL: it would send real mail) | `npm test -- --url https://confidence-test.ethannikhil661.workers.dev` |
 | **logs** | `npm run logs` | `npm run logs:test` |
 | **seed** | `npm run seed` | `npm run seed:test` (+ `npm run test:seed` for the test invite codes) |
 
@@ -62,7 +88,7 @@ What each one does:
   After three green runs in a row with unchanged code, `/status` says
   `Phase A: all checks passed (N checks, 3 runs in a row)`. The label comes from
   `--phase <X>` (default: the last one used, kept in `log/phase.json`), e.g.
-  `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase B`; it is not part
+  `npm test -- --url https://confidence-test.ethannikhil661.workers.dev --phase B`; it is not part
   of the green-run fingerprint. `npm test` alone runs only the unit tests. `--no-write` runs
   the suite without touching `PROGRESS.md` or `/status`.
 - **logs** — `wrangler tail`: one JSON line per request (`route, method, status, ms, user_id, d1`,
@@ -170,12 +196,12 @@ Worker ──https──> <random>.trycloudflare.com ──quick tunnel──> 1
                                                                  /vision/* → 127.0.0.1:8083  qwen3-vl-8b
 ```
 
-- The Cloudflare account has no domain, so the tunnel is a free **quick tunnel**. Its
+- Neither Cloudflare account has a domain, so the tunnel is a free **quick tunnel**. Its
   address changes every time `confidence-tunnel.service` restarts.
 - **The announce timer** (`confidence-announce.timer`, every minute) runs
   `ops/announce-tunnel.mjs`: it reads the newest `trycloudflare.com` address from
   `log/tunnel.log` and, when it changed, writes it into D1 `settings.llm_base_url` in
-  **both** databases. The Worker reads that row (30 s cache) on every model call, so a
+  **both** databases (each with its own account and token). The Worker reads that row (30 s cache) on every model call, so a
   restarted tunnel heals itself with no deploy. **Measured (Phase A, 23 Sep 2026): one
   restart of `confidence-tunnel.service` → new address in both D1s after 41 s, live
   `/api/health` both models online after 64 s** (worst case about 2 minutes: the timer runs

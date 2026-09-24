@@ -99,7 +99,7 @@ L.push(`Hardening audit (ops/route-table.ts): ${gaps.length ? `**${gaps.length} 
 L.push("");
 L.push("## Conventions (§2)");
 L.push("");
-L.push("- Live: `https://confidence.etmarnadi.workers.dev` · Test: `https://confidence-test.etmarnadi.workers.dev`.");
+L.push("- Live: `https://confidence.etmarnadi.workers.dev` · Test: `https://confidence-test.ethannikhil661.workers.dev`.");
 L.push("- JSON in, JSON out. Send `Content-Type: application/json` with a body.");
 L.push("- Session: cookie `sid` (set by `/api/auth/verify` and `/api/auth/login`) or `Authorization: Bearer <session_token>`.");
 L.push("- 18+: every route marked *session + 18+ confirmed* answers 403 `age_required` until `POST /api/auth/confirm-age`.");

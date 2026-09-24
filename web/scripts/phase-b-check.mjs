@@ -1,7 +1,7 @@
 // Clicks through the Phase B pages in headless Chromium and checks behaviour:
 // menu sheet, scroll-following nav, links, in-app navigation, /age, the task
 // sheet's focus trap, a task row tick, and the ?mock=1 switch.
-//   node scripts/phase-b-check.mjs https://confidence-test.etmarnadi.workers.dev
+//   node scripts/phase-b-check.mjs https://confidence-test.ethannikhil661.workers.dev
 import { chromium } from "@playwright/test";
 
 const base = process.argv[2];

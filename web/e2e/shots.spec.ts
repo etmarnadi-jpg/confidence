@@ -22,36 +22,22 @@
 // Results → web/log/g-audit.json; `node scripts/g-report.mjs` writes
 // shots/g/MANIFEST.md and AUDIT.md from it. Both users are deleted at the end.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { domAudit, handlers, keyboard, reducedMotion, sheetKeys } from "./audit.ts";
 import { deleteUser, email } from "./flow.ts";
+import { testD1 } from "./d1.ts";
 import { newUser, WIDTHS } from "./watch.ts";
 
 const OUT = "shots/g";
 const LOG = fileURLToPath(new URL("../log/", import.meta.url));
-const APP = fileURLToPath(new URL("../..", import.meta.url));
 const fx = (f: string) => fileURLToPath(new URL(`../../test/fixtures/${f}`, import.meta.url));
 const b64 = (f: string) => readFileSync(fx(f)).toString("base64");
 const secret = (name: string) => readFileSync(join(homedir(), "ethan", "secrets", name), "utf8").trim();
 const USER = userInfo().username;
 const STATES = ["loading", "empty", "error", "limit", "offline", "coach"] as const;
-
-function testD1(sql: string): Array<Record<string, unknown>> {
-  const env = { ...process.env };
-  if (!env.CLOUDFLARE_API_TOKEN) env.CLOUDFLARE_API_TOKEN = secret("cloudflare-api-token");
-  const out = execFileSync(join(APP, "node_modules", ".bin", "wrangler"), ["d1", "execute", "confidence-test", "--remote", "--env", "test", "--json", "--command", sql], {
-    cwd: APP,
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
-  });
-  return JSON.parse(out.slice(out.indexOf("[")))[0]?.results ?? [];
-}
 
 type Shot = { file: string; screen: string; spec: string; width: number; state: string; sideways: number; console: string[]; external: string[]; counts: Record<string, number>; hits: Record<string, string[]>; info: Record<string, unknown> };
 type ScreenCheck = { spec: string; name: string; path: string; keyboard?: unknown; sheets?: Record<string, unknown>; reduced?: string[]; handlers?: { links: number; controls: number; dead: string[]; hrefs: string[] }; states?: Record<string, string>; hrefs?: string[] };
