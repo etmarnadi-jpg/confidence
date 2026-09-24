@@ -2442,3 +2442,5 @@ Runs on the new test Worker with the final code (`--phase G --no-write`, three i
 - Test users: the new test D1 has 0 users, 0 sessions, 0 profiles after the last run.
 - Live D1: one write I caused beyond the announce row: a probe `POST /api/admin/unlock {}` on
   live after the first live deploy (a rate_limits row, 400 answer).
+
+PROGRESS: Manager check after the test move (24 Sep 23:10 UTC): suite on the NEW test Worker with DASHBOARD_PASSWORD: 749 passed, 0 failed, 0 skipped; the password appears in no log or file. dashboard.spec with the password: the dashboard opened (Lock, eight facts, empty Users state, invites), but the spec asserts a Users TABLE, which only shows when users exist; the test D1 had 0 users. Test gap, not an app bug: the spec should create a user first (small follow-up).
