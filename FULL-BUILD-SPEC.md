@@ -586,3 +586,15 @@ real traffic.
      (`focus_label` through `clean()`, uppercase via CSS). Hidden when
      `focus_label` is null. Mock value: "FOCUS · SOCIAL CONFIDENCE · 85%".
      No other change; `?state=` views unchanged.
+8.33 XP caps (manager decision, 24 Sep, fix round; FIX-SPEC-2026-09-24 A1): custom
+     quest target 3-100 (stepper default 3) and 150 XP at most once per user, week and
+     metric; breathing XP for at most 3 sessions a day, minutes no longer than the time
+     since the last one; a focus break pays only after 5 minutes of focus; workout XP
+     only with at least one set and 5 minutes, at most 2 a day; user-made task XP at most
+     5 a day. Capped actions still save, with 0 XP. Overrides 8.30's "1-100".
+8.34 `?mock=` and `?state=` work only in the test build (VITE_DEV_ROUTES=1). Overrides
+     §1.3 and design spec §12 for the live build. Ethan reviews states on the test link.
+8.35 Settings (10.22) Account group: Secondary "Sign out" above "Sign out everywhere".
+     The browser's time zone is sent silently when it differs from the profile's.
+8.36 Friends (10.20): the board heading reads "This week" on FRIENDS and "All time" on
+     TOP 100.
