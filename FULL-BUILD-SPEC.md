@@ -579,3 +579,10 @@ real traffic.
      follows design spec §8 (no "!", no em dash, no banned word) and
      passes the looks-AI list. Tokens, new components, route shapes and
      copy that the specs already fix still need a stop.
+8.32 Today (10.4) focus line (parity row 13; manager decision, 24 Sep,
+     during Phase G-manager). In the top-left tile, directly under the
+     program line, one mono label line (6.7) in `--muted`:
+     "FOCUS · <focus_label> · <focus_pct>%" from `GET /api/plan/today`
+     (`focus_label` through `clean()`, uppercase via CSS). Hidden when
+     `focus_label` is null. Mock value: "FOCUS · SOCIAL CONFIDENCE · 85%".
+     No other change; `?state=` views unchanged.
