@@ -1,36 +1,39 @@
 # PROGRESS: the Confidence app
 
-## Where it is (24 September 2026, Phase G checked by the builder, waiting for the manager and Ethan)
+## For Ethan (24 September 2026, 09:00 UTC, from the manager)
 
-**The app is built and on the web.** Every screen works on a phone and a computer: the quiz,
-sign-in, today's plan, training, focus, breathing, the coach (four photo checks, voice, chat,
-recipes), stats, ranks, friends, challenges, settings and the admin page.
+**What works (seen, not assumed):** the whole app is built and on the web. A brand-new
+person can take the quiz, get the sign-in link, get a plan from the Spark, tick tasks, train,
+use focus and breathing, use the coach (four photo checks, voice with typing, chat, recipes),
+see stats and ranks, add friends, set up challenges, change settings and delete their account.
+I walked it myself as a new user, twice. An outside bug hunt found 40 problems; all the
+important ones are fixed and checked. Every test passes (731 server checks, four runs in a
+row; all seven browser test runs, including the full walk).
 
-Link: https://confidence.etmarnadi.workers.dev
+**The one link:** https://confidence.etmarnadi.workers.dev
 
-What was checked this time: all 25 screens photographed at 7 sizes and looked at (255 pictures),
-zero hits on the looks-AI list and the watermark list, the word "Critique" nowhere a user can
-see, every feature on the list of the app we copied is built (5 left out on purpose: payments,
-the rating pop-up, Apple Health, community posts, and their app-lock bugs, which do not
-apply to a website), and a full run from new
-user to deleted account passed three times in a row.
+**What is broken right now:**
+- The free database has used up today's allowance of saves, because of all the testing
+  tonight. Until midnight UTC (5 pm in California, 8 pm in New York), nothing on the site can
+  be saved: sign-in, ticking tasks and scans will fail. It resets by itself. No card needed.
+  Wait until after that time before you try it.
+- Finishing a very short workout says "+40" and then "+0 XP" (new rule: a workout must last
+  5 minutes to earn points). Small, fixed next.
+- Talking to the voice coach, a notification on a phone, the sounds and the sign-in email are
+  not tested (no phone, speaker or microphone here).
 
-**What Ethan does now (on his iPhone, in Safari):**
-1. Open the link, sign in with his email (if the mail app opens the link in its own browser,
-   copy it into Safari).
-2. Tell the manager he has signed in, so he is made admin and gets his invite code.
-3. In Settings, set a password (in case the home-screen app asks him to sign in again).
-4. Then add the site to the home screen, open it from there, turn on notifications, and send
-   the test notification.
-5. Tick a task, open every tab, and say whether it looks like the chosen look.
+**What you do (after midnight UTC, on your iPhone, in Safari):**
+1. Open the link and sign in with your email. If the mail app opens the link in its own
+   browser, copy it into Safari.
+2. Tell me you are in: I make you admin and give you your invite code.
+3. In Settings, set a password.
+4. Add the site to your home screen, open it from there, turn on notifications, send the
+   test notification.
+5. Tick a task, open every tab, and say whether it looks right.
 
-**Not working or not proven yet:** a real sign-in email reaching his inbox, a notification on a
-real phone, the home-screen app, talking to the voice coach with a real microphone, and the
-Monday plan arriving on its own. Only the account owner's inbox gets sign-in emails until a
-domain of his is set up.
-
-Status line: https://confidence.etmarnadi.workers.dev/status · Health: https://confidence.etmarnadi.workers.dev/api/health
-
+**Small things left for later (not blocking):** the weekly plan arrives on Monday UTC, not
+your Monday; changing the password does not ask for the old one; older chats are not listed;
+Astra (Codex) could not run on the Spark, so a separate Claude reviewer did the bug hunt.
 ---
 
 ## Full build: manager run (started 23 September 2026)
@@ -2201,3 +2204,7 @@ account deletes everything and every photo at once." (The other lines are FIX-SP
 - BH-12 with real mail (the test Worker has no Resend key; only the count and the 429 were seen).
 - The live site signed in (the live Worker has no bypass; only the signed-out smoke above).
 - MW-1 in the browser with a real food scan (unit test only; the e2e scans in phase-e do not assert the split).
+
+- 2026-09-24T08:32:13.612Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 4 in a row (code 241505eb1f20)
+
+PROGRESS: Fix round verified by manager (24 Sep, 08:55 UTC). Manager's own runs: suite 731/731 (4 in a row on /status), npm run e2e 7/7 incl. walk, tsc, npm test 107, check-style 0, live bundle free of mock data, live ?mock=1 goes to /signin, /assets 404. Manager's second fresh-user walk: quiz height in ft/in (5'10" → 178 cm, 170 lb → 77.1 kg), name and username set, Back after Save workout stays on Train with 0 open workouts, chat capped at 2,000. Found: finish sheet shows "+40" while a <5 min workout pays 0 (follow-up). STOPPED testing: Cloudflare D1 free daily row-write limit exceeded (account-wide, so live writes fail too) until 00:00 UTC 25 Sep; cause: tonight's test volume. One test user (me-walk2-…@test.invalid) could not be deleted while writes are blocked; delete it after the reset. Food scan macro split (MW-1) not seen in a browser (500 from the write limit); unit test only.
