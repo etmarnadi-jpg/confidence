@@ -10,7 +10,7 @@ I walked it myself as a new user, twice. An outside bug hunt found 40 problems; 
 important ones are fixed and checked. Every test passes (731 server checks, four runs in a
 row; all seven browser test runs, including the full walk).
 
-**The one link:** https://confidence.etmarnadi.workers.dev
+**The one link:** https://confidence.etmarnadi.workers.dev  (owner dashboard: /admin, your password)
 
 **What is broken right now:**
 - The free database has used up today's allowance of saves, because of all the testing
@@ -2322,3 +2322,5 @@ wrong.", "Lock", "Users", "Everyone who signed up. Newest first.", the column na
 4. Delete the manager's leftover test user `me-walk2-…@test.invalid` (from the note above).
 5. The 2-a-day workout cap cannot be seen by the client: a third qualifying workout still shows "+40" on the sheet
    and "+0 XP" after saving.
+
+PROGRESS: Owner dashboard checked by manager on LIVE (24 Sep 19:00 UTC): the owner password unlocks (200, adm cookie), overview and users read (0 users on live, correct), Lock 200. Left for after the D1 reset: suite with DASHBOARD_PASSWORD (749 expected), npm run e2e, delete the leftover test user.
