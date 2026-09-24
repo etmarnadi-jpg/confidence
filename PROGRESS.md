@@ -23,8 +23,8 @@ fixes applied"). One builder per phase; the manager verifies each phase itself.
 | C onboarding, sign-in, Today, task sheet, Ranks | GREEN (manager checked 23 Sep: both e2e specs green in the manager's run; commits 49b0fd6, 5356c77) |
 | D Train, workout, Focus, Breathing | GREEN (manager checked 23 Sep: suite 686/686 on the test Worker, no 1102; phase-d spec green (workout 40, XP +90 = xp_awarded, break +10, breathing task done); focus spec green (hidden user Left early 0 XP, visible user Done +30); commits effa499, 3ea31bf) |
 | E Coach, scans, voice, chat, recipes, Stats | GREEN (manager checked 23 Sep: suite 686/686, no 1102; phase-e spec green in the manager's run (4 scans, refusal, photo kept/not kept, typed voice, chat stream + Stopped., 3 recipes + one Save these, Stats from real overview); commit 7ae171f) |
-| F You, Friends, Challenges, Settings, Admin, push | building |
-| G-manager full check | not started |
+| F You, Friends, Challenges, Settings, Admin, push | GREEN (manager checked 24 Sep: suite 686/686, no 1102; phase-f spec green in the manager's run (friends by username and code, challenge Ends Sun 27 Sep, admin 200/404+403, avatar, export, push via sink path /app, toggles persist, delete 401); commit 52e210b) |
+| G-manager full check | building |
 
 ---
 
@@ -1640,6 +1640,13 @@ today".
 
 ---
 
+## Phase F report for Ethan (manager checked, 24 September 2026)
+- Works (seen): your profile page, adding friends by name or by invite code, the friends leaderboard, challenges that end on Sunday, settings (photo, reminders, sound, download your data, delete account), the admin page, and a test notification reaching the app's notification box.
+- Link: https://confidence.etmarnadi.workers.dev
+- Broken: nothing found. A notification on a real phone and the sounds through a speaker are not tested yet (no phone or speaker here); you try those at the end.
+
+PROGRESS: Phase F verified by manager
+
 ## Phase F: You, Friends, Challenges, Settings, Admin, push, sounds
 
 Builder's record, 23–24 September 2026. Spec: `../FULL-BUILD-SPEC.md` §4 Phase F, §1 (1.4, 1.6, 1.9–1.11), §8
@@ -1843,3 +1850,5 @@ busy "Making".
   and goals controls, "Remove" photo, the invite-only toggle and "New code" (left out of the e2e so the TEST
   D1's invite settings and codes stay as they are); they ran only in sample mode.
 - The cause of the one failed screenshot-loop run (see Deviations).
+
+- 2026-09-24T00:35:16.601Z test run against confidence-test.etmarnadi.workers.dev: Phase F: 686 checks passed, 0 failed, 0 skipped — green run 8 in a row (code 1ee8335407d8)
