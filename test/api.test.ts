@@ -310,9 +310,22 @@ function wrangler(args: string[]): string {
 }
 
 function d1Query(db: string, sql: string, testEnv: boolean): any[] {
-  const out = wrangler(["d1", "execute", db, "--remote", ...(testEnv ? ["--env", "test"] : []), "--json", "--command", sql]);
-  const parsed = JSON.parse(out.slice(out.indexOf("[")));
-  return parsed[0]?.results ?? [];
+  // Fix round: `wrangler d1 execute` itself fails now and then (seen twice in four runs on
+  // 24 Sep, the command, not the check); it is tried up to 3 times, and each failure is
+  // printed with the first line wrangler gave for it.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const out = wrangler(["d1", "execute", db, "--remote", ...(testEnv ? ["--env", "test"] : []), "--json", "--command", sql]);
+      const parsed = JSON.parse(out.slice(out.indexOf("[")));
+      return parsed[0]?.results ?? [];
+    } catch (err) {
+      const e = err as { stderr?: string; stdout?: string; message?: string };
+      const why = String(e.stderr || e.stdout || e.message || err).split("\n").map((l) => l.trim()).find((l) => /error|✘|failed/i.test(l)) ?? String(err).slice(0, 120);
+      console.log(`  ..    wrangler d1 execute failed (attempt ${attempt} of 3): ${why.replace(/[A-Za-z0-9_-]{32,}/g, "…").slice(0, 200)}`);
+      if (attempt >= 3) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    }
+  }
 }
 
 /**
@@ -372,10 +385,12 @@ async function suite() {
     const s = await call("GET", "/status");
     check("GET /status → 200 plain text", s.status === 200 && (s.headers.get("content-type") ?? "").startsWith("text/plain") && !s.text.includes("<"), s.text);
     // §4.1 legal pages (added in Phase 6: the hardening audit found them missing).
-    for (const [path, title, must] of [["/api/legal/terms", "Terms of use", "18"], ["/api/legal/privacy", "Privacy", "save: true"]] as const) {
+    for (const [path, title, must] of [["/api/legal/terms", "Terms of use", "Settings, Export my data"], ["/api/legal/privacy", "Privacy", "only if you turn on Save to my progress"]] as const) {
       const lg = await call("GET", path);
       check(`GET ${path} → { title, updated, markdown }, no auth`, lg.status === 200 && lg.json?.title === title && /^\d{4}-\d{2}-\d{2}$/.test(lg.json?.updated ?? "") && typeof lg.json?.markdown === "string" && lg.json.markdown.includes(must) && Object.keys(lg.json).length === 3, lg.json);
       check(`${path}: no prices, no HTML`, !/[$€£]\s?\d|\bprice\b|<[a-z]/i.test(lg.text), lg.text.slice(0, 80));
+      // BH-20: plain words for people: no routes, no field names, no "PBKDF2"; dated the fix-round deploy.
+      check(`BH-20: ${path} has no developer text (routes, field names, PBKDF2) and is dated 2026-09-24`, !/\/api\/|save: true|confirm"|PBKDF2|`/.test(lg.json?.markdown ?? "") && lg.json?.updated === "2026-09-24", (lg.json?.markdown ?? "").match(/\/api\/\S*|save: true|PBKDF2/g));
     }
     const nf = await call("GET", "/api/nope");
     check("unknown route → 404 not_found (error shape)", isErr(nf, 404, "not_found"), nf.json);
@@ -663,13 +678,17 @@ async function suite() {
   // ================================================================== PHASE 5
   await phase5(tokenA, cookieB, userA, userB);
 
+  // ================================================================== FIX ROUND (24 Sep 2026)
+  await fixRound(tokenA, cookieB, userB);
+
   section("phase A (R11): plain requests write nothing to D1 (in-memory limiter)");
   try {
     d1Query(TEST_DB, "DELETE FROM rate_limits WHERE key LIKE 'api:%'", true);
     const x = await call("GET", "/api/xp", { token: tokenA });
     const x2 = await call("GET", "/api/streak", { token: tokenA });
     const rows = d1Query(TEST_DB, "SELECT key FROM rate_limits WHERE key LIKE 'api:%'", true);
-    check("R11: after the api:<ip> rows are deleted, GET /api/xp and /api/streak (200, X-RateLimit-Limit 120) leave no api:<ip> row in rate_limits", x.status === 200 && x2.status === 200 && x.headers.get("x-ratelimit-limit") === "120" && rows.length === 0, { x: x.status, x2: x2.status, rows: rows.length });
+    // BH-40: a signed-in request counts against its user, 240 a minute (still in memory).
+    check("R11: after the api:<ip> rows are deleted, GET /api/xp and /api/streak (200, signed in: X-RateLimit-Limit 240, BH-40) leave no api:<ip> row in rate_limits", x.status === 200 && x2.status === 200 && x.headers.get("x-ratelimit-limit") === "240" && rows.length === 0, { x: x.status, x2: x2.status, rows: rows.length });
   } catch (err) {
     check("R11 rate_limits query ran", false, String(err).slice(0, 200));
   }
@@ -1058,9 +1077,12 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("add a quest that is already on → 409", isErr(r, 409, "conflict"), r.json);
     r = await call("POST", "/api/quests", { ...A, body: { quest_key: "no_such_quest" } });
     check("add an unknown quest → 404", isErr(r, 404, "not_found"), r.json);
+    // 8.33 (BH-01): a custom quest's target is 3 to 100.
     r = await call("POST", "/api/quests", { ...A, body: { custom_title: "Do one more task", metric: "tasks", target: 1 } });
+    check("BH-01: a custom quest with target 1 → 400 validation_failed on target", isErr(r, 400, "validation_failed") && (r.json?.error?.fields ?? []).includes("target"), r.json);
+    r = await call("POST", "/api/quests", { ...A, body: { custom_title: "Do one more task", metric: "tasks", target: 3 } });
     const custom = r.json?.item;
-    check("add a custom quest → 201 { custom: true }", r.status === 201 && custom?.custom === true && custom?.title === "Do one more task" && custom?.target === 1, r.json);
+    check("add a custom quest (target 3) → 201 { custom: true }", r.status === 201 && custom?.custom === true && custom?.title === "Do one more task" && custom?.target === 3, r.json);
     r = await call("POST", "/api/quests", { ...A, body: { custom_title: "x", metric: "money", target: 1 } });
     check("custom quest with an unknown metric → 400", isErr(r, 400, "validation_failed"), r.json);
     const seeded = ["breathing_2", "tasks_40"];
@@ -1077,7 +1099,13 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("POST", "/api/quests", { ...A, body: { quest_key: "tasks_40" } });
     check("re-add a removed quest → 201", r.status === 201 && r.json?.item?.key === "tasks_40", r.json);
 
-    // One more task done → the custom quest (target 1) completes: +150 and the "Quest Complete" badge.
+    // One more task done → the custom quest completes: +150 and the "Quest Complete" badge.
+    // (Its progress is set to 2 of 3 in the TEST D1 first, so one task finishes it.)
+    try {
+      d1Query(TEST_DB, `UPDATE quest_progress SET progress = 2 WHERE quest_key = '${String(custom?.key).replace(/[^a-z0-9_]/g, "")}' AND user_id = '${String(userA?.id).replace(/[^A-Z0-9]/g, "")}'`, true);
+    } catch (err) {
+      check("test D1 custom quest progress set", false, String(err).slice(0, 200));
+    }
     const t = await call("GET", "/api/plan/today", A);
     const next = [...t.json.slots.morning, ...t.json.slots.afternoon, ...t.json.slots.evening].find((x: any) => x.status === "todo");
     r = await call("POST", `/api/tasks/${next?.id}/complete`, { ...A, body: {} });
@@ -1639,6 +1667,22 @@ const EMAIL_D = `p1-${RUN}-d@test.invalid`;
 const TEST_SESSION_SECRET = secret("test-session-secret");
 const hmac = (text: string) => createHmac("sha256", TEST_SESSION_SECRET).update(text).digest("hex");
 const nowMinus = (s: number) => `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${s} seconds')`;
+/** Fix round (8.33): moves a row's start (or end) back in the TEST D1, so a 5-minute rule is met without waiting. */
+function shiftBack(table: "workouts" | "focus_sessions", id: unknown, seconds: number, label: string) {
+  try {
+    d1Query(TEST_DB, `UPDATE ${table} SET started_at = ${nowMinus(seconds)} WHERE id = '${String(id).replace(/[^A-Z0-9]/g, "")}'`, true);
+  } catch (err) {
+    check(`test D1 shift written (${label})`, false, String(err).slice(0, 200));
+  }
+}
+/** Fix round (8.33): the previous breathing session ended `seconds` ago (TEST D1), so the next one may be that long. */
+function breathingEndedAgo(userId: string, seconds: number) {
+  try {
+    d1Query(TEST_DB, `UPDATE breathing_sessions SET ended_at = ${nowMinus(seconds)}, started_at = ${nowMinus(seconds + 60)} WHERE user_id = '${userId.replace(/[^A-Z0-9]/g, "")}'`, true);
+  } catch (err) {
+    check("test D1 breathing shift written", false, String(err).slice(0, 200));
+  }
+}
 const allTasks = (j: any) => [...(j?.slots?.morning ?? []), ...(j?.slots?.afternoon ?? []), ...(j?.slots?.evening ?? [])];
 
 async function phase4(tokenA: string, cookieB: string, userA: any) {
@@ -1798,6 +1842,8 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     r = await call("GET", `/api/workouts/${w1?.id}`, A);
     check("GET /api/workouts/:id → 3 sets, open", r.status === 200 && r.json?.sets?.length === 3 && r.json?.workout?.status === "open", r.json?.sets?.length);
 
+    // 8.33: a workout pays only after 5 minutes: its start moves back 6 minutes (TEST D1).
+    shiftBack("workouts", w1?.id, 360, "w1");
     r = await call("POST", `/api/workouts/${w1?.id}/finish`, { ...A, body: { notes: "Felt strong" } });
     let j = r.json ?? {};
     check("finish → 200 totals { volume 1000 kg, 3 sets, 2 exercises }, finished, notes kept", r.status === 200 && j.totals?.volume_kg === 1000 && j.totals?.sets === 3 && j.totals?.exercises === 2 && j.workout?.status === "finished" && j.workout?.notes === "Felt strong" && j.workout?.total_volume_kg === 1000 && j.workout?.total_sets === 3, j);
@@ -1831,6 +1877,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "barbell_bench_press", set_number: 1, reps: 8, weight_kg: 70 } });
     await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "push_up", set_number: 1, reps: 20 } });
     await call("POST", `/api/workouts/${w2?.id}/sets`, { ...A, body: { exercise_key: "plank", set_number: 1, reps: 0, seconds: 60 } });
+    shiftBack("workouts", w2?.id, 360, "w2");
     r = await call("POST", `/api/workouts/${w2?.id}/finish`, { ...A, body: {} });
     j = r.json ?? {};
     const prKeys = (j.prs ?? []).map((p: any) => p.exercise_key).sort().join();
@@ -1850,6 +1897,14 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     const w3 = r.json?.workout;
     w.push(w3?.id);
     await call("POST", `/api/workouts/${w3?.id}/sets`, { ...A, body: { exercise_key: "back_squat", set_number: 1, reps: 5, weight_kg: 100 } });
+    // w1 and w2 took today's two paying slots (8.33, tested on its own in the fix-round
+    // section): the slots are freed in the TEST D1 so this checks the badge rule alone.
+    shiftBack("workouts", w3?.id, 360, "w3");
+    try {
+      d1Query(TEST_DB, `DELETE FROM xp_caps WHERE user_id = '${idA}' AND kind = 'workout'`, true);
+    } catch (err) {
+      check("test D1 workout slots freed", false, String(err).slice(0, 200));
+    }
     r = await call("POST", `/api/workouts/${w3?.id}/finish`, { ...A, body: {} });
     check("the 50th workout earns 'Fifty Workouts'", r.status === 200 && (r.json?.badges_earned ?? []).some((b: any) => b.key === "workouts_50") && r.json?.totals?.volume_kg === 500, r.json?.badges_earned);
     r = await call("GET", "/api/badges", A);
@@ -2094,6 +2149,8 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     check("break { pushups } without reps → 400", isErr(r, 400, "validation_failed"), r.json);
     r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "yoga", reps: 5 } });
     check("break kind 'yoga' → 400", isErr(r, 400, "validation_failed"), r.json);
+    // 8.33: a break pays after 5 minutes of focus: the session's start moves back 6 minutes.
+    shiftBack("focus_sessions", s10?.id, 360, "s10");
     const t0 = Date.now();
     r = await call("POST", `/api/focus/sessions/${s10?.id}/breaks`, { ...A, body: { kind: "pushups", reps: 20 } });
     const j = r.json ?? {};
@@ -2113,7 +2170,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     }
     const pt = await call("GET", "/api/plan/today", A);
     const fm = pt.json?.week_totals?.focus_minutes;
-    check("R2: week_totals.focus_minutes went from 0 to the done + break minutes (25 + 24 + 25 + ~0 ≈ 74)", focusBefore === 0 && typeof fm === "number" && fm >= 73 && fm <= 76, { focusBefore, fm });
+    check("R2: week_totals.focus_minutes went from 0 to the done + break minutes (25 + 24 + 25 + ~6 ≈ 80; the break session ran 6 minutes, 8.33)", focusBefore === 0 && typeof fm === "number" && fm >= 79 && fm <= 82, { focusBefore, fm });
     try {
       const x = d1Query(TEST_DB, `SELECT kind, COUNT(*) AS n, SUM(amount) AS xp FROM xp_events WHERE user_id = '${idA}' AND kind IN ('focus','focus_break') GROUP BY kind ORDER BY kind`, true);
       check("test D1: xp_events focus 3 × 30, focus_break 1 × 10", x.length === 2 && x[0].kind === "focus" && x[0].n === 3 && x[0].xp === 90 && x[1].n === 1 && x[1].xp === 10, x);
@@ -2140,6 +2197,8 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     r = await call("POST", "/api/breathing/sessions", { ...B, body: { pattern: "478", minutes: 5, plan_task_id: task?.id } });
     check("B cannot complete A's task with a breathing session → 404", isErr(r, 404, "not_found"), r.json);
     const qb = (await call("GET", "/api/quests", A)).json?.items ?? [];
+    // 8.33: a session may not be longer than the time since the last one: the last one ended 10 minutes ago (TEST D1).
+    breathingEndedAgo(idA, 600);
     r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "478", minutes: 5, plan_task_id: task?.id } });
     const j = r.json ?? {};
     check("breathing with plan_task_id → 201, the task is done, XP = the task's 20 (no extra 10)", r.status === 201 && j.task?.id === task?.id && j.task?.status === "done" && j.xp_breakdown?.task === 20 && j.xp_breakdown?.breathing === 0 && j.session?.plan_task_id === task?.id, j);
@@ -2148,6 +2207,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
     check("…the breathing quest moved exactly once, the tasks quest by the task", moved("breathing").every((d: number, i: number) => d === 1 || qa.filter((q: any) => q.metric === "breathing")[i].progress === qa.filter((q: any) => q.metric === "breathing")[i].target) && moved("tasks").every((d: number) => d <= 1), { breathing: moved("breathing"), tasks: moved("tasks") });
     r = await call("GET", "/api/plan/today", A);
     check("GET /api/plan/today shows the breathing task done", allTasks(r.json).find((t: any) => t.id === task?.id)?.status === "done");
+    breathingEndedAgo(idA, 600);
     r = await call("POST", "/api/breathing/sessions", { ...A, body: { pattern: "coherence", minutes: 2, plan_task_id: task?.id } });
     check("again on the same (done) task → the task pays 0, the session pays 10", r.status === 201 && r.json?.xp_breakdown?.task === 0 && r.json?.xp_breakdown?.breathing === 10, r.json?.xp_breakdown);
     r = await call("GET", "/api/breathing/sessions", A);
@@ -2925,6 +2985,254 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
 }
 
 /** Test-only rows that no account delete removes: the fake push inbox, admin-made codes, F's links. */
+// ------------------------------------------------------------------ Fix round, 24 Sep 2026 (FIX-SPEC-2026-09-24, 8.33–8.36)
+
+const EMAIL_X = `p1-${RUN}-x@test.invalid`;
+/** Sign-in emails for the per-email limit (BH-12): no user is ever made for it; its links are removed at the end. */
+const EMAIL_M = `fx-${RUN}-m@test.invalid`;
+
+async function fixRound(tokenA: string, cookieB: string, userB: any) {
+  const B = { cookie: cookieB };
+  const clean = (s: unknown) => String(s ?? "-").replace(/[^A-Z0-9]/g, "");
+
+  section("fix round: user X (the XP caps are tested on a user of their own)");
+  const x = await signIn(EMAIL_X, "TEST-OPEN");
+  const X = { token: x?.token ?? "" };
+  const idX = clean(x?.res.json?.user?.id);
+  if (x) live.push({ email: EMAIL_X, token: x.token });
+  let r = await call("POST", "/api/auth/confirm-age", { ...X, body: { confirmed: true } });
+  r = await call("POST", "/api/programs/mindset-reset/start", X);
+  check("X signs up, confirms age and starts Mindset Reset", !!x && r.status === 200, r.json);
+  r = await call("GET", "/api/plan/today", X);
+  const todayX: string = r.json?.date ?? "";
+  const planned = allTasks(r.json).filter((t: any) => !t.custom);
+  check("X has today's plan", r.status === 200 && !!todayX && planned.length >= 3, { status: r.status, n: planned.length });
+
+  section("fix round (BH-01, 8.33): a custom quest pays 150 XP once per week and metric, target 3 to 100");
+  {
+    r = await call("POST", "/api/quests", { ...X, body: { custom_title: "Three tasks", metric: "tasks", target: 101 } });
+    check("BH-01: target 101 → 400 validation_failed on target", isErr(r, 400, "validation_failed") && (r.json?.error?.fields ?? []).includes("target"), r.json);
+    r = await call("POST", "/api/quests", { ...X, body: { custom_title: "Three tasks", metric: "tasks", target: 1 } });
+    check("BH-01: target 1 → 400 validation_failed on target", isErr(r, 400, "validation_failed") && (r.json?.error?.fields ?? []).includes("target"), r.json);
+    const addAndFinish = async (label: string) => {
+      const a = await call("POST", "/api/quests", { ...X, body: { custom_title: "Three tasks", metric: "tasks", target: 3 } });
+      const key = a.json?.item?.key;
+      try {
+        d1Query(TEST_DB, `UPDATE quest_progress SET progress = 2 WHERE user_id = '${idX}' AND quest_key = '${String(key).replace(/[^a-z0-9_]/g, "")}'`, true);
+      } catch (err) {
+        check(`test D1 quest progress set (${label})`, false, String(err).slice(0, 200));
+      }
+      const t = planned.shift();
+      const c = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
+      return { add: a, key, qa: (c.json?.quests_advanced ?? []).find((q: any) => q.key === key) };
+    };
+    const first = await addAndFinish("first");
+    check("BH-01: a custom quest (target 3) completes → 150 XP", first.add.status === 201 && first.qa?.completed === true && first.qa?.xp_awarded === 150, first.qa);
+    r = await call("DELETE", `/api/quests/${first.key}`, X);
+    const again = await addAndFinish("again");
+    check("BH-01: removed and made again, same week and metric → completes, 0 XP", r.status === 200 && again.add.status === 201 && again.qa?.completed === true && again.qa?.xp_awarded === 0, again.qa);
+    try {
+      const q = d1Query(TEST_DB, `SELECT ref_id, amount FROM xp_events WHERE user_id = '${idX}' AND kind = 'quest'`, true);
+      check("BH-01: test D1: one quest XP event, ref custom:<week>:tasks, 150", q.length === 1 && /^custom:\d{4}-\d{2}-\d{2}:tasks$/.test(q[0]?.ref_id) && q[0]?.amount === 150, q);
+    } catch (err) {
+      check("quest xp query ran", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("fix round (BH-01, BH-06, 8.33): breathing: 3 paying sessions a day, no longer than the time since the last");
+  {
+    r = await call("POST", "/api/quests", { ...X, body: { custom_title: "Breathe five times", metric: "breathing", target: 5 } });
+    const bq = r.json?.item?.key;
+    r = await call("POST", "/api/breathing/sessions", { ...X, body: { pattern: "box", minutes: 1 } });
+    check("BH-01: the first session → 201, xp 10", r.status === 201 && r.json?.session?.xp_awarded === 10, r.json?.session);
+    r = await call("POST", "/api/breathing/sessions", { ...X, body: { pattern: "box", minutes: 60 } });
+    check("BH-01: 60 minutes right after the last one → 409 conflict with the sentence", isErr(r, 409, "conflict") && r.json?.error?.message === "That session is longer than the time since your last one.", r.json);
+    const xps: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      breathingEndedAgo(idX, 600);
+      r = await call("POST", "/api/breathing/sessions", { ...X, body: { pattern: "coherence", minutes: 5 } });
+      xps.push(r.status === 201 ? r.json?.session?.xp_awarded : -r.status);
+      if (i === 2) {
+        check("BH-01: the 4th session of the day → 201, xp_awarded 0, breathing 0, no quest moved", r.status === 201 && r.json?.session?.xp_awarded === 0 && r.json?.xp_breakdown?.breathing === 0 && r.json?.xp_awarded === 0 && (r.json?.quests_advanced ?? []).length === 0, r.json);
+      }
+    }
+    check("BH-01: sessions 2 and 3 pay 10 each, the 4th 0", JSON.stringify(xps) === "[10,10,0]", xps);
+    r = await call("GET", "/api/quests", X);
+    check("BH-01: the breathing quest counted 3 (the 4th session does not count)", r.json?.items?.find((q: any) => q.key === bq)?.progress === 3, r.json?.items?.find((q: any) => q.key === bq));
+  }
+
+  section("fix round (BH-06, 8.33): a focus break pays only after 5 minutes of focus");
+  {
+    r = await call("POST", "/api/focus/sessions", { ...X, body: { length_min: 25 } });
+    const s1 = r.json?.session;
+    r = await call("POST", `/api/focus/sessions/${s1?.id}/breaks`, { ...X, body: { kind: "pushups", reps: 10 } });
+    check("BH-06: a break 1 s in → 201, session broken, xp 0, no quest or badge", r.status === 201 && r.json?.session?.status === "broken" && r.json?.break?.xp_awarded === 0 && r.json?.xp_awarded === 0 && (r.json?.quests_advanced ?? []).length === 0, r.json);
+    r = await call("POST", "/api/focus/sessions", { ...X, body: { length_min: 25 } });
+    const s2 = r.json?.session;
+    shiftBack("focus_sessions", s2?.id, 360, "X s2");
+    r = await call("POST", `/api/focus/sessions/${s2?.id}/breaks`, { ...X, body: { kind: "pushups", reps: 10 } });
+    check("BH-06: a break after 6 minutes → xp 10", r.status === 201 && r.json?.break?.xp_awarded === 10, r.json?.break);
+  }
+
+  section("fix round (BH-06, 8.33): workouts pay with a set, after 5 minutes, 2 a day");
+  {
+    const workout = async (shift: boolean) => {
+      const w = (await call("POST", "/api/workouts", { ...X, body: {} })).json?.workout;
+      await call("POST", `/api/workouts/${w?.id}/sets`, { ...X, body: { exercise_key: "push_up", set_number: 1, reps: 10 } });
+      if (shift) shiftBack("workouts", w?.id, 360, "X workout");
+      return call("POST", `/api/workouts/${w?.id}/finish`, { ...X, body: {} });
+    };
+    r = await workout(false);
+    check("BH-06: finished at once → 200, finished, xp_breakdown.workout 0", r.status === 200 && r.json?.workout?.status === "finished" && r.json?.xp_breakdown?.workout === 0 && r.json?.xp_awarded === 0, r.json?.xp_breakdown);
+    const paid: number[] = [];
+    for (let i = 0; i < 3; i++) paid.push((await workout(true)).json?.xp_breakdown?.workout ?? -1);
+    check("BH-06: three 6-minute workouts in a day → 40, 40, 0", JSON.stringify(paid) === "[40,40,0]", paid);
+  }
+
+  section("fix round (BH-06, 8.33): user-made tasks pay XP for 5 a day");
+  {
+    const made: any[] = [];
+    for (let i = 0; i < 6; i++) {
+      const t = (await call("POST", "/api/tasks", { ...X, body: { title: `Own task ${i + 1}`, minutes: 5, slot: "evening", xp: 10, date: todayX, recurrence: "none" } })).json?.task;
+      made.push(t);
+    }
+    const xps: number[] = [];
+    for (const t of made) xps.push((await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} })).json?.xp_breakdown?.task ?? -1);
+    check("BH-06: six user-made tasks done today → 10 × 5, then 0", JSON.stringify(xps) === "[10,10,10,10,10,0]", xps);
+    await call("DELETE", `/api/tasks/${made[0]?.id}`, X);
+    const t7 = (await call("POST", "/api/tasks", { ...X, body: { title: "Own task 7", minutes: 5, slot: "evening", xp: 10, date: todayX, recurrence: "none" } })).json?.task;
+    r = await call("POST", `/api/tasks/${t7?.id}/complete`, { ...X, body: {} });
+    check("BH-06: deleting a paid task gives no slot back → the next one pays 0", r.status === 200 && r.json?.xp_breakdown?.task === 0 && r.json?.task?.status === "done", r.json?.xp_breakdown);
+  }
+
+  section("fix round (BH-13): ticking an earlier day's task rebuilds the streak");
+  {
+    r = await call("GET", "/api/streak", X);
+    const before = r.json;
+    const mk = async (date: string) =>
+      (await call("POST", "/api/tasks", { ...X, body: { title: `Late task ${date}`, minutes: 5, slot: "morning", xp: 10, date, recurrence: "none" } })).json?.task;
+    const d2 = await mk(addDaysT(todayX, -2));
+    const d1 = await mk(addDaysT(todayX, -1));
+    r = await call("POST", `/api/tasks/${d2?.id}/complete`, { ...X, body: {} });
+    check("BH-13: today active, the day before yesterday done late → streak still 1 (yesterday is a gap)", before?.current === 1 && r.status === 200 && r.json?.streak === 1, { before, streak: r.json?.streak });
+    r = await call("POST", `/api/tasks/${d1?.id}/complete`, { ...X, body: {} });
+    check("BH-13: yesterday done late too → streak 3 (the three days join up)", r.status === 200 && r.json?.streak === 3, r.json?.streak);
+    r = await call("GET", "/api/streak", X);
+    check("BH-13: GET /api/streak → current 3, longest 3, last active today", r.json?.current === 3 && r.json?.longest === 3 && r.json?.last_active_date === todayX, r.json);
+  }
+
+  section("fix round (BH-29): a meal cannot be logged for a day that has not come");
+  {
+    r = await call("POST", "/api/meals", { ...X, body: { name: "Rice", calories: 300, protein_g: 6, carbs_g: 60, fat_g: 2, date: "2099-01-01" } });
+    check("BH-29: meal dated 2099-01-01 → 400 validation_failed on date", isErr(r, 400, "validation_failed") && (r.json?.error?.fields ?? []).includes("date"), r.json);
+    r = await call("POST", "/api/meals", { ...X, body: { name: "Rice", calories: 300, protein_g: 6, carbs_g: 60, fat_g: 2, date: addDaysT(todayX, 1) } });
+    check("BH-29: meal dated tomorrow → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/meals", { ...X, body: { name: "Rice", calories: 300, protein_g: 6, carbs_g: 60, fat_g: 2, date: todayX } });
+    check("BH-29: meal dated today → 201", r.status === 201, r.json);
+  }
+
+  section("fix round (BH-10): a used-up invite code is replaced by a fresh one");
+  {
+    r = await call("GET", "/api/invite", X);
+    const code = r.json?.code;
+    try {
+      d1Query(TEST_DB, `UPDATE invite_codes SET uses = max_uses WHERE code = '${String(code).replace(/[^A-Z0-9]/g, "")}'`, true);
+    } catch (err) {
+      check("test D1 invite code used up", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/invite", X);
+    check("BH-10: GET /api/invite after 10 of 10 uses → a new code, 0 of 10", r.status === 200 && typeof r.json?.code === "string" && r.json.code !== code && r.json?.uses === 0 && r.json?.max_uses === 10, { old: code, now: r.json });
+  }
+
+  section("fix round (BH-32): unfriending ends open challenges; accepting needs a friendship");
+  {
+    const codeB = (await call("GET", "/api/invite", B)).json?.code;
+    r = await call("POST", "/api/invite/redeem", { ...X, body: { code: codeB } });
+    const idB = String(userB?.id ?? "");
+    check("X and B become friends through B's code", r.status === 200 && r.json?.friend?.id === idB, r.json);
+    const quest = (await call("GET", "/api/quests", X)).json?.items?.find((q: any) => !q.custom)?.key;
+    r = await call("POST", "/api/challenges", { ...X, body: { opponent_id: idB, quest_key: quest } });
+    const ch1 = r.json?.challenge?.id;
+    check("X challenges B → 201 pending", r.status === 201 && r.json?.challenge?.status === "pending", r.json);
+    try {
+      d1Query(TEST_DB, `DELETE FROM friendships WHERE (user_id = '${idX}' AND friend_id = '${clean(idB)}') OR (user_id = '${clean(idB)}' AND friend_id = '${idX}')`, true);
+    } catch (err) {
+      check("test D1 friendship removed", false, String(err).slice(0, 200));
+    }
+    r = await call("POST", `/api/challenges/${ch1}/accept`, B);
+    check("BH-32: accepting a challenge from someone who is no longer a friend → 403 forbidden", isErr(r, 403, "forbidden"), r.json);
+    r = await call("POST", "/api/invite/redeem", { ...X, body: { code: codeB } });
+    r = await call("DELETE", `/api/friends/${idB}`, X);
+    check("X and B friends again, then X removes B → 200", r.status === 200 && r.json?.removed === true, r.json);
+    r = await call("GET", "/api/challenges", B);
+    const h = [...(r.json?.history ?? []), ...(r.json?.pending ?? []), ...(r.json?.active ?? [])].find((c: any) => c.id === ch1);
+    check("BH-32: the open challenge ended with the friendship (declined)", h?.status === "declined", h);
+  }
+
+  section("fix round (BH-12): at most 3 sign-in emails per address in 15 minutes");
+  {
+    // Six auth-bucket calls in a row, unpaced (a 429 here must not be retried): a fresh
+    // window first if this minute's is short.
+    await pace("auth", 6);
+    const codes: number[] = [];
+    let last: Res | null = null;
+    for (let i = 0; i < 4; i++) {
+      last = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M, invite_code: "TEST-OPEN" }, noPace: true });
+      codes.push(last.status);
+    }
+    check("BH-12: three sign-in emails to one address → 200 each", JSON.stringify(codes.slice(0, 3)) === "[200,200,200]", codes);
+    check("BH-12: the 4th in 15 minutes → 429 rate_limited with retry_after_seconds (≤ 900) and Retry-After", !!last && isErr(last, 429, "rate_limited") && Number(last.json?.error?.retry_after_seconds) > 0 && Number(last.json?.error?.retry_after_seconds) <= 900 && Number(last.headers.get("retry-after")) > 0, last?.json);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": BYPASS }, noPace: true });
+    check("BH-12: a test-bypass link (no mail sent) is not counted → 200", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: `fx-${RUN}-n@test.invalid`, invite_code: "TEST-OPEN" }, noPace: true });
+    check("BH-12: another address is not affected → 200", r.status === 200, r.json);
+    try {
+      d1Query(TEST_DB, `DELETE FROM magic_links WHERE email LIKE 'fx-${RUN}-%'`, true);
+      const left = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM magic_links WHERE email LIKE 'fx-${RUN}-%'`, true)[0]?.n;
+      check("the per-email test's links are removed from the TEST D1", left === 0, left);
+    } catch (err) {
+      check("test D1 magic links removed", false, String(err).slice(0, 200));
+    }
+  }
+
+  section("fix round (BH-40): the in-memory limit is per user when signed in (240/min), per IP otherwise (120/min)");
+  {
+    r = await call("GET", "/api/xp", X);
+    const h = await call("GET", "/api/health");
+    check("BH-40: signed in → X-RateLimit-Limit 240; signed out → 120", r.status === 200 && r.headers.get("x-ratelimit-limit") === "240" && h.headers.get("x-ratelimit-limit") === "120", [r.headers.get("x-ratelimit-limit"), h.headers.get("x-ratelimit-limit")]);
+  }
+
+  section("fix round (BH-34): missing files under /assets/ answer 404; /robots.txt is a real file");
+  {
+    const page = await call("GET", "/", { headers: { accept: "text/html" } });
+    const js = /src="(\/assets\/[^"]+\.js)"/.exec(page.text)?.[1];
+    r = await call("GET", js ?? "/assets/none.js");
+    check("BH-34: a real /assets/ file → 200 JavaScript", !!js && r.status === 200 && (r.headers.get("content-type") ?? "").includes("javascript"), { js, status: r.status, type: r.headers.get("content-type") });
+    for (const p of [`/assets/nope-${RUN}.js`, `${js ?? "/assets/x.js"}.map`]) {
+      r = await call("GET", p);
+      check(`BH-34: GET ${p.replace(RUN, "…")} → 404, not the page`, r.status === 404 && !(r.headers.get("content-type") ?? "").startsWith("text/html"), { status: r.status, type: r.headers.get("content-type") });
+    }
+    r = await call("GET", "/robots.txt");
+    check("BH-34: GET /robots.txt → 200 text/plain, User-agent: * / Allow: /", r.status === 200 && (r.headers.get("content-type") ?? "").startsWith("text/plain") && r.text.includes("User-agent: *") && r.text.includes("Allow: /"), { status: r.status, type: r.headers.get("content-type"), text: r.text.slice(0, 40) });
+  }
+
+  section("fix round: user X deleted");
+  {
+    const del = await call("DELETE", "/api/account", { ...X, body: { confirm: "DELETE" } });
+    check("user X deleted (xp_caps rows go with the account)", del.status === 200, del.json);
+    if (del.status === 200) {
+      const i = live.findIndex((l) => l.email === EMAIL_X);
+      if (i >= 0) live[i]!.token = undefined;
+    }
+    try {
+      const n = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM xp_caps WHERE user_id = '${idX}'`, true)[0]?.n;
+      check("test D1: no xp_caps rows left for X", n === 0, n);
+    } catch (err) {
+      check("xp_caps query ran", false, String(err).slice(0, 200));
+    }
+  }
+}
+
 function phase5Leftovers() {
   if (sinkIds.length) d1Query(TEST_DB, `DELETE FROM test_push_inbox WHERE sink_id IN (${sinkIds.map(sqlStr).join(", ")})`, true);
   if (createdCodes.length) d1Query(TEST_DB, `DELETE FROM invite_codes WHERE owner_user_id IS NULL AND code IN (${createdCodes.map(sqlStr).join(", ")})`, true);

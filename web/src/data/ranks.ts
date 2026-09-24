@@ -3,6 +3,7 @@
 import { api } from "../api.ts";
 import * as sample from "../mock.ts";
 import { isMock } from "./mode.ts";
+import { loadProfile } from "./profile.ts";
 import type { Badges, CalendarMonth, Streak, Xp } from "./types.ts";
 
 export type RanksData = { xp: Xp; badges: Badges; streak: Streak; calendar: CalendarMonth; today: string };
@@ -15,6 +16,18 @@ export function localToday(now = new Date()): string {
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 let mockStreak: Streak | null = null;
 const mockFrozen = new Set<string>();
+
+/** Today (YYYY-MM-DD) in an IANA zone, as the server counts it; the browser's day if the zone is unknown. */
+export function zoneToday(tz: string | null | undefined, now = new Date()): string {
+  if (tz) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    } catch {
+      /* not a zone this browser knows */
+    }
+  }
+  return localToday(now);
+}
 
 export function todayNow(): string {
   return isMock() ? sample.MOCK_TODAY : localToday();
@@ -30,12 +43,16 @@ export async function loadCalendar(month: string, signal?: AbortSignal): Promise
 }
 
 export async function loadRanks(signal: AbortSignal): Promise<RanksData> {
-  const today = todayNow();
-  const month = today.slice(0, 7);
   if (isMock()) {
+    const today = todayNow();
+    const month = today.slice(0, 7);
     mockStreak ??= clone(sample.streak);
     return { xp: sample.xpFor(2340), badges: clone(sample.badges), streak: clone(mockStreak), calendar: await loadCalendar(month), today };
   }
+  // BH-27: "today" is the server's day in the profile's time zone (as on Today), not the browser's.
+  const profile = await loadProfile(signal).catch(() => null);
+  const today = zoneToday(profile?.timezone);
+  const month = today.slice(0, 7);
   const [xp, badges, streak, calendar] = await Promise.all([
     api.get<Xp>("/api/xp", { signal, mode: "load" }),
     api.get<Badges>("/api/badges", { signal, mode: "load" }),

@@ -64,6 +64,8 @@ export const USER_TABLES: UserTable[] = [
   { table: "plan_tasks", column: "user_id", by: "user_id" },
   { table: "plans", column: "user_id", by: "user_id" },
   { table: "xp_events", column: "user_id", by: "user_id" },
+  // Fix round (8.33): the daily XP-cap ledger.
+  { table: "xp_caps", column: "user_id", by: "user_id" },
   { table: "streaks", column: "user_id", by: "user_id" },
   { table: "user_badges", column: "user_id", by: "user_id" },
   { table: "quest_progress", column: "user_id", by: "user_id" },
@@ -111,29 +113,56 @@ export interface D1Counter {
   n: number;
 }
 
+// Fix round (24 Sep): D1 now and then answers "D1_ERROR: internal error" for a second
+// or two (seen in the Workers logs of the test Worker: the first query of a request
+// fails, the request answers 500). A READ-ONLY statement (SELECT / WITH, nothing that
+// writes) is tried again, up to twice, 150 ms then 500 ms later; writes are never
+// repeated. Each try counts as a statement.
+const TRANSIENT = /D1_ERROR: internal error|Network connection lost|storage caused object to be reset|D1_ERROR: .*timed? ?out/i;
+const WRITES = /\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/i;
+
+export function isReadOnly(sql: string): boolean {
+  return /^\s*(SELECT|WITH)\b/i.test(sql) && !WRITES.test(sql);
+}
+
+export async function withReadRetry<T>(readOnly: boolean, ctr: D1Counter, run: () => Promise<T>, waits: number[] = [150, 500]): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await run();
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err);
+      if (!readOnly || i >= waits.length || !TRANSIENT.test(msg)) throw err;
+      console.log(JSON.stringify({ d1_retry: i + 1, error: msg.slice(0, 120) }));
+      await new Promise((r) => setTimeout(r, waits[i]));
+      ctr.n++;
+    }
+  }
+}
+
 class CountingStatement {
   constructor(
     readonly real: D1PreparedStatement,
     private readonly ctr: D1Counter,
+    private readonly readOnly: boolean = false,
   ) {}
   bind(...values: unknown[]): CountingStatement {
-    return new CountingStatement(this.real.bind(...values), this.ctr);
+    return new CountingStatement(this.real.bind(...values), this.ctr, this.readOnly);
   }
   first<T = unknown>(col?: string): Promise<T | null> {
     this.ctr.n++;
-    return col === undefined ? this.real.first<T>() : this.real.first<T>(col);
+    return withReadRetry(this.readOnly, this.ctr, () => (col === undefined ? this.real.first<T>() : this.real.first<T>(col)));
   }
   run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     this.ctr.n++;
-    return this.real.run<T>();
+    return withReadRetry(this.readOnly, this.ctr, () => this.real.run<T>());
   }
   all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
     this.ctr.n++;
-    return this.real.all<T>();
+    return withReadRetry(this.readOnly, this.ctr, () => this.real.all<T>());
   }
   raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
     this.ctr.n++;
-    return (this.real.raw as (o?: { columnNames?: boolean }) => Promise<T[]>)(options);
+    return withReadRetry(this.readOnly, this.ctr, () => (this.real.raw as (o?: { columnNames?: boolean }) => Promise<T[]>)(options));
   }
 }
 
@@ -143,7 +172,7 @@ class CountingDatabase {
     private readonly ctr: D1Counter,
   ) {}
   prepare(query: string): CountingStatement {
-    return new CountingStatement(this.real.prepare(query), this.ctr);
+    return new CountingStatement(this.real.prepare(query), this.ctr, isReadOnly(query));
   }
   batch<T = unknown>(statements: (D1PreparedStatement | CountingStatement)[]): Promise<D1Result<T>[]> {
     this.ctr.n += statements.length;

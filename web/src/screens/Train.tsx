@@ -390,7 +390,7 @@ function WeightSheet({ units, today, last, onClose, onSaved }: { units: Units; t
       onSaved(await logWeight(today, weightIn(n, units)));
     } catch (e) {
       const ui = failureOf(e);
-      if (ui.kind === "fields") setErr(Object.values(ui.fields)[0] ?? ui.text);
+      if (ui.kind === "fields") setErr(Object.values(ui.fields)[0] ?? "");
       else if (ui.kind === "note") setNote(ui.text);
       else setNote(ui.kind === "offline" ? "Connect to the internet to load this." : "That did not load. Your data is safe.");
       setBusy(false);

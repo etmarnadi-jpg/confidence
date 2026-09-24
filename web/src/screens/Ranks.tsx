@@ -26,6 +26,7 @@ import { freezeYesterday, loadCalendar, loadRanks, shiftMonth, todayNow, type Ra
 import type { BadgeItem, CalendarMonth } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
+import { DEV_SWITCHES } from "../data/mode";
 import * as sample from "../mock";
 import { useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
@@ -83,7 +84,7 @@ export function Ranks({ search }: { search: string }) {
       }
       note={view.status === "ready" && !online ? <Note text="OFFLINE. SHOWING WHAT LOADED LAST." /> : null}
     >
-      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={emptyRanks()}>
+      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={DEV_SWITCHES ? emptyRanks() : undefined}>
         {(d) => <RanksView d={d} />}
       </DataView>
     </AppShell>

@@ -149,14 +149,13 @@ export async function loadWorkoutMonth(month: string): Promise<WorkoutCalendar> 
 
 // ------------------------------------------------------------------ routines
 
-const EX_NAME = new Map(sample.exercises.items.map((x) => [x.key, x.name]));
-
-export async function saveRoutine(input: RoutineInput, id: string | null, names: Map<string, string> = EX_NAME): Promise<Routine> {
+export async function saveRoutine(input: RoutineInput, id: string | null, given?: Map<string, string>): Promise<Routine> {
   if (!isMock()) {
     const r = id ? await api.patch<{ routine: Routine }>(`/api/routines/${id}`, input, { mode: "action" }) : await api.post<{ routine: Routine }>("/api/routines", input, { mode: "action" });
     return r.routine;
   }
   const s = mock();
+  const names = given ?? new Map(sample.exercises.items.map((x) => [x.key, x.name]));
   const now = new Date().toISOString();
   const exercises = input.exercises.map((x, i) => ({
     exercise_key: x.exercise_key,

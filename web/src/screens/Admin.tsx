@@ -36,6 +36,7 @@ import "../components/KeyValues.css";
 import "./Today.css";
 import "./Settings.css";
 import "./Admin.css";
+import { useWait } from "../lib/wait";
 
 function localDay(iso: string | null): string {
   if (!iso) return "—";
@@ -92,6 +93,7 @@ export function Admin({ search }: { search: string }) {
 }
 
 function AdminView({ first }: { first: AdminData }) {
+  const { waiting } = useWait();
   const [d, setD] = useState<AdminData>(first);
   const [inviteOnly, setOnly] = useState(first.overview.invite_only);
   const [sheet, setSheet] = useState(false);
@@ -228,6 +230,7 @@ function AdminView({ first }: { first: AdminData }) {
 }
 
 function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (i: AdminInvite, list: AdminInvite[]) => void }) {
+  const { waiting } = useWait();
   const [uses, setUses] = useState(20);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -249,7 +252,7 @@ function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (i: AdminIn
       label="Invites"
       title="New code"
       actions={
-        <Button kind="p" busy={busy ? "Making" : null} onClick={() => void make()}>
+        <Button disabled={waiting} kind="p" busy={busy ? "Making" : null} onClick={() => void make()}>
           Make code
         </Button>
       }

@@ -2,7 +2,8 @@
 // the formulas live in xp.ts / quest-pick.ts (pure, unit-tested).
 import type { Env } from "../env";
 import { nowIso, ulid } from "./ids";
-import { EMPTY_STREAK, rankFor, recordActiveDay, XP, type StreakState } from "./xp";
+import { EMPTY_STREAK, rankFor, rebuildStreak, recordActiveDay, XP, type StreakState } from "./xp";
+import { addDays } from "./dates";
 import { BADGES, QUESTS, type BadgeDef } from "./seed";
 import { pickWeeklyQuests } from "./quest-pick";
 import { existingTables } from "./db";
@@ -20,6 +21,39 @@ export async function awardXp(env: Env, userId: string, kind: XpKind, refId: str
     .bind(ulid(), userId, amount, kind, refId, now, now)
     .run();
   return (r.meta.changes ?? 0) > 0 ? amount : 0;
+}
+
+// ------------------------------------------------------------------ daily XP caps (8.33, FIX-SPEC A1)
+
+/** XP payments a day, per kind, that 8.33 caps (user-made tasks, workouts, breathing sessions). */
+export const DAILY_XP_CAPS = { task: 5, workout: 2, breathing: 3 } as const;
+export type CappedKind = keyof typeof DAILY_XP_CAPS;
+
+/**
+ * Takes one of the day's XP slots for `kind` on the user's local `date`, for `refId`
+ * (what is paid for). One statement: the row goes in only while fewer than the cap
+ * exist for that day. True when a slot was taken. The rows outlive what they count,
+ * so deleting a task or a workout gives no slot back; the same ref never takes two.
+ */
+export async function takeXpSlot(env: Env, userId: string, kind: CappedKind, date: string, refId: string): Promise<boolean> {
+  const r = await env.DB.prepare(
+    `INSERT INTO xp_caps (id, user_id, kind, date, ref_id, created_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6
+      WHERE (SELECT COUNT(*) FROM xp_caps WHERE user_id = ?2 AND kind = ?3 AND date = ?4) < ?7
+     ON CONFLICT(user_id, kind, ref_id) DO NOTHING`,
+  )
+    .bind(ulid(), userId, kind, date, refId, nowIso(), DAILY_XP_CAPS[kind])
+    .run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+/**
+ * The XP event ref for a completed quest. A custom quest pays its 150 XP at most once
+ * per user, week and metric, even if it is removed and made again (8.33): its ref is
+ * "custom:<week_start>:<metric>", so a repeat is the same unique key and pays 0.
+ */
+export function questRef(q: { id: string; custom_title: string | null; metric: string }, weekStart: string): string {
+  return q.custom_title !== null ? `custom:${weekStart}:${q.metric}` : q.id;
 }
 
 export async function xpTotal(env: Env, userId: string): Promise<number> {
@@ -62,6 +96,22 @@ export function saveStreakStmt(env: Env, userId: string, s: StreakState): D1Prep
  */
 export async function markActiveDay(env: Env, userId: string, day: string): Promise<{ xp: number; streak: StreakState }> {
   const before = await loadStreak(env, userId);
+  if (before.last_active_date && day < before.last_active_date) {
+    // BH-13: an earlier day was completed late: rebuild from the done days and freezes
+    // (the last 400 days; a longer streak keeps its stored numbers). The late day pays
+    // its streak-day XP like any active day (once per date).
+    const from = addDays(day, -400);
+    const r = await env.DB.prepare(
+      `SELECT date FROM task_completions WHERE user_id = ?1 AND status = 'done' AND date >= ?2
+       UNION SELECT date FROM streak_freezes WHERE user_id = ?1 AND date >= ?2`,
+    )
+      .bind(userId, from)
+      .all<{ date: string }>();
+    const state = rebuildStreak(before, [...r.results.map((x) => x.date), day]);
+    if (state.current !== before.current || state.longest !== before.longest) await saveStreak(env, userId, state);
+    const xp = await awardXp(env, userId, "streak", day, XP.streak);
+    return { xp, streak: state };
+  }
   const { state, changed } = recordActiveDay(before, day);
   if (!changed) return { xp: 0, streak: before };
   await saveStreak(env, userId, state);
@@ -123,7 +173,7 @@ export async function advanceQuests(env: Env, userId: string, weekStart: string,
       `UPDATE quest_progress SET progress = progress + 1,
               completed_at = CASE WHEN progress + 1 >= target THEN ? ELSE NULL END, updated_at = ?
         WHERE user_id = ? AND week_start = ? AND removed = 0 AND completed_at IS NULL AND metric IN (${marks})
-        RETURNING id, quest_key, progress, target, xp, custom_title, completed_at`,
+        RETURNING id, quest_key, progress, target, xp, custom_title, completed_at, metric`,
     ).bind(now, now, userId, weekStart, ...metrics),
     // §4.12: the same events move this week's active challenges (either side).
     env.DB.prepare(
@@ -137,7 +187,7 @@ export async function advanceQuests(env: Env, userId: string, weekStart: string,
   const out: QuestAdvance[] = [];
   for (const q of r.results) {
     const done = q.completed_at !== null;
-    const xp = done ? await awardXp(env, userId, "quest", q.id, q.xp) : 0;
+    const xp = done ? await awardXp(env, userId, "quest", questRef(q, weekStart), q.xp) : 0;
     out.push({
       key: q.quest_key,
       title: q.custom_title ?? QUESTS.find((d) => d.key === q.quest_key)?.title ?? q.quest_key,

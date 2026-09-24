@@ -42,9 +42,12 @@ type Opts = {
   onLevel?: (pct: number) => void;
   /** The text so far, as it is heard. */
   onText?: (text: string) => void;
-  /** Recognition could not go on: the caller shows the typed box. */
-  onProblem: (p: ListenProblem) => void;
+  /** Recognition could not go on: the caller shows the typed box, with the words heard so far (BH-17). */
+  onProblem: (p: ListenProblem, heard: string) => void;
 };
+
+/** Restarts after the browser ends recognition on its own, at most this many times per take. */
+const MAX_RESTARTS = 40;
 
 /**
  * Starts listening. Call it inside the tap handler (the permission prompt needs
@@ -60,6 +63,8 @@ export function listen(o: Opts): Listener {
   let audio: AudioContext | null = null;
   let raf = 0;
   let done = false;
+  let restarts = 0;
+  const heard = () => `${finals} ${interim}`.replace(/\s+/g, " ").trim();
 
   const closeMic = () => {
     cancelAnimationFrame(raf);
@@ -73,7 +78,7 @@ export function listen(o: Opts): Listener {
     if (done) return;
     done = true;
     closeMic();
-    o.onProblem(p);
+    o.onProblem(p, heard());
   };
 
   if (!Ctor || (typeof navigator !== "undefined" && navigator.onLine === false)) {
@@ -100,6 +105,19 @@ export function listen(o: Opts): Listener {
     problem(e.error === "not-allowed" || e.error === "service-not-allowed" ? "blocked" : "failed");
   };
   rec.onend = () => {
+    // BH-18: phones end continuous recognition after a pause. Unless the user pressed
+    // Stop (or it failed), start again and keep the words so far.
+    if (!done && restarts < MAX_RESTARTS) {
+      restarts++;
+      if (interim.trim()) finals += (finals && !finals.endsWith(" ") ? " " : "") + interim.trim();
+      interim = "";
+      try {
+        rec.start();
+        return;
+      } catch {
+        problem("failed");
+      }
+    }
     ended = true;
     endWait?.();
   };
@@ -161,7 +179,7 @@ export function listen(o: Opts): Listener {
           setTimeout(res, 2500);
         });
       }
-      return `${finals} ${interim}`.replace(/\s+/g, " ").trim();
+      return heard();
     },
     cancel: () => {
       done = true;

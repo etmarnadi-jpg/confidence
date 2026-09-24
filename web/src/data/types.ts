@@ -432,7 +432,8 @@ export type Challenge = {
   direction: "sent" | "received";
   me: { progress: number };
   opponent: { id: string; username: string | null; progress: number };
-  winner: string | null;
+  /** Who won a finished challenge, from my side (BH-02); null until it is done. */
+  winner: "me" | "opponent" | "tie" | null;
   xp_awarded: number;
   settled_at: string | null;
   created_at: string;

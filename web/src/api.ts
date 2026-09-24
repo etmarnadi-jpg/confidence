@@ -69,6 +69,34 @@ function stripField(message: string, field: string): string {
   return message.startsWith(prefix) ? message.slice(prefix.length) : message.replace(/^[\w.]+: /, "");
 }
 
+const n0 = (s: string) => Number(s).toLocaleString("en-US");
+
+/**
+ * BH-05, §1.4: a validation message in a plain sentence. The server's own messages
+ * are sentences already; zod's defaults ("String must contain at most 2000
+ * character(s)") are turned into one, and anything else that reads like code
+ * becomes "Check this and try again."
+ */
+export function plainMessage(message: string): string {
+  const m = message.trim();
+  let x: RegExpExecArray | null;
+  if ((x = /^String must contain at most (\d+) character/.exec(m))) return `Keep it under ${n0(x[1]!)} characters.`;
+  if ((x = /^String must contain at least (\d+) character/.exec(m))) return x[1] === "1" ? "Fill this in." : `Use at least ${n0(x[1]!)} characters.`;
+  if ((x = /^String must contain exactly (\d+) character/.exec(m))) return `Use exactly ${n0(x[1]!)} characters.`;
+  if ((x = /^Number must be less than or equal to (-?[\d.]+)/.exec(m))) return `Use ${n0(x[1]!)} or less.`;
+  if ((x = /^Number must be greater than or equal to (-?[\d.]+)/.exec(m))) return `Use ${n0(x[1]!)} or more.`;
+  if ((x = /^Number must be less than (-?[\d.]+)/.exec(m))) return `Use less than ${n0(x[1]!)}.`;
+  if ((x = /^Number must be greater than (-?[\d.]+)/.exec(m))) return `Use more than ${n0(x[1]!)}.`;
+  if ((x = /^Array must contain at most (\d+) element/.exec(m))) return `Pick at most ${n0(x[1]!)}.`;
+  if ((x = /^Array must contain at least (\d+) element/.exec(m))) return `Pick at least ${n0(x[1]!)}.`;
+  if (/^Expected integer, received float/.test(m)) return "Use a whole number.";
+  if (/^Required$/.test(m)) return "Fill this in.";
+  if (/^Invalid email$/.test(m)) return "Enter a valid email address.";
+  if (/^Invalid enum value|^Invalid literal value|^Invalid discriminator/.test(m)) return "Pick one of the choices.";
+  if (/^Expected .+, received |^Invalid input|^Invalid type|^Unrecognized key|^Invalid( \w+)?$/.test(m)) return "Check this and try again.";
+  return m;
+}
+
 /**
  * The §1.4 mapping, as a pure function. `status` 0 means the request never got
  * an answer (network failure). Retries (busy, coach) happen before this is
@@ -92,14 +120,45 @@ export function mapFailure(status: number, body: ErrorBody | null, mode: Mode, o
   if (PHOTO_CODES.has(code)) return { kind: "error", text: code === "wrong_photo" && opts.wrongPhoto ? opts.wrongPhoto : message };
   if (status === 400 && code === "validation_failed" && body?.fields && body.fields.length) {
     const fields: Record<string, string> = {};
-    for (const f of body.fields) fields[f] = clean(stripField(body.message ?? "", f));
-    return { kind: "fields", fields, text: message };
+    for (const f of body.fields) fields[f] = clean(plainMessage(stripField(body.message ?? "", f)));
+    // The note line reads the same plain sentence as the field line (BH-05).
+    const first = fields[body.fields[0]!] ?? "";
+    return { kind: "fields", fields, text: `Check: ${first}` };
   }
+  if (status === 400 && code === "validation_failed") return mode === "action" ? { kind: "note", text: clean(plainMessage(stripField(body?.message ?? "", ""))) } : { kind: "error" };
   if (status === 503 && code === "email_failed") return { kind: "note", text: message };
   if (status >= 500) return { kind: "error" };
   if (status === 404) return mode === "action" ? { kind: "note", text: message } : { kind: "error" };
   if (status >= 400) return mode === "action" ? { kind: "note", text: message } : { kind: "error" };
   return { kind: "error" };
+}
+
+// ---------------------------------------------------------------------------
+// BH-16, §1.4: a 429 rate_limited turns every action off for N seconds. The wait is
+// kept here, set by any call that got one, and read by `useWait` (src/lib/wait.ts).
+let waitUntil = 0;
+const waitSubs = new Set<() => void>();
+
+/** The time (ms) until which actions stay off; 0 or past: none. */
+export function rateWaitUntil(): number {
+  return waitUntil;
+}
+
+export function onRateWait(fn: () => void): () => void {
+  waitSubs.add(fn);
+  return () => {
+    waitSubs.delete(fn);
+  };
+}
+
+/** Starts (or lengthens) the wait after a 429 rate_limited of `seconds`. */
+export function startRateWait(seconds: number, now: number = Date.now()) {
+  waitUntil = Math.max(waitUntil, now + seconds * 1000);
+  waitSubs.forEach((fn) => fn());
+}
+
+function noteWait(ui: Failure) {
+  if (ui.kind === "note" && ui.retryAfter) startRateWait(ui.retryAfter);
 }
 
 /** Things `call` needs from the page; replaced in unit tests. */
@@ -204,6 +263,7 @@ export async function call<T = unknown>(method: string, path: string, o: CallOpt
       continue;
     }
     const ui = mapFailure(res.status, body, mode, o);
+    noteWait(ui);
     act(ui);
     throw new ApiFailure(ui, res.status, body);
   }

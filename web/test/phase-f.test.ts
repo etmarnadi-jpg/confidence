@@ -65,10 +65,13 @@ test("Challenges (§8.10): Ends is the week's Sunday; Won / Lost; the leader", (
   assert.equal(endsOn("2026-09-21"), "Sun 27 Sep");
   assert.equal(endsOn("2026-09-28"), "Sun 4 Oct");
   assert.equal(endsOn("2026-12-28"), "Sun 3 Jan");
-  assert.equal(outcome(ch({ status: "done", winner: "me" }), "me"), "Won");
-  assert.equal(outcome(ch({ status: "done", winner: "o" }), "me"), "Lost");
-  assert.equal(outcome(ch({ status: "done", winner: null }), "me"), null);
-  assert.equal(outcome(ch({ status: "declined" }), "me"), null);
+  // BH-02: winner is "me" | "opponent" | "tie" | null, from the reader's side.
+  assert.equal(outcome(ch({ status: "done", winner: "me" })), "Won");
+  assert.equal(outcome(ch({ status: "done", winner: "opponent" })), "Lost");
+  assert.equal(outcome(ch({ status: "done", winner: "tie" })), null);
+  assert.equal(outcome(ch({ status: "done", winner: null })), null);
+  assert.equal(outcome(ch({ status: "active", winner: null })), null);
+  assert.equal(outcome(ch({ status: "declined" })), null);
   assert.equal(leader(ch({})), "them");
   assert.equal(leader(ch({ me: { progress: 5 } })), null);
 });

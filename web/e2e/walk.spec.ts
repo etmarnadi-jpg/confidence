@@ -147,6 +147,9 @@ test("Phase G walk: quiz → plan → task → workout → focus → scan → ch
     await noSideways(page, "/app/train/live", problems);
     await page.getByRole("button", { name: "Finish workout" }).click();
     await expect(dlg.getByRole("heading", { name: "Finish workout" })).toBeVisible();
+    // Fix round (8.33): a workout pays 40 XP only after 5 minutes: its start moves back 6 (TEST D1).
+    const wid = (new URL(page.url()).searchParams.get("workout") ?? "").replace(/[^A-Z0-9]/g, "");
+    testD1(`UPDATE workouts SET started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-360 seconds') WHERE id = '${wid}'`);
     const fin = page.waitForResponse((r) => /\/api\/workouts\/[^/]+\/finish$/.test(new URL(r.url()).pathname));
     await dlg.getByRole("button", { name: "Save workout" }).click();
     const finish = await (await fin).json();

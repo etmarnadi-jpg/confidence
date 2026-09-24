@@ -36,6 +36,7 @@ import { AppShell } from "../shell/AppShell";
 import { clean, num } from "../text";
 import "../components/ResultBlock.css";
 import "./Voice.css";
+import { useWait } from "../lib/wait";
 
 const MAX = 60;
 
@@ -106,6 +107,7 @@ function VoiceView({ prompt, onNew }: { prompt: VoicePrompt; onNew: () => void }
   const started = useRef(0);
   const tick = useRef(0);
   const rec = useRef<Listener | null>(null);
+  const wait = useWait();
   const textRef = useRef("");
   textRef.current = text;
   const stageRef = useRef<Stage>("idle");
@@ -139,6 +141,7 @@ function VoiceView({ prompt, onNew }: { prompt: VoicePrompt; onNew: () => void }
       setHeard("");
     } catch (e) {
       const ui = failureOf(e);
+      wait.hold(ui);
       if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
       else if (ui.kind !== "signin" && ui.kind !== "age") setFail(ui);
     } finally {
@@ -185,10 +188,15 @@ function VoiceView({ prompt, onNew }: { prompt: VoicePrompt; onNew: () => void }
       rec.current = listen({
         onLevel: (p) => setLevel(p),
         onText: (t) => setHeard(t),
-        onProblem: (p) => {
-          // Fall back to typing; the timer keeps running (§1.7).
+        onProblem: (p, words) => {
+          // Fall back to typing; the timer keeps running (§1.7). The words heard so far
+          // go into the typed box, so nothing said is lost (BH-17).
           rec.current = null;
           setLevel(null);
+          if (words) {
+            setText((cur) => (cur.trim() ? cur : words));
+            textRef.current = textRef.current.trim() ? textRef.current : words;
+          }
           setTyped(true);
           if (p === "blocked") setBlocked(true);
         },
@@ -258,7 +266,7 @@ function VoiceView({ prompt, onNew }: { prompt: VoicePrompt; onNew: () => void }
                   Stop
                 </Button>
               ) : (
-                <Button kind="p" busy={busy} onClick={record}>
+                <Button kind="p" busy={busy} disabled={wait.waiting} onClick={record}>
                   Record
                 </Button>
               )}

@@ -40,7 +40,18 @@ test("photo errors: the per-tool sentence for wrong_photo, else the message", ()
 
 test("validation_failed with fields: Check lines per field", () => {
   const f = mapFailure(400, e("validation_failed", "email: Enter a valid email address.", { fields: ["email"] }), "action");
-  assert.deepEqual(f, { kind: "fields", fields: { email: "Enter a valid email address." }, text: "email: Enter a valid email address." });
+  assert.deepEqual(f, { kind: "fields", fields: { email: "Enter a valid email address." }, text: "Check: Enter a valid email address." });
+});
+
+test("BH-05: validation_failed never shows raw zod text", () => {
+  const f = mapFailure(400, e("validation_failed", "content: String must contain at most 2000 character(s)", { fields: ["content"] }), "action");
+  assert.deepEqual(f, { kind: "fields", fields: { content: "Keep it under 2,000 characters." }, text: "Check: Keep it under 2,000 characters." });
+  const g = mapFailure(400, e("validation_failed", "target: Number must be greater than or equal to 3", { fields: ["target"] }), "action");
+  assert.deepEqual(g, { kind: "fields", fields: { target: "Use 3 or more." }, text: "Check: Use 3 or more." });
+  const h = mapFailure(400, e("validation_failed", "Expected object, received string"), "action");
+  assert.deepEqual(h, { kind: "note", text: "Check this and try again." });
+  const i = mapFailure(400, e("validation_failed", "Log at least one set before finishing."), "action");
+  assert.deepEqual(i, { kind: "note", text: "Log at least one set before finishing." });
 });
 
 test("other 4xx: note on actions, Error tile on loads; 404 and 500", () => {

@@ -31,6 +31,7 @@ import { actionNote } from "./Friends";
 import "../components/KeyValues.css";
 import "./Friends.css";
 import "./Challenges.css";
+import { useWait } from "../lib/wait";
 
 const skeleton = (
   <div class="sk-set">
@@ -63,6 +64,7 @@ function score(n: number, lead: boolean) {
 }
 
 function ChallengesView({ first, to }: { first: ChallengesData; to: string | null }) {
+  const { waiting } = useWait();
   const [d, setD] = useState<ChallengesData>(first);
   const [sheet, setSheet] = useState<string | null | false>(to && first.friends.some((f) => f.id === to) ? to : false);
   const [note, setNote] = useState("");
@@ -77,8 +79,8 @@ function ChallengesView({ first, to }: { first: ChallengesData; to: string | nul
   const received = c.pending.filter((x) => x.direction === "received");
   const sent = c.pending.filter((x) => x.direction === "sent");
   const finished = c.history.filter((x) => x.status === "done");
-  const won = finished.filter((x) => outcome(x, d.myId) === "Won").length;
-  const lost = finished.filter((x) => outcome(x, d.myId) === "Lost").length;
+  const won = finished.filter((x) => outcome(x) === "Won").length;
+  const lost = finished.filter((x) => outcome(x) === "Lost").length;
   const who = (x: Challenge) => x.opponent.username ?? "—";
 
   const answer = async (x: Challenge, yes: boolean) => {
@@ -156,10 +158,10 @@ function ChallengesView({ first, to }: { first: ChallengesData; to: string | nul
                   },
                   endsOn(x.week_start),
                   <span class="fr-acts">
-                    <Button kind="s" busy={busy === x.id ? "Saving" : null} disabled={!!busy && busy !== x.id} onClick={() => answer(x, true)}>
+                    <Button kind="s" busy={busy === x.id ? "Saving" : null} disabled={waiting || !!busy && busy !== x.id} onClick={() => answer(x, true)}>
                       Accept
                     </Button>
-                    <Button kind="q" disabled={!!busy} onClick={() => answer(x, false)}>
+                    <Button kind="q" disabled={waiting || !!busy} onClick={() => answer(x, false)}>
                       Decline
                     </Button>
                   </span>,
@@ -211,7 +213,7 @@ function ChallengesView({ first, to }: { first: ChallengesData; to: string | nul
               caption="Finished"
               cols={[{ label: "Friend", cls: "t" }, { label: "Quest", min: true }, { label: "You", cls: "n" }, { label: "Them", cls: "n" }, { label: "Result" }]}
               rows={finished.map((x) => {
-                const o = outcome(x, d.myId);
+                const o = outcome(x);
                 const lead = leader(x);
                 return {
                   key: x.id,
@@ -240,6 +242,7 @@ function ChallengesView({ first, to }: { first: ChallengesData; to: string | nul
 }
 
 function NewChallenge({ d, friendId, onClose, onSent }: { d: ChallengesData; friendId: string | null; onClose: () => void; onSent: (c: Challenge) => void }) {
+  const { waiting } = useWait();
   const [friend, setFriend] = useState<string | null>(friendId ?? (d.friends.length === 1 ? d.friends[0]!.id : null));
   const [quest, setQuest] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -264,7 +267,7 @@ function NewChallenge({ d, friendId, onClose, onSent }: { d: ChallengesData; fri
       title="New challenge"
       actions={
         ready ? (
-          <Button kind="p" disabled={!friend || !quest} busy={busy ? "Sending" : null} onClick={send}>
+          <Button kind="p" disabled={waiting || !friend || !quest} busy={busy ? "Sending" : null} onClick={send}>
             Send challenge
           </Button>
         ) : (

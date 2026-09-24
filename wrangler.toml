@@ -14,11 +14,14 @@ enabled = true
 # from web/dist, and an unknown path gets index.html (single-page app). Asset
 # requests that never reach the Worker are free and do not count toward the
 # 100,000 Worker requests a day. `npm run deploy` builds web/dist first.
+# Fix round (BH-34): /assets/* also runs the Worker first (src/index.ts), so a
+# missing hashed file answers 404 instead of the page. Those requests count as
+# Worker requests; the service worker caches every hashed file after the first visit.
 [assets]
 directory = "web/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api", "/api/*", "/status"]
+run_worker_first = ["/api", "/api/*", "/status", "/assets/*"]
 
 [vars]
 # Fallback only. The live value lives in the D1 `settings` table under
@@ -59,7 +62,7 @@ enabled = true
 directory = "web/dist-test"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api", "/api/*", "/status"]
+run_worker_first = ["/api", "/api/*", "/status", "/assets/*"]
 
 [env.test.vars]
 LLM_BASE_URL = ""

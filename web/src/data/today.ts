@@ -204,12 +204,12 @@ export async function loadPlanNote(): Promise<string> {
 let mockNote = "";
 
 /** PUT /api/plan/note, then POST /api/plan/generate { note } (one a day, plan_regen). */
-export async function newPlan(note: string): Promise<void> {
+export async function newPlan(note: string, onWait?: (waiting: boolean) => void): Promise<void> {
   const text = note.trim();
   if (isMock()) {
     mockNote = text;
     return;
   }
   await api.put("/api/plan/note", { note: text ? text : null }, { mode: "action" });
-  await api.post("/api/plan/generate", text ? { note: text } : {}, { mode: "action" });
+  await api.post("/api/plan/generate", text ? { note: text } : {}, { mode: "action", onWait });
 }

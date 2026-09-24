@@ -407,7 +407,7 @@ export function DevComponents({ search }: { search: string }) {
           <div class="tile pd dev-stack">
             <Checkbox checked={adult} onChange={setAdult} label="I am 18 or older." id="dev-18" />
             <Field label="Email" id="dev-email" help="We send a sign-in link. No password needed.">
-              <Input id="dev-email" type="email" value={email} onValue={setEmail} placeholder="you@mail.com" autoComplete="email" />
+              <Input id="dev-email" type="email" value={email} onValue={setEmail} placeholder="you@example.com" autoComplete="email" />
             </Field>
             <Field label="Email (with an error)" id="dev-bad" error="Enter a valid email address.">
               <Input id="dev-bad" type="email" value={bad} onValue={setBad} invalid />

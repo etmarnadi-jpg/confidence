@@ -11,7 +11,7 @@
 //   JSON download), "Delete my account" (confirm, type DELETE).
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { ApiFailure, failureOf, type Failure } from "../api";
+import { ApiFailure, failureOf, rateWaitUntil, type Failure } from "../api";
 import { Button } from "../components/Button";
 import { ChoiceTiles } from "../components/Choice";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -21,8 +21,8 @@ import { Sheet } from "../components/Sheet";
 import { Sk } from "../components/StateTile";
 import { Strip } from "../components/Strip";
 import { Toggle } from "../components/Toggle";
-import { isMock } from "../data/mode";
-import { deleteAccount, exportData, loadSettings, removeAvatar, saveProfile, setPassword, signOutEverywhere, uploadAvatar, type ProfilePatch, type SettingsData } from "../data/settings";
+import { DEV_SWITCHES, isMock } from "../data/mode";
+import { deleteAccount, exportData, loadSettings, removeAvatar, saveProfile, setPassword, signOut, signOutEverywhere, uploadAvatar, type ProfilePatch, type SettingsData } from "../data/settings";
 import type { FullProfile } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -36,6 +36,7 @@ import * as sample from "../mock";
 import { Avatar } from "./Avatar";
 import { actionNote } from "./Friends";
 import "./Settings.css";
+import { useWait } from "../lib/wait";
 
 const GOALS = [
   { value: "social", label: "Social" },
@@ -65,7 +66,7 @@ export function Settings({ search }: { search: string }) {
         <h1 class="h2">Settings</h1>
         <p>Each change saves as you make it.</p>
       </div>
-      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={emptySettings()}>
+      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={DEV_SWITCHES ? emptySettings() : undefined}>
         {(d) => <SettingsView d={d} />}
       </DataView>
     </AppShell>
@@ -113,6 +114,12 @@ function SettingsView({ d }: { d: SettingsData }) {
 
   /** Saves one change; on failure puts the error under the field or in the group's note. */
   const save = async (group: string, patch: ProfilePatch): Promise<boolean> => {
+    // BH-16: during a 429 rate_limited wait no change is sent; the note says how long.
+    const left = Math.ceil((rateWaitUntil() - Date.now()) / 1000);
+    if (left > 0) {
+      note(group, `Slow down. Try again in ${left} seconds.`);
+      return false;
+    }
     note(group, "");
     setErrs((e) => {
       const n = { ...e };
@@ -122,6 +129,9 @@ function SettingsView({ d }: { d: SettingsData }) {
     try {
       const next = await saveProfile(patch);
       setP(next);
+      // BH-36: the fields show what the server kept ("Sam" is saved as "sam").
+      if ("username" in patch) setUsername(next.username ?? "");
+      if ("name" in patch) setName(next.name ?? "");
       note(group, "Saved.");
       return true;
     } catch (e) {
@@ -184,6 +194,7 @@ type ProfileProps = {
 };
 
 function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, save, note, setNote }: ProfileProps) {
+  const { waiting } = useWait();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const pick = async (f: File | null | undefined) => {
@@ -218,7 +229,30 @@ function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, sav
       setBusy(null);
     }
   };
-  const goals = p.goals ?? [];
+  // BH-15: the tiles follow each tap at once; saves go one at a time, each with the
+  // latest choice, and a failed save puts back what the server has.
+  const [goals, setGoals] = useState<string[]>(p.goals ?? []);
+  const want = useRef(goals);
+  const kept = useRef(goals);
+  const saving = useRef(false);
+  const flush = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      for (;;) {
+        const sent = want.current;
+        if (!(await save("profile", { goals: sent }))) {
+          want.current = kept.current;
+          setGoals(kept.current);
+          break;
+        }
+        kept.current = sent;
+        if (want.current === sent) break;
+      }
+    } finally {
+      saving.current = false;
+    }
+  };
   return (
     <section class="tile pd se-grp" aria-labelledby="se-profile">
       <p class="mono" id="se-profile">
@@ -251,7 +285,9 @@ function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, sav
             invalid={!!errs.username}
             onChange={() => {
               const v = username.trim().toLowerCase();
-              if (v && v !== (p.username ?? "")) void save("profile", { username: v });
+              // An empty field saves nothing and shows the saved username again (BH-36).
+              if (!v) setUsername(p.username ?? "");
+              else if (v !== (p.username ?? "")) void save("profile", { username: v });
             }}
           />
         </Row>
@@ -263,7 +299,7 @@ function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, sav
                 {p.avatar_url ? "Change photo" : "Upload photo"}
               </Button>
               {p.avatar_url && (
-                <Button kind="q" busy={busy === "remove" ? "Removing" : null} disabled={!!busy} onClick={unpick}>
+                <Button kind="q" busy={busy === "remove" ? "Removing" : null} disabled={waiting || !!busy} onClick={unpick}>
                   Remove
                 </Button>
               )}
@@ -279,8 +315,11 @@ function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, sav
             options={GOALS}
             value={goals}
             onChange={(g) => {
-              const next = goals.includes(g) ? goals.filter((x) => x !== g) : [...goals, g];
-              void save("profile", { goals: next });
+              const cur = want.current;
+              const next = cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g];
+              want.current = next;
+              setGoals(next);
+              void flush();
             }}
           />
         </Row>
@@ -302,6 +341,7 @@ function ProfileGroup({ p, setP, name, setName, username, setUsername, errs, sav
 }
 
 function RemindersGroup({ d, p, save, note, setNote, errs }: { d: SettingsData; p: FullProfile; save: ProfileProps["save"]; note?: string; setNote: (t: string) => void; errs: Errs }) {
+  const { waiting } = useWait();
   const [morning, setMorning] = useState(p.notify_morning);
   const [evening, setEvening] = useState(p.notify_evening);
   const [push, setPush] = useState<PushState>(d.push);
@@ -368,17 +408,17 @@ function RemindersGroup({ d, p, save, note, setNote, errs }: { d: SettingsData; 
   else if (push === "blocked") pushCtl = <p class="muted se-say">Notifications are blocked for this site. Allow them in the browser's site settings, then come back.</p>;
   else if (push === "off")
     pushCtl = (
-      <Button kind="s" busy={busy === "on" ? "Turning on" : null} onClick={() => void turnOn()}>
+      <Button disabled={waiting} kind="s" busy={busy === "on" ? "Turning on" : null} onClick={() => void turnOn()}>
         Turn on notifications
       </Button>
     );
   else
     pushCtl = (
       <div class="se-btns">
-        <Button kind="s" busy={busy === "test" ? "Sending" : null} disabled={!!busy && busy !== "test"} onClick={() => void test()}>
+        <Button kind="s" busy={busy === "test" ? "Sending" : null} disabled={waiting || !!busy && busy !== "test"} onClick={() => void test()}>
           Send a test
         </Button>
-        <Button kind="q" busy={busy === "off" ? "Turning off" : null} disabled={!!busy && busy !== "off"} onClick={() => void turnOff()}>
+        <Button kind="q" busy={busy === "off" ? "Turning off" : null} disabled={waiting || !!busy && busy !== "off"} onClick={() => void turnOff()}>
           Turn off
         </Button>
       </div>
@@ -410,6 +450,7 @@ function RemindersGroup({ d, p, save, note, setNote, errs }: { d: SettingsData; 
 }
 
 function AccountGroup() {
+  const { waiting } = useWait();
   const [sheet, setSheet] = useState<"password" | "delete" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -438,8 +479,21 @@ function AccountGroup() {
         <Row label="Devices">
           <Button
             kind="s"
+            busy={busy === "one" ? "Signing out" : null}
+            disabled={waiting || !!busy && busy !== "one"}
+            onClick={() =>
+              void run("one", async () => {
+                await signOut();
+                navigate("/");
+              })
+            }
+          >
+            Sign out
+          </Button>
+          <Button
+            kind="s"
             busy={busy === "out" ? "Signing out" : null}
-            disabled={!!busy && busy !== "out"}
+            disabled={waiting || !!busy && busy !== "out"}
             onClick={() =>
               void run("out", async () => {
                 await signOutEverywhere();
@@ -455,7 +509,7 @@ function AccountGroup() {
           <Button
             kind="s"
             busy={busy === "export" ? "Exporting" : null}
-            disabled={!!busy && busy !== "export"}
+            disabled={waiting || !!busy && busy !== "export"}
             onClick={() =>
               void run("export", async () => {
                 await exportData();
@@ -496,6 +550,7 @@ function AccountGroup() {
 }
 
 function DeleteAccount({ onCancel, onFail }: { onCancel: () => void; onFail: (ui: Failure) => void }) {
+  const { waiting } = useWait();
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     setBusy(true);
@@ -521,6 +576,7 @@ function DeleteAccount({ onCancel, onFail }: { onCancel: () => void; onFail: (ui
 }
 
 function PasswordSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { waiting } = useWait();
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -538,7 +594,7 @@ function PasswordSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
       onSaved();
     } catch (e) {
       const ui = failureOf(e);
-      if (ui.kind === "fields") setErr(ui.fields.password ?? ui.text);
+      if (ui.kind === "fields") setErr(ui.fields.password ?? Object.values(ui.fields)[0] ?? "");
       else setNote(actionNote(ui));
       setBusy(false);
     }
@@ -550,7 +606,7 @@ function PasswordSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
       label="Account"
       title="Set a password"
       actions={
-        <Button kind="p" busy={busy ? "Saving" : null} onClick={() => void save()}>
+        <Button disabled={waiting} kind="p" busy={busy ? "Saving" : null} onClick={() => void save()}>
           Save password
         </Button>
       }

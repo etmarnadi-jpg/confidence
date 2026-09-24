@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
-import { body } from "../lib/validate";
+import { body, check } from "../lib/validate";
 import { ensureQuests, type QuestRow } from "../lib/progress";
 import { QUEST_BY_KEY } from "../lib/seed";
 import { mondayOf, todayFor, userCtx } from "../lib/plans";
@@ -45,15 +45,18 @@ quests.get("/api/quests", async (c) => {
   return c.json({ week_start: weekStart, items: await weekQuests(c, u.id, weekStart), max_active: MAX_ACTIVE_QUESTS });
 });
 
-// POST /api/quests { quest_key } | { custom_title, metric, target } — at most 6 active
+// POST /api/quests { quest_key } | { custom_title, metric, target } — at most 6 active. A custom quest's target is 3 to 100 (8.33) and it pays its 150 XP at most once per week and metric, even if removed and made again.
 quests.post("/api/quests", async (c) => {
-  const input = await body(
-    c,
-    z.union([
-      z.object({ quest_key: z.string().min(1).max(64) }).strict(),
-      z.object({ custom_title: z.string().trim().min(1).max(80), metric: z.enum(METRICS), target: z.number().int().min(1).max(100) }).strict(),
-    ]),
-  );
+  // One schema or the other, picked by the body's shape, so a field error names its field
+  // (a zod union would answer only "Invalid input").
+  const raw = await body(c, z.record(z.unknown()));
+  const input = check(
+    "quest_key" in raw
+      ? z.object({ quest_key: z.string().min(1).max(64) }).strict()
+      : // 8.33: a custom quest's target is 3 to 100 (a target of 1 was an XP loop, BH-01).
+        z.object({ custom_title: z.string().trim().min(1).max(80), metric: z.enum(METRICS), target: z.number().int().min(3, "Pick a target of 3 or more.").max(100) }).strict(),
+    raw,
+  ) as { quest_key: string } | { custom_title: string; metric: (typeof METRICS)[number]; target: number };
   const env = c.env;
   const u = await userCtx(env, c.get("userId"));
   const weekStart = mondayOf(todayFor(u));

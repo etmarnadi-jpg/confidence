@@ -7,7 +7,7 @@ import { nowIso, ulid } from "./ids";
 import { addDays, mondayOf } from "./dates";
 import { isEveningReview } from "./plan-shape";
 import { taskOut, type TaskRow, type UserCtx } from "./plans";
-import { advanceQuests, awardXp, checkBadges, ensureQuests, loadStreak, markActiveDay, xpTotal } from "./progress";
+import { advanceQuests, awardXp, checkBadges, ensureQuests, loadStreak, markActiveDay, takeXpSlot, xpTotal } from "./progress";
 import { currentStreak, rankFor } from "./xp";
 
 export const rankOut = (total: number) => {
@@ -93,7 +93,10 @@ export async function completeTask(
   if (!completionId) throw new ApiError("server_error", "Could not save the completion.");
 
   // XP once per completion (UNIQUE key); streak, quests and badges only on that first award.
-  const taskXp = await awardXp(env, u.id, "task", completionId, t.xp);
+  // 8.33: a user-made task pays only while the day has fewer than 5 paid ones; later ones
+  // complete with 0 XP (the slot is taken per completion, so a repeat takes none).
+  const paid = t.custom !== 1 || (await takeXpSlot(env, u.id, "task", t.date, completionId));
+  const taskXp = paid ? await awardXp(env, u.id, "task", completionId, t.xp) : 0;
   let streakXp = 0;
   let quests: CompleteResult["quests_advanced"] = [];
   let badges: CompleteResult["badges_earned"] = [];

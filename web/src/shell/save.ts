@@ -64,7 +64,7 @@ async function setUsername(name: unknown): Promise<void> {
  * Runs the steps for a signed-in user. `me` is the GET /api/auth/me answer.
  * `from` is the path to come back to after /age (`/?signed_in=1` or /start/account).
  */
-export async function saveThePlan(me: Me, from: string, onStep: (s: SaveStep) => void = () => undefined): Promise<SaveResult> {
+export async function saveThePlan(me: Me, from: string, onStep: (s: SaveStep) => void = () => undefined, onWait?: (waiting: boolean) => void): Promise<SaveResult> {
   if (isMock()) {
     clearOnboarding();
     return { go: "/app" };
@@ -106,7 +106,7 @@ export async function saveThePlan(me: Me, from: string, onStep: (s: SaveStep) =>
 
   // (4) Score, profile and the first plan.
   onStep("complete");
-  await api.post("/api/quiz/complete", undefined, { mode: "action" });
+  await api.post("/api/quiz/complete", undefined, { mode: "action", onWait });
 
   // (5) A username, if there is none yet.
   if (!me.profile.username && !me.user.username) {

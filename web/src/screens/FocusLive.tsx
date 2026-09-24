@@ -33,7 +33,7 @@ import { isMock } from "../data/mode";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
 import { roundsFor, useBreathClock } from "../lib/breath";
-import { useTitle } from "../router";
+import { arrivedByHistory, navigate, useTitle } from "../router";
 import "./Focus.css";
 
 type Phase =
@@ -63,8 +63,19 @@ export function FocusLive({ search }: { search: string }) {
   useTitle("Focus session");
   const length = useRef(readLength(search)).current;
   const [round, setRound] = useState(0);
-  const { view, retry } = useData<Started & { at: number }>(`focus-live:${round}`, (signal) => startFocus(length, signal).then((s) => ({ ...s, at: Date.now() })), search);
+  // BH-07: reached by Back / Forward / reload, the page never starts a session: it
+  // carries on with a running one, or goes to Focus. "Start again" is a tap.
+  const fromHistory = useRef(arrivedByHistory()).current;
+  const { view, retry } = useData<(Started & { at: number }) | null>(
+    `focus-live:${round}`,
+    (signal) => startFocus(length, signal, round === 0 && fromHistory).then((s) => (s ? { ...s, at: Date.now() } : null)),
+    search,
+  );
   const [running, setRunning] = useState<{ end: () => void } | null>(null);
+  const gone = view.status === "ready" && view.data === null;
+  useEffect(() => {
+    if (gone) navigate("/app/focus", { replace: true });
+  }, [gone]);
   return (
     <>
       <Header
@@ -79,7 +90,7 @@ export function FocusLive({ search }: { search: string }) {
       />
       <main class="fl-main">
         <DataView view={view} retry={retry} skeleton={skeleton}>
-          {(d) => <Live key={d.session.id} d={d} search={search} onRunning={setRunning} onAgain={() => setRound((n) => n + 1)} />}
+          {(d) => (d ? <Live key={d.session.id} d={d} search={search} onRunning={setRunning} onAgain={() => setRound((n) => n + 1)} /> : skeleton)}
         </DataView>
       </main>
     </>
@@ -231,8 +242,9 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
     return () => onRunning(null);
   }, [active]);
 
-  const doBreak = async (body: { kind: "pushups"; reps: number } | { kind: "breathing"; seconds: number }) => {
-    if (finishing.current) return;
+  /** Ends the session as a break. False when the save failed (the exercise screen offers Try again, BH-08). */
+  const doBreak = async (body: { kind: "pushups"; reps: number } | { kind: "breathing"; seconds: number }): Promise<boolean> => {
+    if (finishing.current) return false;
     finishing.current = true;
     setNote("");
     await closeOut();
@@ -242,13 +254,15 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
       const total = Number.isFinite(span) && span > 0 ? span : BREAK_MS;
       setPhase({ kind: "break", until: Date.now() + total, total });
       setToday((t) => (t ? { ...t, n: t.n + 1 } : t));
-      setNote(`+${r.break.xp_awarded || r.xp_awarded} XP.`);
+      setNote(r.break.xp_awarded || r.xp_awarded ? `+${r.break.xp_awarded || r.xp_awarded} XP.` : "");
+      return true;
     } catch (e) {
       finishing.current = false;
       failNote(e);
       // The session may have ended meanwhile: ask for its result; else heartbeats again.
       if (e instanceof ApiFailure && e.status === 409) void finish();
       else reopen();
+      return false;
     }
   };
 
@@ -258,7 +272,8 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
         <div class="fl-end">
           <h1 class="h2">Session done</h1>
           <p class="stat">+{phase.xp} XP</p>
-          <Button kind="p" href="/app/focus">
+          {/* BH-07: in place, so Back never lands on this finished session again. */}
+          <Button kind="p" onClick={() => navigate("/app/focus", { replace: true })}>
             Back to focus
           </Button>
         </div>
@@ -295,12 +310,12 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
     );
   }
   if (phase.kind === "exercise" && phase.what === "breathing") {
-    return <BreathBreak note={note} onDone={() => void doBreak({ kind: "breathing", seconds: BREATHING_S })} onBack={() => setPhase({ kind: "running" })} />;
+    return <BreathBreak note={note} onDone={() => doBreak({ kind: "breathing", seconds: BREATHING_S })} onBack={() => setPhase({ kind: "running" })} />;
   }
   if (phase.kind === "exercise") {
     return (
       <section class="tile fl-tile">
-        <PushUps onDone={(reps) => void doBreak({ kind: "pushups", reps })} onBack={() => setPhase({ kind: "running" })} />
+        <PushUps onDone={(reps) => doBreak({ kind: "pushups", reps })} onBack={() => setPhase({ kind: "running" })} />
         <Note text={note} />
       </section>
     );
@@ -337,9 +352,10 @@ function Live({ d, search, onRunning, onAgain }: LiveProps) {
   );
 }
 
-function PushUps({ onDone, onBack }: { onDone: (reps: number) => void; onBack: () => void }) {
+function PushUps({ onDone, onBack }: { onDone: (reps: number) => Promise<boolean>; onBack: () => void }) {
   const [n, setN] = useState(10);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
     <div class="fl-end">
       <p class="mono">Break</p>
@@ -352,12 +368,17 @@ function PushUps({ onDone, onBack }: { onDone: (reps: number) => void; onBack: (
         <Button
           kind="p"
           busy={busy ? "Saving" : null}
-          onClick={() => {
+          onClick={async () => {
             setBusy(true);
-            onDone(n);
+            const ok = await onDone(n);
+            // BH-08: a failed save gives the buttons back (Back, Try again); the note says why.
+            if (!ok) {
+              setBusy(false);
+              setFailed(true);
+            }
           }}
         >
-          Mark done
+          {failed ? "Try again" : "Mark done"}
         </Button>
       </div>
     </div>
@@ -365,9 +386,14 @@ function PushUps({ onDone, onBack }: { onDone: (reps: number) => void; onBack: (
 }
 
 /** The breathing break: the breathing block (6.28) for two minutes of box breathing. */
-function BreathBreak({ note, onDone, onBack }: { note: string; onDone: () => void; onBack: () => void }) {
+function BreathBreak({ note, onDone, onBack }: { note: string; onDone: () => Promise<boolean>; onBack: () => void }) {
   const rounds = roundsFor("box", BREATHING_S / 60);
-  const b = useBreathClock("box", rounds, true, onDone);
+  const [state, setState] = useState<"breathing" | "saving" | "failed">("breathing");
+  const save = async () => {
+    setState("saving");
+    setState((await onDone()) ? "saving" : "failed");
+  };
+  const b = useBreathClock("box", rounds, true, () => void save());
   return (
     <>
       <h1 class="vh">Breathing break</h1>
@@ -377,10 +403,22 @@ function BreathBreak({ note, onDone, onBack }: { note: string; onDone: () => voi
           Break · round {b.round} of {rounds}
         </p>
         <Note text={note} />
-        {!b.done && (
-          <Button kind="q" onClick={onBack}>
-            Back
-          </Button>
+        {state === "failed" ? (
+          // BH-08: the break was not saved: try again, or go back to the session.
+          <div class="cta">
+            <Button kind="q" onClick={onBack}>
+              Back
+            </Button>
+            <Button kind="p" onClick={() => void save()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          !b.done && (
+            <Button kind="q" onClick={onBack}>
+              Back
+            </Button>
+          )
         )}
       </section>
     </>

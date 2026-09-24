@@ -16,6 +16,7 @@ import type { YouData } from "../data/you";
 import { loadYou } from "../data/you";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
+import { DEV_SWITCHES } from "../data/mode";
 import * as sample from "../mock";
 import { useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
@@ -55,7 +56,7 @@ export function You({ search }: { search: string }) {
   const online = useOnline();
   return (
     <AppShell area="/app/you" note={view.status === "ready" && !online ? <Note text="OFFLINE. SHOWING WHAT LOADED LAST." /> : null}>
-      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={emptyYou()}>
+      <DataView view={view} retry={retry} skeleton={skeleton} emptyData={DEV_SWITCHES ? emptyYou() : undefined}>
         {(d) => <YouView d={d} />}
       </DataView>
     </AppShell>

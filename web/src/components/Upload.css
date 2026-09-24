@@ -11,3 +11,4 @@
   .up { height: 160px; }
   .up-add .muted { font-size: 15px; }
 }
+.up .note:not(:empty) { margin-top: 0; }

@@ -13,7 +13,7 @@ import { Chat, type ChatMessage } from "../components/Chat";
 import { Note } from "../components/Note";
 import { Sk, StateTile } from "../components/StateTile";
 import { ask, keep, loadChat, newThread, type ChatData, type Line } from "../data/chat";
-import { forcedState } from "../data/mode";
+import { DEV_SWITCHES, forcedState } from "../data/mode";
 import type { Thread } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -23,6 +23,7 @@ import { useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
 import { clean } from "../text";
 import "./CoachChat.css";
+import { useWait } from "../lib/wait";
 
 const skeleton = (
   <div class="sk-set">
@@ -48,7 +49,7 @@ export function CoachChat({ search }: { search: string }) {
   return (
     <AppShell area="/app/coach">
       <div class="cc">
-        <DataView view={view} retry={retry} skeleton={skeleton} limitSample={{ metric: "chat", limit: 60 }} emptyData={EMPTY}>
+        <DataView view={view} retry={retry} skeleton={skeleton} limitSample={{ metric: "chat", limit: 60 }} emptyData={DEV_SWITCHES ? EMPTY : undefined}>
           {(d) => <ChatView d={d} forced={forced === "limit" || forced === "coach" ? forced : null} onNew={() => setRound((n) => n + 1)} />}
         </DataView>
       </div>
@@ -62,6 +63,7 @@ function ChatView({ d, forced, onNew }: { d: ChatData; forced: "limit" | "coach"
   const [busy, setBusy] = useState<string | null>(null);
   const [block, setBlock] = useState<Failure | null>(forced === "limit" ? { kind: "limit", metric: "chat", limit: 60 } : forced === "coach" ? { kind: "coach" } : null);
   const [note, setNote] = useState("");
+  const wait = useWait();
   const ctl = useRef<AbortController | null>(null);
   // The latest thread and lines, for the unmount clean-up and for `keep`.
   const cur = useRef({ thread, lines });
@@ -91,8 +93,9 @@ function ChatView({ d, forced, onNew }: { d: ChatData; forced: "limit" | "coach"
     });
   };
 
-  const send = async (content: string) => {
-    if (busy) return;
+  /** False when nothing was said (the Chat puts the text back into the input). */
+  const send = async (content: string): Promise<boolean> => {
+    if (busy) return false;
     setNote("");
     setBusy("Sending");
     let t = thread;
@@ -125,16 +128,19 @@ function ChatView({ d, forced, onNew }: { d: ChatData; forced: "limit" | "coach"
       );
       if (!doneSeen) update((ls) => ls.map((l) => (l.id === cid ? { ...l, streaming: false, note: "Stopped." } : l)));
       ctl.current = null;
+      return true;
     } catch (e) {
       ctl.current = null;
-      if ((e as { name?: string })?.name === "AbortError") return;
+      if ((e as { name?: string })?.name === "AbortError") return true;
       const ui = failureOf(e);
+      wait.hold(ui);
       // Nothing was said: the question and the empty reply come back off the screen.
       if (e instanceof ApiFailure) update((ls) => ls.filter((l) => l.id !== uid && l.id !== cid));
       else update((ls) => ls.map((l) => (l.id === cid ? { ...l, streaming: false, note: "Stopped." } : l)));
       if (ui.kind === "limit" || ui.kind === "coach" || ui.kind === "offline") setBlock(ui);
       else if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
       else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+      return !(e instanceof ApiFailure);
     } finally {
       setBusy(null);
     }
@@ -169,7 +175,9 @@ function ChatView({ d, forced, onNew }: { d: ChatData; forced: "limit" | "coach"
         <Chat
           messages={shown}
           suggestions={d.suggestions.slice(0, 6)}
-          onSend={(t) => void send(t)}
+          onSend={send}
+          disabled={wait.waiting}
+          note={block ? undefined : note}
           busy={busy}
           blocked={blocked}
           empty={
@@ -180,7 +188,6 @@ function ChatView({ d, forced, onNew }: { d: ChatData; forced: "limit" | "coach"
           }
         />
       </div>
-      {note && <Note text={note} />}
     </>
   );
 }

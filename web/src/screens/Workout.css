@@ -5,6 +5,7 @@
 .wo-rest { display: grid; gap: 8px; }
 .wo-skip { display: flex; justify-content: center; }
 .wo-top .note:not(:empty) { margin-top: 0; }
+.wo-top > .btn { justify-self: start; }
 .wo-ex-head { display: grid; gap: 8px; padding: 16px 14px 4px; }
 .wo-ex-head h2 { font: 700 21px/1 var(--cond); letter-spacing: .04em; }
 .wo-sets td:first-child { width: 56px; }

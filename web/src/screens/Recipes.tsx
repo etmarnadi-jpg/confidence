@@ -28,6 +28,7 @@ import { AppShell } from "../shell/AppShell";
 import { clean, num } from "../text";
 import { isoDay } from "./Coach";
 import "./Recipes.css";
+import { useWait } from "../lib/wait";
 
 type Shown = { id: string; recipes: Recipe[]; saved: boolean; seen: string[] };
 
@@ -58,9 +59,10 @@ export function Recipes({ search }: { search: string }) {
   const [shown, setShown] = useState<Shown | null>(null);
 
   const ready = ingredients.trim().length >= 2 || !!photo;
+  const wait = useWait();
 
   const make = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || wait.waiting) return;
     setBusy("Making");
     setNote("");
     setFail(null);
@@ -71,6 +73,7 @@ export function Recipes({ search }: { search: string }) {
       setShown({ id: a.recipe_id, recipes: a.result.recipes, saved: false, seen: a.ingredients_seen ?? [] });
     } catch (e) {
       const ui = failureOf(e);
+      wait.hold(ui);
       if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
       else if (ui.kind !== "signin" && ui.kind !== "age") setFail(ui);
     } finally {
@@ -92,7 +95,7 @@ export function Recipes({ search }: { search: string }) {
             <Strip label="Goal" options={GOALS} value={goal} onChange={(v) => setGoal(v as RecipeGoal)} />
           </div>
           <div>
-            <Button kind="p" busy={busy} disabled={!ready} onClick={() => void make()}>
+            <Button kind="p" busy={busy} disabled={!ready || wait.waiting} onClick={() => void make()}>
               Make 3 recipes
             </Button>
           </div>

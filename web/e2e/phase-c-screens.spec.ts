@@ -144,7 +144,9 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     await expect(dlg.getByRole("heading", { name: "Add a quest" })).toBeVisible();
     await dlg.locator("#qs-title").fill("Two long walks");
     await dlg.getByRole("radio", { name: /Workouts/ }).click();
-    await dlg.getByRole("button", { name: "Target: less" }).click();
+    // 8.33 (fix round): the target is 3 to 100, so "less" is off at the default 3; one "more" → 4.
+    await expect(dlg.getByRole("button", { name: "Target: less" })).toBeDisabled();
+    await dlg.getByRole("button", { name: "Target: more" }).click();
     await shot(page, "sheet-quest-add-390", problems);
     await dlg.getByRole("button", { name: "Add quest" }).click();
     await expect(dlg).toHaveCount(0);
@@ -152,7 +154,7 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     await expect(questRow).toBeVisible();
     const qs = await (await page.request.get("/api/quests")).json();
     const mine = (qs.items as Array<{ key: string; title: string; metric: string; target: number; custom: boolean }>).find((q) => q.title === "Two long walks");
-    expect(mine).toMatchObject({ metric: "workouts", target: 2, custom: true });
+    expect(mine).toMatchObject({ metric: "workouts", target: 4, custom: true });
     await questRow.click();
     await expect(dlg.getByRole("heading", { name: "Two long walks" })).toBeVisible();
     await shot(page, "sheet-quest-view-390", problems);

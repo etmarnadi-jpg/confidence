@@ -5,7 +5,8 @@ import { readSession } from "./session";
 
 /** 401 unless a live session is presented (cookie `sid` or Bearer token). */
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const s = await readSession(c);
+  const read = c.get("sessionRead");
+  const s = read !== undefined ? read : await readSession(c);
   if (!s) return fail(c, "unauthorized", "Please sign in.");
   c.set("user", s.user);
   c.set("sessionId", s.sessionId);

@@ -80,6 +80,9 @@ same code: 647 checks passed, 0 failed, 0 skipped each. Live `/status` says
 - The email sender is Resend's onboarding address, which only delivers to the account
   owner. Real users need a domain of Ethan's in Resend.
 - Invite-only is on. Ethan makes codes with `POST /api/admin/invites`.
+- BH-11 (fix round, 24 Sep, accepted as is by FIX-SPEC B10): with invite-only on, the sign-in form tells
+  whether an email has an account (403 `invite_required` for a stranger, 200 for a member), because the
+  invite step of /start needs that answer.
 
 ---
 
@@ -1983,3 +1986,218 @@ minute.", Secondary "New prompt". (The Today focus line is §8.32's own copy.)
 - 2026-09-24T04:34:16.371Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 686 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 1ee8335407d8)
 
 PROGRESS: Phase G-manager checked by manager (24 Sep). Walk green 3 of 3, suite 686/686 (one earlier run 685/686, cause not captured). Independent bug hunt (BUGHUNT-2026-09-24.md, 40 findings) and the manager's fresh-user walk (MANAGER-WALK-2026-09-24.md) feed the fix round (FIX-SPEC-2026-09-24.md).
+
+- 2026-09-24T06:16:13.575Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 727 checks passed, 5 failed, 0 skipped — green run 0 in a row (code f8f886807aea)
+
+- 2026-09-24T06:25:13.446Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 730 checks passed, 1 failed, 0 skipped — green run 0 in a row (code f8f886807aea)
+
+- 2026-09-24T06:34:13.415Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 1 in a row (code f8f886807aea)
+
+- 2026-09-24T06:43:12.765Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 728 checks passed, 4 failed, 0 skipped — green run 0 in a row (code f8f886807aea)
+
+- 2026-09-24T06:52:13.115Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 725 checks passed, 6 failed, 0 skipped — green run 0 in a row (code 2176104a681d)
+
+- 2026-09-24T07:03:14.107Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 2176104a681d)
+
+- 2026-09-24T07:12:14.055Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 730 checks passed, 1 failed, 0 skipped — green run 0 in a row (code 2176104a681d)
+
+- 2026-09-24T07:21:13.096Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 1 in a row (code 241505eb1f20)
+
+- 2026-09-24T07:30:14.237Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 2 in a row (code 241505eb1f20)
+
+- 2026-09-24T07:39:12.843Z test run against confidence-test.etmarnadi.workers.dev: Phase G: 731 checks passed, 0 failed, 0 skipped — green run 3 in a row (code 241505eb1f20)
+
+---
+
+## Fix round 24 Sep: bug hunt and walk findings
+
+Builder's record, 24 September 2026. Spec: `../FIX-SPEC-2026-09-24.md` (items A1–A5, B6–B20, C), with
+`../BUGHUNT-2026-09-24.md`, `../MANAGER-WALK-2026-09-24.md` and `../FULL-BUILD-SPEC.md` 8.33–8.36.
+
+### What was fixed, per id
+- **BH-01, BH-06 (8.33, XP caps, backend).** New additive migration `0011_xp_caps.sql`: table `xp_caps`
+  (user, kind, local date, ref), one row per payment a daily cap counts; `takeXpSlot` in `src/lib/progress.ts`
+  takes a slot in one statement (`INSERT … SELECT … WHERE count < cap`), so deleting a task or workout gives no
+  slot back. In `USER_TABLES` (export, delete).
+  - Custom quests: `target` 3–100 (the body schema is picked by the body's shape, so the 400 names `target`);
+    the 150 XP event's ref is `custom:<week_start>:<metric>`, so a removed and re-made quest pays 0 (`questRef`).
+    Today's Add-a-quest stepper is 3–100, default 3.
+  - Breathing: a slot per session (3 a day); later sessions save with `xp_awarded` 0 and move no quest or
+    challenge (a plan task they complete is still completed). `minutes` may not exceed the minutes since the
+    previous session ended, rounded up (409 `conflict`, "That session is longer than the time since your last one.").
+  - Focus break: pays 10 and counts as a session only after 5 minutes of focus; earlier it still ends the
+    session (broken) with 0 XP and no count.
+  - Workouts: 40 XP and the count only with ≥ 1 set, ≥ 5 minutes, and a slot (2 a day, the workout's local day).
+  - User-made tasks (`custom = 1`): a slot per completion, 5 a day (the task's own date); later ones complete with 0.
+  - Response shapes unchanged. API.md conventions and the route comments say all of it.
+- **BH-02.** `outcome(c)` reads `winner` "me" | "opponent" | "tie" | null; tie and not-done → none. Mock and
+  `Challenge` type use the same values. API.md (GET /api/challenges) documents them.
+- **BH-03.** `startWorkout` returns a workout, `{ over }` (`?workout=` is finished or 404: the screen
+  replace-navigates to /app/train, nothing is posted) or `{ blocked }` (a routine asked for while another
+  workout is open: note "Finish or delete the open workout first." and Secondary "Open it"). An empty session
+  still carries on with the open one. The screen's data key includes the address, so "Open it" loads it.
+- **BH-04 (8.34).** `DEV_SWITCHES` (`VITE_DEV_ROUTES === "1"`) gates `readSwitches`, `isMock`, `forcedState`
+  and every forced-empty sample (You, Ranks, Settings, Chat). In the live build a Vite plugin
+  (`vite.config.ts`, `liveWithoutMock`) swaps `src/mock.ts` for a module of `undefined` exports; the home
+  page's look-file tiles moved to `src/content.ts` (live content, not sample data). `data/train.ts` no longer
+  reads the sample at module load.
+- **BH-05.** Chat textarea `maxLength` 2000; a send that failed with an API answer puts the text back into the
+  box. §1.4 rule: `plainMessage()` in `api.ts` turns zod's default texts into plain sentences for every field
+  error and note ("Check: Keep it under 2,000 characters."); the note line of a `fields` failure now reads
+  "Check: <sentence>".
+- **BH-07.** Focus live: "Back to focus" replace-navigates. The router records whether a screen came from
+  history (popstate, or a full load that was back_forward / reload); such a mount never POSTs a session: it
+  carries on with a running one (GET /api/focus/sessions) or replaces itself with /app/focus.
+- **BH-08.** A failed break save: push-ups clear busy, the button reads "Try again", Back works; the breathing
+  break shows Back and "Try again" after its save fails.
+- **BH-09, MW-2.** Quiz step 11 for imperial: "Height · FT" and "Height · IN", converted to cm; out-of-range
+  height, inches or weight shows a "Check: …" line and is not kept (`ftInToCm`, `heightCheck`, `weightCheck`).
+- **BH-10.** `myCode` only hands out a code with uses left; otherwise a fresh one is made.
+- **BH-11.** Accepted as is (FIX-SPEC B10); see Open decisions.
+- **BH-12.** Per-address limit on sign-in emails: 3 per fixed 15-minute window, D1 key `ml:<hmac of email>`,
+  429 `rate_limited` with `retry_after_seconds` and `Retry-After`. A test-bypass link (no mail) is not
+  counted. The hourly clean-up now keeps `rate_limits` rows 20 minutes (was 10).
+- **BH-13.** Completing a task on a day before `last_active_date` rebuilds current and longest from the done
+  days and freeze days of the last 400 days (`rebuildStreak`, never lowers); that day's streak XP is paid once.
+- **BH-14.** Friends Add with a sign-up code (redeem → `friend: null`): "That code is for signing up, not for
+  adding a friend."
+- **BH-15.** Settings goals in local state, updated at once; saves run one at a time with the latest set; a
+  failed save puts back the last saved set.
+- **BH-16.** One shared wait (`api.ts` keeps it, `lib/wait.ts` `useWait`): any 429 `rate_limited` turns the
+  actions off for N seconds (Scan, Voice, Recipes, Chat, Friends, Challenges, Settings, Admin, New plan, Sign in,
+  Account); 429 `busy` makes the button read "Waiting" on every model call (scan, voice, chat, recipes, and now
+  New plan and save-the-plan).
+- **BH-17, BH-18.** Recognition that ends by itself restarts (up to 40 times a take) keeping the words; on a
+  failure the words heard so far go into the typed box.
+- **BH-19.** Picker takes JPG, PNG, WebP; else the note "Pick a JPG, PNG or WebP photo."
+- **BH-20.** Legal text in plain words (Settings, Export my data / Delete my account; "only if you turn on
+  Save to my progress"; "one-way hash"); `updated` 2026-09-24.
+- **BH-21 (8.35).** Settings Account: Secondary "Sign out" (POST /api/auth/logout, then `/`) above "Sign out
+  everywhere". On each app load the browser's IANA zone is PATCHed silently when it differs from the profile's.
+- **MW-1.** Macro split bar and percentages by calories (P, C × 4, F × 9); labels keep grams.
+- **C:** BH-22 (password sign-in forgets the kept profile), BH-23 (Focus "Today n of goal" uses the saved goal),
+  BH-24 (a failed tick puts back only its task), BH-25 (/age shows a note on a 5xx), BH-26 (the ?invite= note
+  sits at the top of the hero), BH-27 (Ranks' today is the profile zone's day), BH-29 (future meal dates → 400),
+  BH-32 (unfriending declines open challenges; accepting re-checks friendship → 403), BH-34 (`/assets/*` runs
+  the Worker first; a missing file → 404 text/plain; `public/robots.txt`), BH-35 (sample emails on
+  example.com; the sample link uses `location.origin`), BH-36 (username shows the saved value; empty → put
+  back), BH-37 (8.36: "This week" / "All time"), BH-38 + MW-4 (hero label is today's date from the browser),
+  BH-39 (/start/account without answers → /start), BH-40 (in-memory bucket per user when signed in, 240/min;
+  the session read by the limiter is reused by requireAuth, no extra D1 read), MW-3
+  (`<meta name="mobile-web-app-capable">`).
+
+### Checks added (the id is in each test name)
+- `test/unit/fix-round.test.ts` (6): BH-13, BH-01, BH-06, BH-40, BH-12, BH-34.
+- `web/test/fix-round.test.ts` (13): BH-04, BH-03 ×2, BH-07, BH-09/MW-2, BH-14, BH-16, BH-17/18, BH-19, BH-21,
+  BH-27, BH-38/MW-4, MW-1; `web/test/api.test.ts` BH-05 (plain messages); `web/test/phase-f.test.ts` BH-02.
+- API suite section "fix round" (user X, deleted at the end): BH-01, BH-06, BH-10, BH-12, BH-13, BH-29,
+  BH-32, BH-34, BH-40, BH-20 (legal), plus X's deletion leaves 0 `xp_caps` rows.
+- `web/e2e/fix-round.spec.ts` (in `npm run e2e`): MW-3, BH-38, BH-39, BH-09, BH-21 (zone, Sign out), BH-24,
+  BH-23, BH-07, BH-08, BH-03, BH-05, BH-19, BH-37, BH-14, BH-16, BH-15, BH-36, BH-25, BH-26, BH-22; shots of
+  the changed screens in `web/shots/fix-round/`.
+
+### Verified (run and seen)
+- API suite `npm test -- --url https://confidence-test.etmarnadi.workers.dev --phase G` on the final Worker code
+  (fingerprint 241505eb1f20, test version 22e3eb73-…, same backend as the later front-end-only deploy
+  5f6c54dd-…): 731 passed, 0 failed, 0 skipped, three runs in a row (07:21, 07:30, 07:39 UTC; 448–538 s each),
+  R12 "no 1102" passed in each; live `/status` "Phase G: all checks passed (731 checks, 3 runs in a row)".
+  The 45 new checks include the whole "fix round" section (user X) and the adapted checks listed under
+  Deviations. Earlier runs on 24 Sep are in the run lines above: the red ones are explained under Deviations.
+- `npm test` in web/: 107 pass (14 new: `test/fix-round.test.ts` 13, BH-05 in `test/api.test.ts`; BH-02 in
+  `phase-f.test.ts` rewritten). `npm run test:unit` (backend): 62 pass (7 new in `test/unit/fix-round.test.ts`).
+  `tsc --noEmit` clean (web and backend). `node scripts/check-style.mjs`: 0 hits. `node ops/gen-api.ts --check`:
+  API.md up to date (135 routes, 0 hardening gaps).
+- `npm run e2e` (7 specs) after the last test deploy: phase-c-screens, phase-c, phase-d, phase-e, phase-f and walk
+  passed (12.2 min); fix-round failed there on a test-script race (it set local storage while /start was still
+  moving on to /start/invite); fixed in the spec, then `npx playwright test e2e/fix-round.spec.ts` passed twice
+  in a row (1.0 and 1.1 min), both users deleted (200, 200). The previous full run (before the last deploy,
+  which only moved the chat note line) had the other six green too, and fix-round green on its own.
+- The fix-round spec's log (last run): BH-38 hero "Thu 24 Sep · Day 23 of 66"; BH-39 /start/account → /start/invite;
+  BH-09 5 ft 10 in, 170 lb → {"height_cm":178,"weight_kg":77.1}; BH-21 profile zone Pacific/Auckland → UTC on app
+  load; BH-24; BH-23 "n of 7"; BH-08; BH-07 (both paths, no new POST); BH-03 (blocked → Open it; Back → Train,
+  1 workout, none open); BH-05; BH-19; BH-37; BH-14; BH-16 (Add off 3 s); BH-15 (two slow taps both saved);
+  BH-36; BH-25; BH-26 (note at y 120 of 844); BH-22 (KG, no LB); BH-21 Sign out (/, 401 here, the other session 200).
+- Shots of the changed screens, `web/shots/fix-round/` (20: 10 screens × 390 and 1440), looked at: marketing hero
+  and invite note, quiz 11 imperial with a Check line, focus break failed, workout blocked, chat Check line, food
+  upload note, Friends TOP 100 "All time", Friends sign-up-code note, Settings Account group. Fixed after looking:
+  the chat note sat under the phone tab bar at 390; it now sits inside the chat tile above the input.
+- BH-04: `web/dist` (live build) has 0 hits for SAM4821K, sam_4821, u-nora, "Lemon garlic", mail.com and the
+  chat sample questions, no `.map`, no Mac user's name, no `/home/`; `web/dist-test` still has them (the test
+  link keeps ?mock=1). `node scripts/live-build-check.mjs` against `vite preview` of `web/dist` (its /api
+  proxied to the test Worker), with a real test user: 25 screens opened, ?mock=1 and ?state=empty change
+  nothing, 0 page errors, 0 other-origin requests, user deleted 200.
+- Migrations: `0011_xp_caps.sql` applied to the TEST D1 and then the live D1 (both ✅).
+- Deployed: test Worker 5f6c54dd-effd-436c-be8b-7680861ac0d9, live Worker 85c059ba-aa3e-48ae-9698-eb06afd48545.
+  Live smoke (read-only, signed out): `/` 200 text/html, hero "Thu 24 Sep · Day 23 of 66"; `/app` → `/signin`
+  ("Sign in · Confidence"); `/?mock=1` then `/app` → `/signin`; `/app?state=empty` → `/signin`; `/api/health` ok,
+  both models online; `/status` 200; `/robots.txt` 200 text/plain; `/assets/nope.js` 404 text/plain;
+  `/dev/components` the 404 screen; privacy `updated` 2026-09-24 and no "/api/" in the page; live `/app` =
+  local `web/dist/index.html` (md5 1206d60a…); 0 other-origin requests, 0 page errors.
+- Test D1 after everything: 0 users with an @test.invalid email (0 users at all), 0 `xp_caps` rows, 0 `fx-`
+  magic links.
+
+### Deviations and choices
+- **"2,340" is still in `web/dist` once**: the home page hero's XP line ("Silver · 2,340 XP"), look-file content
+  shown on the live marketing page, now in `src/content.ts`. It is not sample data from `mock.ts` (every
+  mock.ts row is out of the live bundle). Removing it would change the home page's design: manager's call.
+- **D1 read retry (not in FIX-SPEC).** Runs 1, 2, 5 and 7 of the day failed on 500s. The Workers logs of the test
+  Worker (observability API) show each was `D1_ERROR: internal error; reference = …` on the request's first
+  query (e.g. 8 requests within one second at 06:50 UTC) — Cloudflare's side, the same kind as the unexplained
+  04:14Z failure before this round. `src/lib/db.ts` now tries a READ-ONLY statement (SELECT / WITH, nothing that
+  writes) again up to twice, 150 ms then 500 ms later; writes are never repeated; each try counts toward the
+  50-statement budget and is logged (`d1_retry`). In the three green runs it fired twice and both requests
+  succeeded. A write that meets the same error still answers 500.
+- **Suite harness:** `d1Query` tries `wrangler d1 execute` up to 3 times and prints why (runs 1 and 4 each had one
+  wrangler command fail, the command, not a check).
+- **Checks changed, not weakened (all in the suite unless named):** custom quest "target 1 → 201" became
+  "target 1 → 400 on target" + "target 3 → 201", and its completion uses progress 2 of 3 set in the TEST D1;
+  workouts w1, w2, w3 and focus session s10 get their start moved back 6 minutes (TEST D1) before finish/break,
+  so their XP asserts stand; before w3 (the 3rd workout that day) the day's two workout slots are freed in the
+  TEST D1 so "the 50th earns Fifty Workouts" still tests the badge rule (the cap has its own checks for user X);
+  breathing sessions 2 and 3 of user A get the previous session's end moved back 10 minutes; focus_minutes
+  range 73–76 → 79–82 (the break session now ran 6 minutes); legal "must include" `save: true` → the plain
+  phrases, plus a BH-20 check; R11's signed-in X-RateLimit-Limit 120 → 240 (BH-40). E2E: phase-c-screens'
+  quest target step now presses "more" (3 → 4; "less" is off at 3) and expects 4; phase-d and walk move the
+  workout (and phase-d the focus session) start back 6 minutes before finishing, then assert 40 / +10 as before.
+- The workout finish sheet still shows "+40" (the design's line); the server may now pay 0 (under 5 minutes, or
+  the day's third). The note after saving shows what was really paid.
+- User-made task and workout caps count per the item's own local date (the task's date, the workout's date);
+  breathing per today. A capped user-made task moves no quest (like a capped breathing session).
+- The late-day streak rebuild (BH-13) also pays that day's 20 streak XP once (every active day earns it, §6.2).
+- `/assets/*` now runs the Worker first (BH-34), so those requests count toward the 100,000 a day; the service
+  worker caches hashed files after the first visit.
+- The per-email sign-in limit counts only mail-sending requests; a test-bypass link is not counted.
+- Custom quest POST: the schema is picked by the body's shape (quest_key or not) instead of a zod union, so a
+  field error names its field.
+- Upload shows its note only when set (an empty note line would take 8 px from the 220 px tile).
+- BH-07: "from history" = a popstate, or (before any in-app navigation) a full load whose navigation type is
+  back_forward or reload. A reload of a running session carries on with it without a 409.
+- Screens shot for this round are the fix-round spec's own set (`web/shots/fix-round/`), not a re-run of
+  `npm run shots` (it has no per-screen filter; 24 minutes for all 255).
+- New small modules: `src/content.ts`, `src/lib/wait.ts`, `src/lib/macros.ts`, `src/lib/photo-types.ts`,
+  `web/e2e/d1.ts`, `web/scripts/live-build-check.mjs`, `test/unit/fix-round.test.ts`, `web/test/fix-round.test.ts`,
+  `web/e2e/fix-round.spec.ts`. No new tokens or components; `Chat` gained a `note` prop and `disabled`.
+
+### Copy I added (not word for word in the specs)
+Quiz: "Height · FT", "Height · IN", "Enter a height between 1 ft 8 in and 8 ft 6 in.", "Enter inches from 0 to 11.",
+"Enter a height between 50 and 260 cm.", "Enter a weight between 45 and 880 lb." / "Enter a weight between 20 and
+400 kg." Upload: "JPG, PNG or WebP. Kept only if you save it." Focus break: "Try again" (push-ups and breathing).
+Plain field sentences (`plainMessage`): "Keep it under N characters.", "Fill this in.", "Use at least N
+characters.", "Use exactly N characters.", "Use N or less.", "Use N or more.", "Use less than N.", "Use more than
+N.", "Pick at most N.", "Pick at least N.", "Use a whole number.", "Enter a valid email address.", "Pick one of the
+choices.", "Check this and try again." Server messages: "Pick a target of 3 or more.", "Too many sign-in emails to
+this address. Wait a few minutes and try again.", "You can only accept a challenge from a friend.", "That day has
+not come yet." (meals, same as body weight). Legal: "in Settings, Export my data and Settings, Delete my
+account", "stored only as a one-way hash", "A scan photo is stored **only if you turn on Save to my progress**.",
+"Settings, Export my data gives you everything the app holds about you, as one file.", "Settings, Delete my
+account deletes everything and every photo at once." (The other lines are FIX-SPEC's own.)
+
+### Not verified
+- The D1 internal errors themselves: their cause is Cloudflare's; the retry covers reads only, a write hit by one
+  still answers 500 (seen once: GET /api/auth/verify at 06:10 UTC, run 1).
+- BH-18 on a real phone (Android Chrome / iOS Safari ending recognition after a pause): only the unit test with a
+  fake recogniser. BH-17 likewise.
+- BH-16 "Waiting" on New plan and save-the-plan with a real 429 `busy` (the model was never busy in these runs).
+- BH-12 with real mail (the test Worker has no Resend key; only the count and the 429 were seen).
+- The live site signed in (the live Worker has no bypass; only the signed-out smoke above).
+- MW-1 in the browser with a real food scan (unit test only; the e2e scans in phase-e do not assert the split).

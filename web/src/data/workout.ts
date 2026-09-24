@@ -81,16 +81,32 @@ async function resume(id: string, signal: AbortSignal) {
   return { workout: w.workout, routine, sets: w.sets };
 }
 
+/**
+ * What opening the live screen came to (BH-03):
+ * - a workout to show (started, or resumed);
+ * - `over`: `?workout=` points at a finished or deleted workout (Back after "Save
+ *   workout"): the screen replaces itself with /app/train and never starts one;
+ * - `blocked`: a routine was asked for while another workout is open (409): the
+ *   screen says so and offers to open that one.
+ */
+export type Started = LiveWorkout | { over: true } | { blocked: string };
+
 /** Starts a workout (or resumes the open one: the API allows one at a time). */
-export async function startWorkout(how: StartHow, signal: AbortSignal): Promise<LiveWorkout> {
+export async function startWorkout(how: StartHow, signal: AbortSignal): Promise<Started> {
   const shared = await common(signal);
   if (isMock()) {
     const pick = how.routine ?? (how.next ? nextRoutine(sample.routines.items as Routine[])?.id ?? null : null);
     return { ...clone(mockStart(pick)), ...shared };
   }
   if (how.workout) {
-    const r = await resume(how.workout, signal);
-    if (!r.workout.ended_at) return { ...r, ...shared };
+    // A history entry never creates a workout: resume it, or leave.
+    try {
+      const r = await resume(how.workout, signal);
+      return r.workout.ended_at ? { over: true } : { ...r, ...shared };
+    } catch (e) {
+      if (e instanceof ApiFailure && e.status === 404) return { over: true };
+      throw e;
+    }
   }
   let routineId = how.routine ?? null;
   if (!routineId && how.next) {
@@ -101,9 +117,11 @@ export async function startWorkout(how: StartHow, signal: AbortSignal): Promise<
     const r = await api.post<{ workout: Workout; routine: Routine | null; sets: WorkoutSet[] }>("/api/workouts", routineId ? { routine_id: routineId } : {}, { signal, mode: "load" });
     return { ...r, ...shared };
   } catch (e) {
-    // One open workout at a time: 409 carries its id; carry on with that one.
+    // One open workout at a time: 409 carries its id. An empty session carries on with
+    // that one; a routine never silently becomes another workout (BH-03).
     const open = e instanceof ApiFailure && e.status === 409 ? (e.body?.workout_id as string | undefined) : undefined;
     if (!open) throw e;
+    if (routineId) return { blocked: open };
     return { ...(await resume(open, signal)), ...shared };
   }
 }

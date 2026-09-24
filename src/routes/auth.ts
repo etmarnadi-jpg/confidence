@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
-import { hashPassword, randomToken, safeEqual, verifyPassword } from "../lib/crypto";
+import { hashPassword, hmacHex, randomToken, safeEqual, verifyPassword } from "../lib/crypto";
+import { takeEmailLink } from "../lib/ratelimit";
 import { sendEmail } from "../lib/email";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
@@ -51,6 +52,20 @@ auth.post("/api/auth/magic-link", async (c) => {
     if (!ok) return fail(c, "invite_required", "Sign-up needs a valid invite code right now.");
   }
 
+  // Test Worker only: the link comes back in the body instead of by email.
+  const bypassHeader = c.req.header("x-test-bypass");
+  const bypass = !!(env.TEST_MAGIC_BYPASS && bypassHeader && safeEqual(bypassHeader, env.TEST_MAGIC_BYPASS));
+  // BH-12: at most 3 sign-in emails per address in 15 minutes (a link that comes back
+  // in the body on the test Worker sends no mail and is not counted).
+  if (!bypass) {
+    const lim = await takeEmailLink(env.DB, (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32));
+    if (!lim.ok) {
+      const res = fail(c, "rate_limited", "Too many sign-in emails to this address. Wait a few minutes and try again.", { retry_after_seconds: lim.retryAfter });
+      res.headers.set("Retry-After", String(lim.retryAfter));
+      return res;
+    }
+  }
+
   const token = randomToken();
   const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60_000).toISOString();
   await env.DB.prepare(
@@ -62,11 +77,7 @@ auth.post("/api/auth/magic-link", async (c) => {
 
   const verifyUrl = `${env.APP_ORIGIN}/api/auth/verify?token=${token}`;
 
-  // Test Worker only: the link comes back in the body instead of by email.
-  const bypass = c.req.header("x-test-bypass");
-  if (env.TEST_MAGIC_BYPASS && bypass && safeEqual(bypass, env.TEST_MAGIC_BYPASS)) {
-    return c.json({ sent: true, verify_url: verifyUrl });
-  }
+  if (bypass) return c.json({ sent: true, verify_url: verifyUrl });
 
   const sent = await sendEmail(
     env,

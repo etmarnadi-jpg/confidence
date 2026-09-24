@@ -20,7 +20,7 @@ import { Tag } from "../components/Tag";
 import { WeekBars } from "../components/WeekBars";
 import { XpLine } from "../components/XpLine";
 import { Button } from "../components/Button";
-import { marketing as m } from "../mock";
+import { marketing as m } from "../content";
 import { useTitle } from "../router";
 import { onInvite, readLanding } from "../shell/landing";
 import { siteNav } from "../shell/site";
@@ -47,7 +47,9 @@ export function Marketing({ search }: { search: string }) {
       <main>
         <section id="score" class="row hero">
           <div class="tile hero-l">
-            <p class="mono">{m.dateLine}</p>
+            <p class="mono">{m.dateLine()}</p>
+            {/* BH-26: the note after an ?invite= redeem shows at the top, where it is seen. */}
+            {note && <Note id="note" text={note} />}
             <h1 class="display">
               Confidence,
               <br />
@@ -135,7 +137,6 @@ export function Marketing({ search }: { search: string }) {
           <div>
             <h2>Free. No card. No trial.</h2>
             <p>Three minutes of questions, then your first plan and your first score.</p>
-            <Note id="note" text={note} />
           </div>
           <Button kind="p" href="/start">
             Take the 3-minute quiz

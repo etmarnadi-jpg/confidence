@@ -48,7 +48,8 @@ async function cleanup(env: Env, now: Date): Promise<Record<string, number>> {
     ["sessions_expired", env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(iso)],
     ["magic_links_old", env.DB.prepare("DELETE FROM magic_links WHERE expires_at <= ?").bind(ago(86_400_000))],
     ["usage_counters_old", env.DB.prepare("DELETE FROM usage_counters WHERE date < ?").bind(keepFrom)],
-    ["rate_limits_old", env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(ago(600_000))],
+    // 20 minutes: the per-email sign-in windows (BH-12) are 15 minutes long.
+    ["rate_limits_old", env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(ago(1_200_000))],
     ["inflight_expired", env.DB.prepare("DELETE FROM inflight WHERE expires_at <= ?").bind(iso)],
     ["moderation_cache_expired", env.DB.prepare("DELETE FROM moderation_cache WHERE expires_at <= ?").bind(iso)],
     ["notifications_old", env.DB.prepare("DELETE FROM notifications WHERE created_at < ?").bind(ago(90 * 86_400_000))],

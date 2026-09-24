@@ -22,6 +22,7 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deleteUser, email } from "./flow.ts";
 import { newUser, shot, size, STATES, watch, WIDTHS, xpOnToday } from "./watch.ts";
+import { startedAgo } from "./d1.ts";
 
 const OUT = "shots/phase-d";
 const PHOTO = fileURLToPath(new URL("../../test/fixtures/physique-1.jpg", import.meta.url));
@@ -84,6 +85,8 @@ test("Phase D: workout, break, breathing from a task, Train extras, screenshots"
     await size(page, 1440);
     await shot(page, OUT, "sheet-finish-1440", problems);
     await size(page, 390);
+    // Fix round (8.33): a workout pays 40 XP only after 5 minutes: its start moves back 6 (TEST D1).
+    startedAgo("workouts", new URL(page.url()).searchParams.get("workout") ?? "", 360);
     const fin = page.waitForResponse((r) => /\/api\/workouts\/[^/]+\/finish$/.test(new URL(r.url()).pathname));
     await dlg.getByRole("button", { name: "Save workout" }).click();
     const finish = await (await fin).json();
@@ -96,8 +99,10 @@ test("Phase D: workout, break, breathing from a task, Train extras, screenshots"
 
     // ------------------------------------------------------------ 2. focus break
     await page.goto("/app/focus");
+    const started = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/focus/sessions" && r.request().method() === "POST");
     await page.locator(".fc-top").getByRole("link", { name: "Start session" }).click();
     await page.waitForURL(/\/app\/focus\/live/);
+    const focusId: string = (await (await started).json()).session.id;
     await expect(page.getByRole("button", { name: "Take a break" })).toBeVisible();
     await page.getByRole("button", { name: "Take a break" }).click();
     await expect(dlg.getByRole("heading", { name: "Take a break" })).toBeVisible();
@@ -108,6 +113,8 @@ test("Phase D: workout, break, breathing from a task, Train extras, screenshots"
     await dlg.getByRole("radio", { name: /10 push-ups/ }).click();
     await expect(page.getByRole("heading", { name: "10 push-ups" })).toBeVisible();
     await shot(page, OUT, "focus-live-pushups-390", problems);
+    // Fix round (8.33): a break pays 10 XP only after 5 minutes of focus: the start moves back 6 (TEST D1).
+    startedAgo("focus_sessions", focusId, 360);
     const brk = page.waitForResponse((r) => /\/api\/focus\/sessions\/[^/]+\/breaks$/.test(new URL(r.url()).pathname));
     await page.getByRole("button", { name: "Mark done" }).click();
     const br = await brk;

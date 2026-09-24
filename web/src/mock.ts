@@ -3,65 +3,9 @@
 // Screens never import this directly: they go through src/data/<screen>.ts,
 // which reads it when `?mock=1` is on.
 
-export const marketing = {
-  dateLine: "Wed 23 Sep · Day 23 of 66",
-  score: 71,
-  delta: 4,
-  bars: { fitness: 78, mindset: 70, social: 64, looks: 59 },
-  facts: [
-    { value: "120", caption: "daily tasks" },
-    { value: "66", caption: "day programs" },
-    { value: "7", caption: "coach tools" },
-    { value: "$0", caption: "no card, no trial" },
-  ],
-  today: [
-    {
-      slot: "Morning",
-      tasks: [
-        { title: "Wake at the same time", min: 1, xp: 15, done: true },
-        { title: "Make your bed", min: 2, xp: 10, done: true },
-        { title: "Protein breakfast", min: 10, xp: 15, done: true },
-      ],
-    },
-    {
-      slot: "Afternoon",
-      tasks: [
-        { title: "Casual conversation", min: 10, xp: 30, done: true },
-        { title: "Firm greeting", min: 5, xp: 15, done: false },
-        { title: "Self-talk check", min: 5, xp: 15, done: false },
-      ],
-    },
-    {
-      slot: "Evening",
-      tasks: [
-        { title: "Core circuit", min: 10, xp: 25, done: false },
-        { title: "4-7-8 breathing", min: 3, xp: 15, done: false },
-        { title: "Plan tomorrow's outfit", min: 5, xp: 15, done: false },
-      ],
-    },
-  ],
-  summary: { left: "4 of 9 done", right: "70 / 155 XP · 45%" },
-  week: { values: [100, 86, 45, null, null, null, null] as Array<number | null>, labels: ["M", "T", "W", "T", "F", "S", "S"], today: 2, aria: "Completion by day: Monday 100 percent, Tuesday 86, Wednesday 45 so far" },
-  weekKv: [
-    { label: "Streak", value: "23 days" },
-    { label: "XP this week", value: "1,140" },
-    { label: "Workouts", value: "3 of 4" },
-    { label: "Focus kept", value: "2h 50m" },
-  ],
-  ranks: [
-    { lvl: "01", name: "Rookie", xp: "0", motto: "First steps" },
-    { lvl: "02", name: "Bronze", xp: "500", motto: "Showing up" },
-    { lvl: "03", name: "Silver", xp: "1,500", motto: "Habits daily", you: true },
-    { lvl: "04", name: "Gold", xp: "3,000", motto: "Weeks of work" },
-    { lvl: "05", name: "Pro", xp: "5,000", motto: "Discipline over mood" },
-    { lvl: "06", name: "Elite", xp: "8,000", motto: "Months strong" },
-    { lvl: "07", name: "Prime", xp: "12,000", motto: "Built, not born" },
-    { lvl: "08", name: "Titan", xp: "15,000", motto: "Half-year consistency" },
-    { lvl: "09", name: "Legendary", xp: "25,000", motto: "Nine months unbroken" },
-    { lvl: "10", name: "Mythic", xp: "52,000", motto: "One-year consistency" },
-  ],
-  xpLine: { rank: "Silver", xp: "2,340 XP", pct: 56, next: "660 to Gold" },
-};
+// The home page's sample tiles (look-file content shown on the LIVE site) live in
+// src/content.ts; re-exported here for the dev components page.
+export { marketing } from "./content.ts";
 
 export const legal = {
   terms: {
@@ -820,7 +764,7 @@ export const statsOverview = (() => {
 
 /** GET /api/auth/me (profile included) for the sample user, Sam. */
 export const me = {
-  user: { id: "u-sam", email: "sam@mail.com", username: "sam_4821", age_confirmed: true, is_admin: true, created_at: "2026-09-01T07:00:00.000Z" },
+  user: { id: "u-sam", email: "sam@example.com", username: "sam_4821", age_confirmed: true, is_admin: true, created_at: "2026-09-01T07:00:00.000Z" },
   profile: {
     name: "Sam",
     username: "sam_4821",
@@ -846,7 +790,7 @@ export const me = {
 };
 
 /** GET /api/invite. */
-export const invite = { code: "SAM4821K", link: "https://confidence.etmarnadi.workers.dev/?invite=SAM4821K", uses: 3, max_uses: 10 };
+export const invite = { code: "SAM4821K", link: `${typeof location === "undefined" ? "" : location.origin}/?invite=SAM4821K`, uses: 3, max_uses: 10 };
 
 /** GET /api/friends. */
 export const friends = {
@@ -887,7 +831,7 @@ export const globalBoard = {
   ].map(([username, rank_name, xp]) => ({ username: username as string, rank_name: rank_name as string, xp: xp as number })),
 };
 
-const CH = (id: string, quest_key: string, title: string, target: number, status: string, direction: "sent" | "received", mine: number, theirs: number, who: [string, string], winner: string | null = null, week_start = "2026-09-21") => ({
+const CH = (id: string, quest_key: string, title: string, target: number, status: string, direction: "sent" | "received", mine: number, theirs: number, who: [string, string], winner: "me" | "opponent" | "tie" | null = null, week_start = "2026-09-21") => ({
   id,
   quest_key,
   title,
@@ -899,7 +843,7 @@ const CH = (id: string, quest_key: string, title: string, target: number, status
   me: { progress: mine },
   opponent: { id: who[0], username: who[1], progress: theirs },
   winner,
-  xp_awarded: winner === "u-sam" ? 100 : 0,
+  xp_awarded: winner === "me" ? 100 : 0,
   settled_at: status === "done" ? "2026-09-21T14:00:00.000Z" : null,
   created_at: "2026-09-21T09:00:00.000Z",
 });
@@ -915,8 +859,8 @@ export const challenges = {
     CH("c4", "scans_1", "1 coach scan", 1, "pending", "sent", 0, 0, ["u-leo", "leo_0907"]),
   ],
   history: [
-    CH("c5", "tasks_10", "10 tasks done", 10, "done", "sent", 12, 9, ["u-priya", "priya_2210"], "u-sam", "2026-09-14"),
-    CH("c6", "workouts_3", "3 workouts", 3, "done", "received", 2, 3, ["u-maya", "maya_5531"], "u-maya", "2026-09-14"),
+    CH("c5", "tasks_10", "10 tasks done", 10, "done", "sent", 12, 9, ["u-priya", "priya_2210"], "me", "2026-09-14"),
+    CH("c6", "workouts_3", "3 workouts", 3, "done", "received", 2, 3, ["u-maya", "maya_5531"], "opponent", "2026-09-14"),
   ],
 };
 
@@ -950,12 +894,12 @@ export const adminInvites = {
 /** GET /api/admin/users: newest first. */
 export const adminUsers = {
   items: [
-    ["u-nora", "nora@mail.com", "nora_3380", "2026-09-22T19:00:00.000Z", "2026-09-23T07:10:00.000Z", 160, "Rookie"],
-    ["u-theo", "theo@mail.com", "theo_1204", "2026-09-21T08:00:00.000Z", "2026-09-23T06:40:00.000Z", 9120, "Elite"],
-    ["u-maya", "maya@mail.com", "maya_5531", "2026-09-12T09:00:00.000Z", "2026-09-22T21:00:00.000Z", 890, "Bronze"],
-    ["u-leo", "leo@mail.com", "leo_0907", "2026-09-05T18:00:00.000Z", "2026-09-23T06:55:00.000Z", 1980, "Silver"],
-    ["u-priya", "priya@mail.com", "priya_2210", "2026-09-03T12:00:00.000Z", "2026-09-23T07:20:00.000Z", 4210, "Gold"],
-    ["u-sam", "sam@mail.com", "sam_4821", "2026-09-01T07:00:00.000Z", "2026-09-23T07:30:00.000Z", 2340, "Silver"],
+    ["u-nora", "nora@example.com", "nora_3380", "2026-09-22T19:00:00.000Z", "2026-09-23T07:10:00.000Z", 160, "Rookie"],
+    ["u-theo", "theo@example.com", "theo_1204", "2026-09-21T08:00:00.000Z", "2026-09-23T06:40:00.000Z", 9120, "Elite"],
+    ["u-maya", "maya@example.com", "maya_5531", "2026-09-12T09:00:00.000Z", "2026-09-22T21:00:00.000Z", 890, "Bronze"],
+    ["u-leo", "leo@example.com", "leo_0907", "2026-09-05T18:00:00.000Z", "2026-09-23T06:55:00.000Z", 1980, "Silver"],
+    ["u-priya", "priya@example.com", "priya_2210", "2026-09-03T12:00:00.000Z", "2026-09-23T07:20:00.000Z", 4210, "Gold"],
+    ["u-sam", "sam@example.com", "sam_4821", "2026-09-01T07:00:00.000Z", "2026-09-23T07:30:00.000Z", 2340, "Silver"],
   ].map(([id, email, username, created_at, last_seen_at, xp, rank_name]) => ({
     id: id as string,
     email: email as string,

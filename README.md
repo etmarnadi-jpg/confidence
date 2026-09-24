@@ -123,9 +123,12 @@ with the same code first (`npm run deploy:test` in the app folder).
 Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `npm run deploy`
 (builds `web/dist`). The edge serves the new files within about a minute.
 
-- Review switches: `?mock=1` (kept for the visit; `?mock=0` turns it off) reads `src/mock.ts`
-  instead of the API; `?state=loading|empty|error|limit|offline|coach` shows that state in
-  every data view.
+- Review switches, TEST build only (`VITE_DEV_ROUTES=1`: `npm run dev`, `web/dist-test`, the
+  test Worker; FULL-BUILD-SPEC 8.34): `?mock=1` (kept for the visit; `?mock=0` turns it off)
+  reads `src/mock.ts` instead of the API; `?state=loading|empty|error|limit|offline|coach`
+  shows that state in every data view. The live build ignores both, and `vite.config.ts`
+  swaps `src/mock.ts` for an empty module there, so no sample row is in `web/dist`. The home
+  page's look-file tiles live in `src/content.ts`.
 - Service worker `sw.js` is written after each build from the files the build produced; it
   never answers `/api`, `/api/*` or `/status`. Manifest: `start_url` `/app`, `scope` `/`.
 - Fonts: the 7 files of Barlow Condensed, IBM Plex Mono and Barlow in `web/public/fonts`.
@@ -133,18 +136,22 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
 
 ## Free-plan budgets (Phase A)
 
-- **Requests.** Only `/api`, `/api/*` and `/status` run the Worker and count toward the
-  100,000 Worker requests a day. Every other path is a static asset from the build (an
-  unknown path gets `index.html`); asset requests that never reach the Worker are free and
-  unlimited.
+- **Requests.** Only `/api`, `/api/*`, `/status` and (fix round, BH-34) `/assets/*` run the
+  Worker and count toward the 100,000 Worker requests a day. `/assets/*` runs it so a
+  missing hashed file answers 404 instead of the page; the service worker caches those files
+  after the first visit. Every other path is a static asset from the build (an unknown path
+  gets `index.html`; `/robots.txt` is a real file); asset requests that never reach the
+  Worker are free and unlimited.
 - **D1 statements.** 50 per Worker invocation. Every request log line carries `d1` = the
   statements that request ran (`GET /api/plan/today` must stay ≤ 20; the suite checks it
   through `wrangler tail`).
 - **D1 writes.** 100,000 rows a day. Rate limiting writes to D1 only for the `auth` bucket
   (magic-link, verify, login: 10/min per IP) and the `model` bucket (scans, voice, chat
-  messages, recipes, plan generate: 120/min per IP). Every other route uses an in-memory
-  token bucket per Worker isolate, 120/min per IP: **best effort** (each isolate counts on
-  its own and forgets when it is recycled), no D1 write.
+  messages, recipes, plan generate: 120/min per IP), and sign-in emails per address (3 per
+  15 minutes, key `ml:<email hash>`, BH-12). Every other route uses an in-memory token
+  bucket per Worker isolate: 240/min per user with a session, 120/min per IP without one
+  (BH-40): **best effort** (each isolate counts on its own and forgets when it is recycled),
+  no D1 write.
 - **Photos.** D1 is 500 MB per database; photos get a 400 MB budget. A photo is at most
   400 KB (the client resizes to 1024 px JPEG q75, 100–300 KB), an avatar at most 200 KB
   (256 × 256 JPEG q80). Each user keeps at most 24 progress photos and 24 saved scan

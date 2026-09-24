@@ -44,6 +44,8 @@ meals.post("/api/meals", async (c) => {
   const userId = c.get("userId");
   const u = await userCtx(c.env, userId);
   const date = input.date ?? todayFor(u);
+  // BH-29: like body weight, a meal cannot be logged for a day that has not come yet.
+  if (date > todayFor(u)) return fail(c, "validation_failed", "That day has not come yet.", { fields: ["date"] });
   let row: Omit<MealRow, "id" | "logged_at">;
   if ("scan_id" in input) {
     const s = await c.env.DB.prepare("SELECT kind, result FROM scans WHERE id = ? AND user_id = ? AND deleted_at IS NULL")

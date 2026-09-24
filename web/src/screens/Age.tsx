@@ -43,6 +43,8 @@ export function Age() {
       if (ui.kind === "offline") setOffline(true);
       else if (ui.kind === "note") setNote(ui.text);
       else if (ui.kind === "fields") setNote(ui.text);
+      // BH-25: a 5xx (or anything else) says so; the button comes back.
+      else if (ui.kind === "error" || ui.kind === "coach" || ui.kind === "notfound") setNote(ui.kind === "error" && ui.text ? ui.text : "That did not load. Your data is safe.");
       setBusy(false);
     }
   };

@@ -8,6 +8,8 @@
 .qz-act .sp { flex: 1; }
 .qz-pre { display: none; }
 .qz-hw { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+/* Imperial height: feet and inches side by side (BH-09). */
+.qz-ft { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .qz-no { color: var(--text); }
 @media (min-width: 1101px) {
   .qz-row { grid-template-columns: 7fr 5fr; }

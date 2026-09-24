@@ -11,12 +11,16 @@ import { Note } from "../components/Note";
 import { Sheet } from "../components/Sheet";
 import { LIMIT_SENTENCE } from "../components/StateTile";
 import { loadPlanNote, newPlan } from "../data/today";
+import { busyLabel, useWait } from "../lib/wait";
 
 type Props = { onClose: () => void; onDone: () => Promise<void> };
 
 export function PlanSheet({ onClose, onDone }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // BH-16: "Waiting" while the model is busy and the call waits to try again.
+  const [label, setLabel] = useState("Planning");
+  const { waiting } = useWait();
   const [note, setNote] = useState("");
   const [limit, setLimit] = useState<number | null>(null);
   useEffect(() => {
@@ -34,7 +38,7 @@ export function PlanSheet({ onClose, onDone }: Props) {
     setBusy(true);
     setNote("");
     try {
-      await newPlan(text);
+      await newPlan(text, busyLabel(setLabel, "Planning"));
       await onDone();
       onClose();
     } catch (e) {
@@ -58,7 +62,7 @@ export function PlanSheet({ onClose, onDone }: Props) {
             Cancel
           </Button>
           <span class="dlg-sp" />
-          <Button kind="p" disabled={limit !== null} busy={busy ? "Planning" : null} onClick={make}>
+          <Button kind="p" disabled={limit !== null || waiting} busy={busy ? label : null} onClick={make}>
             Make a new plan
           </Button>
         </>

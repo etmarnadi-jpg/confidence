@@ -82,6 +82,13 @@ export async function setPassword(password: string): Promise<void> {
   await api.post("/api/auth/password", { password }, { mode: "action" });
 }
 
+/** 8.35 (BH-21): this device only. POST /api/auth/logout; the page then goes to `/`. */
+export async function signOut(): Promise<void> {
+  if (isMock()) return;
+  await api.post("/api/auth/logout", undefined, { mode: "action" });
+  forgetProfile();
+}
+
 export async function signOutEverywhere(): Promise<number> {
   if (isMock()) return 2;
   const r = await api.post<{ sessions_ended: number }>("/api/auth/logout-all", undefined, { mode: "action" });

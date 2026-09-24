@@ -8,7 +8,7 @@ import { nowIso, ulid } from "../lib/ids";
 import { addDays, mondayOf } from "../lib/dates";
 import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx, type UserCtx } from "../lib/plans";
-import { advanceQuests, awardXp, checkBadges, ensureQuests, xpTotal } from "../lib/progress";
+import { advanceQuests, awardXp, checkBadges, ensureQuests, takeXpSlot, xpTotal } from "../lib/progress";
 import { rankFor, XP } from "../lib/xp";
 import { checkTaskDate, completeTask, loadTask, rankOut, type CompleteResult } from "../lib/tasks";
 import {
@@ -25,6 +25,10 @@ export const focus = new Hono<AppEnv>();
 gate(focus, "/api/focus", "/api/breathing");
 
 const length = z.union([z.literal(25), z.literal(50), z.literal(90)]);
+/** 8.33: seconds of focus before a break pays and counts. */
+export const BREAK_MIN_FOCUS_S = 5 * 60;
+/** 8.33: breathing sessions a day that pay XP and count toward quests and challenges. */
+export const BREATHING_PER_DAY = 3;
 const DEFAULTS = { daily_goal: 6, default_length: 25 };
 
 // ------------------------------------------------------------------ settings
@@ -216,7 +220,7 @@ focus.post("/api/focus/sessions/:id/abandon", async (c) => {
   return c.json({ session: sessionOut(await loadSession(c.env, userId, s.id)) });
 });
 
-// POST /api/focus/sessions/:id/breaks { kind, reps?, seconds? } → break row, xp 10, exercises_done+1, session broken, break_until
+// POST /api/focus/sessions/:id/breaks { kind, reps?, seconds? } → break row, xp 10, exercises_done+1, session broken, break_until. 8.33: only after 5 minutes of focus does the break pay 10 XP and count as a session (quests, challenges); an earlier break ends the session with 0 XP and no count.
 const breakBody = z
   .object({
     kind: z.enum(["pushups", "breathing"]),
@@ -251,12 +255,17 @@ focus.post("/api/focus/sessions/:id/breaks", async (c) => {
   )
     .bind(id, s.id, u.id, input.kind, input.reps ?? null, input.seconds ?? null, today, now, endedAt, now, now)
     .run();
-  const xp = await awardXp(env, u.id, "focus_break", id, XP.focus_break);
-  await env.DB.batch([
-    env.DB.prepare("UPDATE focus_breaks SET xp_awarded = ? WHERE id = ?").bind(xp, id),
-    env.DB.prepare("UPDATE focus_sessions SET xp_awarded = ? WHERE id = ?").bind(xp, s.id),
-  ]);
-  const { quests, badges } = await afterSession(env, u, s.date);
+  // 8.33: the break pays 10 XP and counts as a session (quests, challenges) only after
+  // 5 minutes of focus; an earlier break still ends the session, with 0 XP and no count.
+  const counts = elapsed >= BREAK_MIN_FOCUS_S;
+  const xp = counts ? await awardXp(env, u.id, "focus_break", id, XP.focus_break) : 0;
+  if (xp > 0) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE focus_breaks SET xp_awarded = ? WHERE id = ?").bind(xp, id),
+      env.DB.prepare("UPDATE focus_sessions SET xp_awarded = ? WHERE id = ?").bind(xp, s.id),
+    ]);
+  }
+  const { quests, badges } = counts ? await afterSession(env, u, s.date) : { quests: [], badges: [] };
   const awarded = xp + quests.reduce((a, q) => a + q.xp_awarded, 0) + badges.reduce((a, b) => a + b.xp_awarded, 0);
   const after = before + awarded;
   return c.json(
@@ -325,6 +334,7 @@ focus.get("/api/focus/journey", async (c) => {
 
 // ------------------------------------------------------------------ breathing
 
+// POST /api/breathing/sessions { pattern, minutes, plan_task_id? } → the session (and the task it completes). 8.33: XP and the quest / challenge count only for the first 3 sessions of the user's day (later ones save with xp_awarded 0); `minutes` may not exceed the whole minutes (rounded up) since the previous session ended, else 409 conflict "That session is longer than the time since your last one."
 focus.post("/api/breathing/sessions", async (c) => {
   const input = await body(
     c,
@@ -342,10 +352,16 @@ focus.post("/api/breathing/sessions", async (c) => {
   let task: CompleteResult | null = null;
   const t = input.plan_task_id ? await loadTask(env, u.id, input.plan_task_id) : null;
   if (t) checkTaskDate(t, undefined, today);
+  const nowMs = Date.now();
+  // 8.33: a session cannot be longer than the time since the previous one ended
+  // (whole minutes, rounded up: the client's rounds can end a few seconds short).
+  const prev = await env.DB.prepare("SELECT MAX(ended_at) AS ended_at FROM breathing_sessions WHERE user_id = ?").bind(u.id).first<{ ended_at: string | null }>();
+  if (prev?.ended_at && input.minutes > Math.ceil((nowMs - Date.parse(prev.ended_at)) / 60_000)) {
+    return fail(c, "conflict", "That session is longer than the time since your last one.");
+  }
   const before = await xpTotal(env, u.id);
 
   const id = ulid();
-  const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   await env.DB.prepare(
     `INSERT INTO breathing_sessions (id, user_id, pattern, minutes, date, started_at, ended_at, plan_task_id, xp_awarded, created_at, updated_at)
@@ -354,13 +370,16 @@ focus.post("/api/breathing/sessions", async (c) => {
     .bind(id, u.id, input.pattern, input.minutes, today, new Date(nowMs - input.minutes * 60_000).toISOString(), now, t?.id ?? null, now, now)
     .run();
 
+  // 8.33: only the day's first 3 sessions pay XP and count toward quests and challenges;
+  // later ones are saved with xp_awarded 0 (a task they complete is still completed).
+  const counts = await takeXpSlot(env, u.id, "breathing", today, id);
   // XP: the task's own XP when this session completes it; otherwise 10 (a focus exercise).
   if (t) task = await completeTask(env, u, t, today, { dropMetrics: ["breathing"] });
-  const own = task && task.xp_breakdown.task > 0 ? 0 : await awardXp(env, u.id, "focus_break", `breathing:${id}`, XP.focus_break);
-  const sessionXp = (task?.xp_breakdown.task ?? 0) + own;
+  const own = !counts || (task && task.xp_breakdown.task > 0) ? 0 : await awardXp(env, u.id, "focus_break", `breathing:${id}`, XP.focus_break);
+  const sessionXp = (counts ? (task?.xp_breakdown.task ?? 0) : 0) + own;
   const week = mondayOf(today);
   await ensureQuests(env, u.id, week, u.goals);
-  const quests = [...(task?.quests_advanced ?? []), ...(await advanceQuests(env, u.id, week, ["breathing"]))];
+  const quests = [...(task?.quests_advanced ?? []), ...(counts ? await advanceQuests(env, u.id, week, ["breathing"]) : [])];
   const badges = [...(task?.badges_earned ?? []), ...(await checkBadges(env, u.id))];
   await env.DB.prepare("UPDATE breathing_sessions SET xp_awarded = ? WHERE id = ?").bind(sessionXp, id).run();
   const after = await xpTotal(env, u.id);

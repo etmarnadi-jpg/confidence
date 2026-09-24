@@ -64,8 +64,19 @@ export async function saveFocusSettings(patch: Partial<FocusSettings>): Promise<
 
 export type Started = { session: FocusSession; journey: Journey | null };
 
-/** POST /api/focus/sessions; a 409 (one already running) carries on with that one. */
-export async function startFocus(length: number | null, signal: AbortSignal): Promise<Started> {
+/** The running session, if there is one (GET /api/focus/sessions). */
+async function runningSession(signal: AbortSignal, id?: string): Promise<FocusSession | null> {
+  const list = await api.get<{ items: FocusSession[] }>("/api/focus/sessions?limit=10", { signal, mode: "load" });
+  return list.items.find((x) => (id ? x.id === id : x.status === "running")) ?? null;
+}
+
+/**
+ * POST /api/focus/sessions; a 409 (one already running) carries on with that one.
+ * `fromHistory` (BH-07: Back, Forward or a reload, not a Start tap): never starts a
+ * session; carries on with a running one, else null (the screen goes to Focus).
+ */
+export async function startFocus(length: number | null, signal: AbortSignal, fromHistory = false): Promise<Started | null> {
+  if (isMock() && fromHistory) return null;
   if (isMock()) {
     const now = new Date().toISOString();
     const len = length ?? ms().settings.default_length;
@@ -87,14 +98,17 @@ export async function startFocus(length: number | null, signal: AbortSignal): Pr
     return { session, journey: clone(ms().journey) };
   }
   const journey = api.get<Journey>("/api/focus/journey", { signal, mode: "load" }).catch(() => null);
+  if (fromHistory) {
+    const s = await runningSession(signal);
+    return s ? { session: s, journey: await journey } : null;
+  }
   try {
     const r = await api.post<{ session: FocusSession }>("/api/focus/sessions", length ? { length_min: length } : {}, { signal, mode: "load" });
     return { session: r.session, journey: await journey };
   } catch (e) {
     const running = e instanceof ApiFailure && e.status === 409 ? (e.body?.session_id as string | undefined) : undefined;
     if (!running) throw e;
-    const list = await api.get<{ items: FocusSession[] }>("/api/focus/sessions?limit=10", { signal, mode: "load" });
-    const s = list.items.find((x) => x.id === running);
+    const s = await runningSession(signal, running);
     if (!s) throw e;
     return { session: s, journey: await journey };
   }

@@ -27,6 +27,7 @@ export function loadProfile(signal?: AbortSignal): Promise<FullProfile> {
       .get<{ profile: FullProfile }>("/api/profile", { signal, mode: "load" })
       .then((r) => {
         setMuted(!!r.profile.muted);
+        syncZone(r.profile);
         return r.profile;
       })
       .catch((e: unknown) => {
@@ -50,6 +51,29 @@ export function setProfile(p: FullProfile) {
     return;
   }
   cached = Promise.resolve(p);
+}
+
+/** The browser's IANA time zone ("America/Los_Angeles"), or null. */
+export function browserZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 8.35 (BH-21): once per app load, when this browser's time zone differs from the
+ * profile's, it is sent silently (PATCH /api/profile { timezone }): someone who
+ * moved gets their reminders, streak days and "today" in the new zone.
+ */
+export function syncZone(p: FullProfile, zone: string | null = browserZone(), patch = (tz: string) => api.patch<{ profile: FullProfile }>("/api/profile", { timezone: tz }, { mode: "probe" })) {
+  if (!zone || zone === p.timezone) return null;
+  return patch(zone)
+    .then((r) => {
+      p.timezone = r?.profile?.timezone ?? zone;
+    })
+    .catch(() => undefined);
 }
 
 /** Forget the kept copy (sign-out, account deleted). */

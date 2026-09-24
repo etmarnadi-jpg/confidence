@@ -4,6 +4,7 @@
 // (POST /api/auth/login). Right tile: the facts row copy stacked. Phones: one tile.
 // After a failed link (`/?signed_in=0&error=`) the note reads "That link has
 // expired. Send a new one." A password sign-in goes to return_to, else /app.
+import { forgetProfile } from "../data/profile";
 import { useEffect, useState } from "preact/hooks";
 import { ApiFailure, failureOf } from "../api";
 import { Button } from "../components/Button";
@@ -12,7 +13,7 @@ import { Footer } from "../components/Footer";
 import { Header } from "../components/Header";
 import { Note } from "../components/Note";
 import { login, sendLink } from "../data/onboarding";
-import { marketing } from "../mock";
+import { marketing } from "../content";
 import { isSafePath, navigate, useTitle } from "../router";
 import { takeNote } from "../shell/landing";
 import { siteNav } from "../shell/site";
@@ -20,6 +21,7 @@ import { clean } from "../text";
 import "../components/Fact.css";
 import "./Marketing.css";
 import "./SignIn.css";
+import { useWait } from "../lib/wait";
 
 function takeReturnTo(): string {
   try {
@@ -40,19 +42,14 @@ export function SignIn() {
   const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState(() => takeNote() ?? "");
   const [errs, setErrs] = useState<Record<string, string>>({});
-  const [waitUntil, setWaitUntil] = useState(0);
-  useEffect(() => {
-    if (!waitUntil) return;
-    const t = setTimeout(() => setWaitUntil(0), Math.max(0, waitUntil - Date.now()));
-    return () => clearTimeout(t);
-  }, [waitUntil]);
+  // BH-16: a 429 rate_limited keeps the button off for its N seconds (the shared wait).
+  const { waiting } = useWait();
 
   const show = (e: unknown) => {
     const ui = failureOf(e);
     if (ui.kind === "fields") setErrs(ui.fields);
     else if (ui.kind === "note") {
       setNote(ui.text);
-      if (ui.retryAfter) setWaitUntil(Date.now() + ui.retryAfter * 1000);
     } else if (ui.kind === "signed_out" && e instanceof ApiFailure) setNote(clean(e.body?.message ?? ""));
     else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
     else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
@@ -66,6 +63,8 @@ export function SignIn() {
     try {
       if (usePassword) {
         await login(to, password);
+        // BH-22: another account may have used this tab: its units and mute go.
+        forgetProfile();
         navigate(takeReturnTo(), { replace: true });
         return;
       }
@@ -83,7 +82,7 @@ export function SignIn() {
     setNote("");
     setEmail("");
   };
-  const ready = !!email.trim() && (!usePassword || !!password) && !waitUntil;
+  const ready = !!email.trim() && (!usePassword || !!password) && !waiting;
   const nav = siteNav(false);
   return (
     <>

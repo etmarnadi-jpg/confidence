@@ -25,6 +25,9 @@ import { cachedSteps, inviteOnly, loadQuiz } from "../data/onboarding";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
 import {
+  cmToFtIn,
+  ftInToCm,
+  heightCheck,
   isAnswered,
   isComplete,
   numberStart,
@@ -34,6 +37,7 @@ import {
   readInvite,
   readPending,
   toggleMulti,
+  weightCheck,
   writeInvite,
   writePending,
   type Answers,
@@ -313,44 +317,95 @@ function Answer({ step, value, set, units }: AnswerProps) {
   return null;
 }
 
-/** Height in cm (always cm on the wire), weight in the quiz's unit, kept in kg (§1.15). */
+/**
+ * Height in cm on the wire, weight kept in kg (§1.15). Imperial users type feet and
+ * inches (BH-09, MW-2); a value out of range shows a "Check: ..." line and is not kept.
+ */
 function HeightWeight({ value, set, units }: { value: unknown; set: (v: unknown) => void; units: "metric" | "imperial" }) {
   const v = (value ?? {}) as { height_cm?: number; weight_kg?: number };
+  const imperial = units === "imperial";
+  const start = typeof v.height_cm === "number" ? cmToFtIn(v.height_cm) : null;
   const [h, setH] = useState(() => (typeof v.height_cm === "number" ? String(v.height_cm) : ""));
-  const [w, setW] = useState(() => (typeof v.weight_kg === "number" ? String(units === "imperial" ? Math.round((v.weight_kg / LB_KG) * 2) / 2 : Math.round(v.weight_kg * 10) / 10) : ""));
-  const save = (hs: string, ws: string) => {
-    const hn = Number(hs.replace(",", "."));
-    const wn = Number(ws.replace(",", "."));
+  const [ft, setFt] = useState(() => (start ? String(start.ft) : ""));
+  const [inch, setInch] = useState(() => (start ? String(start.inch) : ""));
+  const [w, setW] = useState(() => (typeof v.weight_kg === "number" ? String(imperial ? Math.round((v.weight_kg / LB_KG) * 2) / 2 : Math.round(v.weight_kg * 10) / 10) : ""));
+  const hErr = heightCheck(units, h, ft, inch);
+  const wErr = weightCheck(units, w);
+  const save = (next: { h?: string; ft?: string; inch?: string; w?: string }) => {
+    const hs = next.h ?? h;
+    const fs = next.ft ?? ft;
+    const is = next.inch ?? inch;
+    const ws = next.w ?? w;
+    const num = (x: string) => Number(x.replace(",", "."));
     const out: { height_cm?: number; weight_kg?: number } = {};
-    if (hs.trim() && Number.isFinite(hn)) out.height_cm = Math.round(hn);
-    if (ws.trim() && Number.isFinite(wn)) out.weight_kg = Math.round((units === "imperial" ? wn * LB_KG : wn) * 10) / 10;
+    if (imperial ? (fs.trim() || is.trim()) && !heightCheck(units, "", fs, is) : hs.trim() && !heightCheck(units, hs)) {
+      out.height_cm = imperial ? ftInToCm(fs.trim() ? num(fs) : 0, is.trim() ? num(is) : 0) : Math.round(num(hs));
+    }
+    if (ws.trim() && !weightCheck(units, ws)) out.weight_kg = Math.round((imperial ? num(ws) * LB_KG : num(ws)) * 10) / 10;
     set(Object.keys(out).length ? out : undefined);
   };
   return (
     <div class="qz-hw">
-      <Field label="Height · CM" id="q-height">
-        <Input
-          id="q-height"
-          type="number"
-          inputMode="decimal"
-          min={50}
-          max={260}
-          value={h}
-          onValue={(x) => {
-            setH(x);
-            save(x, w);
-          }}
-        />
-      </Field>
-      <Field label={`Weight · ${unitLabel(units)}`} id="q-weight">
+      {imperial ? (
+        <div class="qz-ft">
+          <Field label="Height · FT" id="q-height" error={hErr}>
+            <Input
+              id="q-height"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={8}
+              value={ft}
+              invalid={!!hErr}
+              onValue={(x) => {
+                setFt(x);
+                save({ ft: x });
+              }}
+            />
+          </Field>
+          <Field label="Height · IN" id="q-inches">
+            <Input
+              id="q-inches"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={11}
+              value={inch}
+              invalid={!!hErr}
+              onValue={(x) => {
+                setInch(x);
+                save({ inch: x });
+              }}
+            />
+          </Field>
+        </div>
+      ) : (
+        <Field label="Height · CM" id="q-height" error={hErr}>
+          <Input
+            id="q-height"
+            type="number"
+            inputMode="decimal"
+            min={50}
+            max={260}
+            value={h}
+            invalid={!!hErr}
+            onValue={(x) => {
+              setH(x);
+              save({ h: x });
+            }}
+          />
+        </Field>
+      )}
+      <Field label={`Weight · ${unitLabel(units)}`} id="q-weight" error={wErr}>
         <Input
           id="q-weight"
           type="number"
           inputMode="decimal"
           value={w}
+          invalid={!!wErr}
           onValue={(x) => {
             setW(x);
-            save(h, x);
+            save({ w: x });
           }}
         />
       </Field>

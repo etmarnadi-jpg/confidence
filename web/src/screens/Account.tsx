@@ -22,6 +22,7 @@ import { navigate, useTitle } from "../router";
 import { saveThePlan } from "../shell/save";
 import { OnboardingHeader } from "./Quiz";
 import "./Onboarding.css";
+import { busyLabel, useWait } from "../lib/wait";
 
 type Who = { status: "checking" } | { status: "out" } | { status: "in"; me: Me } | { status: "offline" };
 
@@ -55,18 +56,18 @@ export function Account({ search }: { search: string }) {
 }
 
 function EmailTile() {
+  // BH-39: no quiz answers on this device: the quiz first (nothing to save yet).
+  useEffect(() => {
+    if (!readPending() && !isMock()) navigate("/start", { replace: true });
+  }, []);
   const [email, setEmail] = useState("");
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [fieldErr, setFieldErr] = useState<string | null>(null);
-  const [waitUntil, setWaitUntil] = useState(0);
-  useEffect(() => {
-    if (!waitUntil) return;
-    const t = setTimeout(() => setWaitUntil(0), Math.max(0, waitUntil - Date.now()));
-    return () => clearTimeout(t);
-  }, [waitUntil]);
+  // BH-16: a 429 rate_limited keeps Send off for its N seconds (the shared wait).
+  const { waiting } = useWait();
   const send = async () => {
     const to = email.trim();
     setBusy(true);
@@ -86,10 +87,9 @@ function EmailTile() {
       setNote(`Link sent to ${to}. It works for 15 minutes.`);
     } catch (e) {
       const ui = failureOf(e);
-      if (ui.kind === "fields") setFieldErr(ui.fields.email ?? ui.text);
+      if (ui.kind === "fields") setFieldErr(ui.fields.email ?? Object.values(ui.fields)[0] ?? "");
       else if (ui.kind === "note") {
         setNote(ui.text);
-        if (ui.retryAfter) setWaitUntil(Date.now() + ui.retryAfter * 1000);
       } else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
       else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
     } finally {
@@ -101,7 +101,7 @@ function EmailTile() {
     setNote("");
     setEmail("");
   };
-  const ready = !!email.trim() && ticked && !waitUntil;
+  const ready = !!email.trim() && ticked && !waiting;
   return (
     <div class="tile ph acc">
       <h1 class="h2">Save your plan</h1>
@@ -136,6 +136,8 @@ function EmailTile() {
 function SignedInTile({ me }: { me: Me }) {
   const [ticked, setTicked] = useState(me.user.age_confirmed);
   const [busy, setBusy] = useState(false);
+  // BH-16: "Waiting" while the model is busy and the plan call waits to try again.
+  const [label, setLabel] = useState("Saving");
   const [note, setNote] = useState("");
   const [offline, setOffline] = useState(false);
   const save = async () => {
@@ -144,7 +146,7 @@ function SignedInTile({ me }: { me: Me }) {
     setOffline(false);
     setAgeTicked(ticked);
     try {
-      const r = await saveThePlan(me, "/start/account");
+      const r = await saveThePlan(me, "/start/account", undefined, busyLabel(setLabel, "Saving"));
       navigate(r.go, { replace: true });
     } catch (e) {
       const ui = failureOf(e);
@@ -163,7 +165,7 @@ function SignedInTile({ me }: { me: Me }) {
         <div class="form">
           <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={busy} />
           <div class="cta">
-            <Button kind="p" disabled={!ticked} busy={busy ? "Saving" : null} onClick={save}>
+            <Button kind="p" disabled={!ticked} busy={busy ? label : null} onClick={save}>
               Save my plan
             </Button>
           </div>

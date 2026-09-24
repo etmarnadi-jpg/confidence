@@ -39,6 +39,8 @@ export type AppEnv = {
     user: SessionUser;
     sessionId: string;
     userId: string;
+    /** BH-40: the session the rate limiter already read for this request (null: none), so requireAuth does not read it twice. */
+    sessionRead?: { user: SessionUser; sessionId: string } | null;
   };
 };
 

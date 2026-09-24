@@ -221,7 +221,6 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const complete = async (t: Task, journal = ""): Promise<boolean> => {
     mark(t.id, true);
     setNote("");
-    const before = d;
     setD((cur) => (cur ? withTask(cur, { ...t, status: "done" }) : cur));
     try {
       const r = await completeTask(t, journal);
@@ -231,7 +230,8 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
       if (r.level_up) setNote(levelNote(r.rank.level, r.rank.rank_name));
       return true;
     } catch (e) {
-      setD(before);
+      // BH-24: only this task goes back; another tick that saved meanwhile stays.
+      setD((cur) => (cur ? withTask(cur, t) : cur));
       fail(e);
       return false;
     } finally {
@@ -242,13 +242,12 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const undo = async (t: Task) => {
     mark(t.id, true);
     setNote("");
-    const before = d;
     setD((cur) => (cur ? withTask(cur, { ...t, status: "todo" }) : cur));
     try {
       const r = await uncompleteTask(t);
       setD((cur) => (cur ? withTask(cur, r.task) : cur));
     } catch (e) {
-      setD(before);
+      setD((cur) => (cur ? withTask(cur, t) : cur));
       fail(e);
     } finally {
       mark(t.id, false);

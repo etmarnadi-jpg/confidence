@@ -41,6 +41,7 @@ import { clean, num } from "../text";
 import { isoDay, TOOL_NAME } from "./Coach";
 import "../components/ResultBlock.css";
 import "./Coach.css";
+import { useWait } from "../lib/wait";
 
 const SENTENCE: Record<ScanKind, string> = {
   physique: "A front photo in fitted clothes, standing straight, head to feet in frame. A side photo adds detail.",
@@ -123,11 +124,12 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
     return () => ctl.abort();
   }, [scanId]);
 
+  const wait = useWait();
   const ready =
     kind === "physique" ? !!picked.front : kind === "posture" ? !!picked.side : kind === "outfit" ? !!picked.image && !!occasion : !!picked.image || text.trim().length >= 2;
 
   const scan = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || wait.waiting) return;
     setNote("");
     setBusy("Checking");
     setPhase({ k: "checking" });
@@ -150,6 +152,7 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
       navigate(`${path}?scan=${encodeURIComponent(s.id)}`, { replace: true });
     } catch (e) {
       const ui = failureOf(e);
+      wait.hold(ui);
       if (ui.kind === "note" || ui.kind === "fields") {
         setNote(ui.text);
         setPhase({ k: "input" });
@@ -241,7 +244,7 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
           )}
           <Toggle id="sc-save" label="Save to my progress" checked={save} onChange={setSave} />
           <div>
-            <Button kind="p" busy={busy} disabled={!ready} onClick={() => void scan()}>
+            <Button kind="p" busy={busy} disabled={!ready || wait.waiting} onClick={() => void scan()}>
               Scan
             </Button>
           </div>

@@ -130,7 +130,8 @@ function FocusView({ d }: { d: FocusData }) {
         </div>
         <KeyValues
           items={[
-            { label: "Today", value: `${j.today_exercises} of ${j.goal}` },
+            // BH-23: the goal as saved on this page, not the one the journey loaded with.
+            { label: "Today", value: `${j.today_exercises} of ${settings.daily_goal}` },
             { label: "Total done", value: num(j.total_exercises) },
             { label: "Streak", value: `${j.streak_days} ${j.streak_days === 1 ? "day" : "days"}` },
             { label: "Last exercise", value: lastExercise(j.last_exercise_at) },

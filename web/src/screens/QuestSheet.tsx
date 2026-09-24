@@ -1,7 +1,7 @@
 // FULL-BUILD-SPEC §8.30, the quests on Today (10.4):
 // - "Add a quest" (hidden when 6 are active): a sheet (6.20) with the mono label
 //   "THIS WEEK · 150 XP", H2 "Add a quest", the title input ("Quest"), the metric as
-//   choice tiles, the target as the number stepper (1-100, default 3) and Primary
+//   choice tiles, the target as the number stepper (3-100, default 3; 8.33) and Primary
 //   "Add quest" → POST /api/quests { custom_title, metric, target }.
 // - A quest row opens a sheet: the title as H2, its progress line, and a Secondary
 //   "Remove this quest" with the confirm pattern (Cancel / Remove) →
@@ -78,7 +78,7 @@ function AddQuest({ onClose, onItems }: Props) {
       onClose();
     } catch (e) {
       const ui = failureOf(e);
-      if (ui.kind === "fields") setErrs({ title: ui.fields.custom_title ?? ui.text });
+      if (ui.kind === "fields") setErrs({ title: ui.fields.custom_title ?? Object.values(ui.fields)[0] ?? "" });
       else setNote(noteOf(e));
       setBusy(false);
     }
@@ -117,7 +117,7 @@ function AddQuest({ onClose, onItems }: Props) {
         </div>
         <div class="fl">
           <Mono as="span">Target</Mono>
-          <Stepper label="Target" min={1} max={100} value={target} onChange={setTarget} />
+          <Stepper label="Target" min={3} max={100} value={target} onChange={setTarget} />
         </div>
       </form>
       <Note text={note} />

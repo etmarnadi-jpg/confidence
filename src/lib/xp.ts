@@ -96,6 +96,32 @@ export function recordActiveDay(s: StreakState, day: string): { state: StreakSta
   };
 }
 
+/**
+ * BH-13: a task done on an EARLIER day than the last active one (ticked late, up to
+ * 7 days back) rebuilds the streak from the days that count: every day with a task
+ * done, and every day a freeze covered. `current` is the run of such days ending at
+ * the last active day; `longest` the longest run. Neither goes down (a task deleted
+ * later takes its day out of the list, not out of the streak already earned).
+ */
+export function rebuildStreak(s: StreakState, days: Iterable<string>): StreakState {
+  const set = new Set(days);
+  const last = [s.last_active_date, ...set].filter((d): d is string => !!d).sort().pop() ?? null;
+  if (!last) return s;
+  set.add(last);
+  let current = 0;
+  for (let d = last; set.has(d); d = addDays(d, -1)) current++;
+  let longest = 0;
+  let run = 0;
+  let prev: string | null = null;
+  for (const d of [...set].sort()) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  }
+  const cur = Math.max(current, last === s.last_active_date ? s.current : 0);
+  return { ...s, current: cur, longest: Math.max(s.longest, longest, cur), last_active_date: last };
+}
+
 /** What the streak shows today: a gap of more than one day means it is broken (0). */
 export function currentStreak(s: StreakState, today: string): number {
   if (!s.last_active_date) return 0;

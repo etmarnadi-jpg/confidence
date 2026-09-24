@@ -146,6 +146,42 @@ export function isAnswered(step: QuizStep, v: unknown): boolean {
   return false;
 }
 
+// ------------------------------------------------------------------ height and weight (BH-09, MW-2)
+
+/** Height is cm on the wire (§1.15); imperial users type feet and inches. */
+export function ftInToCm(ft: number, inch: number): number {
+  return Math.round((ft * 12 + inch) * 2.54);
+}
+
+export function cmToFtIn(cm: number): { ft: number; inch: number } {
+  const total = Math.round(cm / 2.54);
+  return { ft: Math.floor(total / 12), inch: total % 12 };
+}
+
+/** The "Check: ..." sentence for a typed height, or null when it is fine (or empty). */
+export function heightCheck(units: "metric" | "imperial", cm: string, ft = "", inch = ""): string | null {
+  const num = (s: string) => Number(s.replace(",", "."));
+  if (units === "metric") {
+    if (!cm.trim()) return null;
+    const v = num(cm);
+    return Number.isFinite(v) && v >= 50 && v <= 260 ? null : "Enter a height between 50 and 260 cm.";
+  }
+  if (!ft.trim() && !inch.trim()) return null;
+  const f = ft.trim() ? num(ft) : 0;
+  const i = inch.trim() ? num(inch) : 0;
+  if (!Number.isFinite(i) || i < 0 || i >= 12) return "Enter inches from 0 to 11.";
+  const total = f * 12 + i;
+  return Number.isFinite(f) && f >= 0 && total >= 20 && total <= 102 ? null : "Enter a height between 1 ft 8 in and 8 ft 6 in.";
+}
+
+/** The "Check: ..." sentence for a typed weight in the quiz's unit (20 to 400 kg on the wire). */
+export function weightCheck(units: "metric" | "imperial", w: string): string | null {
+  if (!w.trim()) return null;
+  const v = Number(w.replace(",", "."));
+  const [lo, hi] = units === "imperial" ? [45, 880] : [20, 400];
+  return Number.isFinite(v) && v >= lo && v <= hi ? null : `Enter a weight between ${lo} and ${hi} ${units === "imperial" ? "lb" : "kg"}.`;
+}
+
 /** The value a number step starts at (a stepper always shows a number). */
 export function numberStart(step: QuizStep): number {
   const min = step.min ?? 0;

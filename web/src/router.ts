@@ -44,7 +44,23 @@ function scrollAfter(hash: string) {
   requestAnimationFrame(look);
 }
 
+// How the current screen was reached (BH-07): by Back / Forward (a popstate), or,
+// before any in-app navigation, by a full load that was a history step or a reload.
+let viaHistory: boolean | null = null;
+
+/** True when this screen came from history (Back, Forward, reload), not from a tap or a link. */
+export function arrivedByHistory(): boolean {
+  if (viaHistory !== null) return viaHistory;
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === "back_forward" || nav?.type === "reload";
+  } catch {
+    return false;
+  }
+}
+
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
+  viaHistory = false;
   const url = new URL(to, location.href);
   if (url.origin !== location.origin || isWorkerPath(url.pathname)) {
     location.assign(url.href);
@@ -77,7 +93,10 @@ let started = false;
 export function startRouter() {
   if (started) return;
   started = true;
-  window.addEventListener("popstate", notify);
+  window.addEventListener("popstate", () => {
+    viaHistory = true;
+    notify();
+  });
   document.addEventListener("click", onClick);
 }
 

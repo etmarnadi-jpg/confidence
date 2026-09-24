@@ -24,9 +24,10 @@ export function endsOn(weekStart: string): string {
 }
 
 /** Won / Lost for a finished challenge; null for a tie or one that never ran. */
-export function outcome(c: Challenge, myId: string): "Won" | "Lost" | null {
-  if (c.status !== "done" || !c.winner) return null;
-  return c.winner === myId ? "Won" : "Lost";
+// BH-02: the API sends `winner` from the reader's side: "me" | "opponent" | "tie" | null.
+export function outcome(c: Challenge): "Won" | "Lost" | null {
+  if (c.status !== "done" || !c.winner || c.winner === "tie") return null;
+  return c.winner === "me" ? "Won" : "Lost";
 }
 
 /** Which side leads: "me", "them", or null when level. */

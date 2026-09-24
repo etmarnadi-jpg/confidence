@@ -65,7 +65,8 @@ function weekBounds(tz: string, weekStart: string) {
 
 async function myCode(env: Env, userId: string) {
   let row = await env.DB.prepare(
-    "SELECT code, uses, max_uses FROM invite_codes WHERE owner_user_id = ? AND disabled = 0 ORDER BY created_at LIMIT 1",
+    // BH-10: a used-up code is not handed out again; a fresh one is made below.
+    "SELECT code, uses, max_uses FROM invite_codes WHERE owner_user_id = ? AND disabled = 0 AND (max_uses IS NULL OR uses < max_uses) ORDER BY created_at LIMIT 1",
   )
     .bind(userId)
     .first<{ code: string; uses: number; max_uses: number | null }>();
@@ -221,10 +222,16 @@ friends.delete("/api/friends/:id", async (c) => {
     await env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ?").bind(me, them).run();
     return c.json({ removed: true, was: "blocked" });
   }
-  // Their row stays only if it is their block of me.
+  // Their row stays only if it is their block of me. BH-32: open challenges between the
+  // two end with the friendship (as a block does).
+  const now = nowIso();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ?").bind(me, them),
     env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ? AND status != 'blocked'").bind(them, me),
+    env.DB.prepare(
+      `UPDATE challenges SET status = 'declined', updated_at = ?3
+        WHERE status IN ('pending', 'active') AND ((creator_id = ?1 AND opponent_id = ?2) OR (creator_id = ?2 AND opponent_id = ?1))`,
+    ).bind(me, them, now),
   ]);
   return c.json({ removed: true, was: p.mine.status });
 });
@@ -392,6 +399,10 @@ async function answer(c: Context<AppEnv>, accept: boolean) {
   if (ch.opponent_id !== u.id) return fail(c, "forbidden", "Only the person challenged can answer.");
   if (ch.status !== "pending") return fail(c, "conflict", `This challenge is ${ch.status}.`);
   if (accept && ch.week_start < mondayOf(todayFor(u))) return fail(c, "conflict", "That week is over.");
+  // BH-32: only friends can start a challenge.
+  if (accept && (!(await areFriends(env, u.id, ch.creator_id)) || !(await areFriends(env, ch.creator_id, u.id)))) {
+    return fail(c, "forbidden", "You can only accept a challenge from a friend.");
+  }
   const r = await env.DB.prepare("UPDATE challenges SET status = ?, updated_at = ? WHERE id = ? AND status = 'pending' RETURNING id")
     .bind(accept ? "active" : "declined", nowIso(), ch.id)
     .first();
@@ -401,7 +412,7 @@ async function answer(c: Context<AppEnv>, accept: boolean) {
 friends.post("/api/challenges/:id/accept", (c) => answer(c, true));
 friends.post("/api/challenges/:id/decline", (c) => answer(c, false));
 
-// GET /api/challenges → { active, pending, history }
+// GET /api/challenges → { active, pending, history }. Each challenge's `winner` is from the reader's side: "me" | "opponent" | "tie" for a finished one (status "done"), null otherwise.
 friends.get("/api/challenges", async (c) => {
   const me = c.get("userId");
   const r = await c.env.DB.prepare(`${CH_SELECT} WHERE ch.creator_id = ?1 OR ch.opponent_id = ?1 ORDER BY ch.created_at DESC LIMIT 200`)

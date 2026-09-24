@@ -62,7 +62,8 @@ export function readAdd(text: string): { username: string | null; code: string |
   return { username: USERNAME_RE.test(lower) ? lower : null, code: CODE_RE.test(upper) ? upper : null };
 }
 
-export type AddResult = { kind: "requested" | "friends"; username: string | null };
+/** "signup": the code was a sign-up invite (no owner), so no one was added (BH-14). */
+export type AddResult = { kind: "requested" | "friends" | "signup"; username: string | null };
 
 type Poster = <T>(path: string, body: unknown) => Promise<T>;
 
@@ -76,7 +77,7 @@ export async function addFriendWith(text: string, post: Poster): Promise<AddResu
   const { username, code } = readAdd(text);
   const redeem = async (): Promise<AddResult> => {
     const r = await post<{ friend: { username: string | null } | null }>("/api/invite/redeem", { code });
-    return { kind: "friends", username: r.friend?.username ?? null };
+    return r.friend ? { kind: "friends", username: r.friend.username ?? null } : { kind: "signup", username: null };
   };
   if (username) {
     try {
@@ -94,6 +95,7 @@ export async function addFriendWith(text: string, post: Poster): Promise<AddResu
 
 /** The note line after Add. */
 export function addNote(r: AddResult): string {
+  if (r.kind === "signup") return "That code is for signing up, not for adding a friend.";
   return r.kind === "friends" ? `You and ${r.username ?? "—"} are friends.` : "Request sent.";
 }
 

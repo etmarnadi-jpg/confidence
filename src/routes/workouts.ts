@@ -9,7 +9,7 @@ import { nowIso, ulid } from "../lib/ids";
 import { addDays, isDate, mondayOf } from "../lib/dates";
 import { body, q, query } from "../lib/validate";
 import { todayFor, userCtx } from "../lib/plans";
-import { advanceQuests, awardXp, checkBadges, ensureQuests, xpTotal } from "../lib/progress";
+import { advanceQuests, awardXp, takeXpSlot, checkBadges, ensureQuests, xpTotal } from "../lib/progress";
 import { rankFor, XP } from "../lib/xp";
 import { rankOut } from "../lib/tasks";
 import { EQUIPMENT, EXERCISE_BY_KEY, EXERCISES, MUSCLE_GROUPS } from "../lib/seed";
@@ -289,7 +289,10 @@ workouts.delete("/api/workouts/:id/sets/:setId", async (c) => {
   return c.json({ deleted: true });
 });
 
-// POST /api/workouts/:id/finish { notes? } → totals, PR flags, xp 40, quest `workouts`, badges
+/** 8.33: a workout pays XP only after 5 minutes. */
+export const WORKOUT_MIN_MS = 5 * 60_000;
+
+// POST /api/workouts/:id/finish { notes? } → totals, PR flags, xp 40, quest `workouts`, badges. 8.33: the 40 XP and the quest / challenge count only for a workout with at least one set that lasted 5 minutes, at most 2 a day; others finish with xp_breakdown.workout 0.
 workouts.post("/api/workouts/:id/finish", async (c) => {
   const input = await body(c, z.object({ notes: z.string().trim().max(2000).nullable().optional() }).strict());
   const env = c.env;
@@ -330,7 +333,12 @@ workouts.post("/api/workouts/:id/finish", async (c) => {
   sets = await loadSets(env, w.id);
   if (!(res[1]?.meta.changes ?? 0)) return c.json(summary(finished, sets, [], 0, before, before, [], []));
 
-  const xp = await awardXp(env, u.id, "workout", w.id, XP.workout);
+  // 8.33: 40 XP (and the quest / challenge count) only for a workout with at least one
+  // set that lasted 5 minutes, and for at most 2 workouts a day (the workout's local
+  // day). Others finish normally with xp_breakdown.workout 0.
+  const lasted = Date.parse(finished.ended_at ?? now) - Date.parse(finished.started_at);
+  const counts = sets.length >= 1 && lasted >= WORKOUT_MIN_MS && (await takeXpSlot(env, u.id, "workout", finished.date, w.id));
+  const xp = counts ? await awardXp(env, u.id, "workout", w.id, XP.workout) : 0;
   let quests: Awaited<ReturnType<typeof advanceQuests>> = [];
   let badges: Awaited<ReturnType<typeof checkBadges>> = [];
   if (xp > 0) {

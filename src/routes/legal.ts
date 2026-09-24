@@ -6,7 +6,8 @@ import type { AppEnv } from "../env";
 
 export const legal = new Hono<AppEnv>();
 
-const UPDATED = "2026-09-22";
+// BH-20: the date of the fix round deploy (the text below changed that day).
+const UPDATED = "2026-09-24";
 
 const TERMS = `# Terms of use
 
@@ -25,8 +26,8 @@ const TERMS = `# Terms of use
 6. **Daily limits.** Scans, chat messages, voice sessions, plan changes and recipes have daily
    limits so the free service stays up for everyone.
 7. **Invite only.** Sign-up may need an invite code.
-8. **Your account.** You can export everything or delete your account at any time
-   (\`GET /api/export\`, \`DELETE /api/account\`).
+8. **Your account.** You can export everything or delete your account at any time, in
+   Settings, Export my data and Settings, Delete my account.
 9. **No guarantee.** The service may be offline (for example when the coach models are down)
    and may change or stop.
 `;
@@ -44,10 +45,10 @@ const PRIVACY = `# Privacy
   recipes and coach chat messages.
 - Friends, challenges, invite codes, push subscriptions and the notifications sent to you.
 - A hashed session token for each device you sign in on. Passwords, if you set one, are
-  stored only as a salted PBKDF2 hash.
+  stored only as a one-way hash.
 
 ## Photos
-- A scan photo is **never stored** unless you ask for it with \`save: true\`.
+- A scan photo is stored **only if you turn on Save to my progress**.
 - Progress photos and your avatar are stored because saving them is the point of those actions.
 - Stored photos live in the app's database, readable only by you (or by a signed link you
   open, valid for 1 hour).
@@ -67,9 +68,9 @@ const PRIVACY = `# Privacy
   passwords or keys are logged. Each AI call logs its kind, time and token counts, not the text.
 
 ## Your rights
-- \`GET /api/export\` gives you every row the app holds about you, as JSON.
-- \`DELETE /api/account\` with \`{ "confirm": "DELETE" }\` deletes every row and every photo at
-  once. Only a one-way hash of your id and email is kept, as proof the deletion happened.
+- Settings, Export my data gives you everything the app holds about you, as one file.
+- Settings, Delete my account deletes everything and every photo at once. Only a one-way
+  hash of your id and email is kept, as proof the deletion happened.
 `;
 
 legal.get("/api/legal/terms", (c) => c.json({ title: "Terms of use", updated: UPDATED, markdown: TERMS }));

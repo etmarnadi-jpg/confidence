@@ -6,7 +6,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cls } from "../lib/cls";
 import { Button } from "./Button";
+import { Note } from "./Note";
+import { PHOTO_NOTE, PHOTO_TYPES, photoTypeOk } from "../lib/photo-types";
 import "./Upload.css";
+
+
 
 type Props = { label: string; onPick: (file: File | null) => void; id: string; preview?: string | null };
 
@@ -14,11 +18,18 @@ export function Upload({ label, onPick, id, preview: given }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
+  const [note, setNote] = useState("");
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
   const take = (f: File | null | undefined) => {
-    if (!f || !/^image\/(jpeg|png)$/.test(f.type)) return;
+    if (!f) return;
+    if (!photoTypeOk(f.type)) {
+      setNote(PHOTO_NOTE);
+      if (input.current) input.current.value = "";
+      return;
+    }
+    setNote("");
     setUrl(URL.createObjectURL(f));
     onPick(f);
   };
@@ -51,11 +62,12 @@ export function Upload({ label, onPick, id, preview: given }: Props) {
         ) : (
           <button type="button" class="up-add" onClick={() => input.current?.click()}>
             <span class="up-big">Add photo</span>
-            <span class="muted">JPG or PNG. Kept only if you save it.</span>
+            <span class="muted">JPG, PNG or WebP. Kept only if you save it.</span>
           </button>
         )}
-        <input ref={input} id={id} class="vh" type="file" accept="image/jpeg,image/png" onChange={(e) => take((e.currentTarget as HTMLInputElement).files?.[0])} />
+        <input ref={input} id={id} class="vh" type="file" accept={PHOTO_TYPES.join(",")} onChange={(e) => take((e.currentTarget as HTMLInputElement).files?.[0])} />
       </div>
+      {note && <Note text={note} />}
     </div>
   );
 }

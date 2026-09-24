@@ -31,7 +31,7 @@ import { DEFAULT_REST, DEFAULT_SEC, bestLine, buildTiles, setBody, type ExTile, 
 import type { Best, Exercise } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
-import { deleteSet, deleteWorkout, finishWorkout, saveSet, startWorkout, type LiveWorkout } from "../data/workout";
+import { deleteSet, deleteWorkout, finishWorkout, saveSet, startWorkout, type LiveWorkout, type Started } from "../data/workout";
 import { navigate, useTitle } from "../router";
 import { AppShell } from "../shell/AppShell";
 import { num } from "../text";
@@ -64,24 +64,31 @@ const skeleton = (
 
 export function Workout({ search }: { search: string }) {
   useTitle("Workout");
-  const how = useRef(readHow(search)).current;
-  const { view, retry } = useData<LiveWorkout>("workout", (signal) => startWorkout(how, signal), search);
+  // Keyed on the address: "Open it" (a blocked start) opens the other workout here.
+  const how = useMemo(() => readHow(search), [search]);
+  const { view, retry } = useData<Started>(`workout${search}`, (signal) => startWorkout(how, signal), search);
   const [finishing, setFinishing] = useState(false);
+  const live = view.status === "ready" && "workout" in view.data ? view.data : null;
+  const over = view.status === "ready" && "over" in view.data;
+  // BH-03: a finished (or deleted) workout reached from history goes to Train, in place.
+  useEffect(() => {
+    if (over) navigate("/app/train", { replace: true });
+  }, [over]);
   // The address carries the workout id from now on (a reload resumes it).
   useEffect(() => {
-    if (view.status !== "ready") return;
-    const want = `?workout=${encodeURIComponent(view.data.workout.id)}`;
+    if (!live) return;
+    const want = `?workout=${encodeURIComponent(live.workout.id)}`;
     if (location.search !== want && !new URLSearchParams(location.search).get("state")) {
       const mock = new URLSearchParams(location.search).get("mock");
       history.replaceState(null, "", `/app/train/live${want}${mock ? `&mock=${mock}` : ""}`);
     }
-  }, [view.status]);
+  }, [live?.workout.id]);
   return (
     <AppShell
       area="/app/train"
       bar={false}
       action={
-        view.status === "ready" ? (
+        live ? (
           <Button kind="s" onClick={() => setFinishing(true)}>
             Finish
           </Button>
@@ -89,7 +96,22 @@ export function Workout({ search }: { search: string }) {
       }
     >
       <DataView view={view} retry={retry} skeleton={skeleton}>
-        {(d) => <WorkoutView d={d} finishing={finishing} setFinishing={setFinishing} />}
+        {(d) =>
+          "workout" in d ? (
+            <WorkoutView d={d} finishing={finishing} setFinishing={setFinishing} />
+          ) : "blocked" in d ? (
+            <div class="row">
+              <div class="tile wo-top">
+                <Note text="Finish or delete the open workout first." />
+                <Button kind="s" onClick={() => navigate(`/app/train/live?workout=${encodeURIComponent(d.blocked)}`, { replace: true })}>
+                  Open it
+                </Button>
+              </div>
+            </div>
+          ) : (
+            skeleton
+          )
+        }
       </DataView>
     </AppShell>
   );

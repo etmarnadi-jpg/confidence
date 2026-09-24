@@ -299,6 +299,7 @@ plans.put("/api/tasks/reorder", async (c) => {
 
 const completeBody = z.object({ date: dateStr.optional(), journal: z.string().trim().min(1).max(5000).optional() }).strict();
 
+// POST /api/tasks/:id/complete { date?, journal? } → done, XP once, streak, quests, badges. 8.33: a user-made task (custom) pays XP only for the first 5 of its day; later ones complete with 0 XP. A task done on an earlier day than the last active one rebuilds the streak (current and longest) from the done days and freezes (BH-13).
 plans.post("/api/tasks/:id/complete", async (c) => {
   const input = await body(c, completeBody);
   const u = await userCtx(c.env, c.get("userId"));

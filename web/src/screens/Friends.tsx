@@ -29,6 +29,7 @@ import { useOnline } from "../shell/online";
 import { num } from "../text";
 import { dayLabel } from "./Today";
 import "./Friends.css";
+import { useWait } from "../lib/wait";
 
 /** The note for a failed action (§1.4). */
 export function actionNote(ui: Failure): string {
@@ -77,6 +78,7 @@ export function Friends({ search }: { search: string }) {
 }
 
 function AddRow({ onAdded }: { onAdded: () => void }) {
+  const { waiting } = useWait();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -96,7 +98,7 @@ function AddRow({ onAdded }: { onAdded: () => void }) {
       onAdded();
     } catch (e) {
       const ui = failureOf(e);
-      if (ui.kind === "fields") setErr(Object.values(ui.fields)[0] ?? ui.text);
+      if (ui.kind === "fields") setErr(Object.values(ui.fields)[0] ?? "");
       else setNote(actionNote(ui));
     } finally {
       setBusy(false);
@@ -117,7 +119,7 @@ function AddRow({ onAdded }: { onAdded: () => void }) {
         <Field label="Username or code" id="fr-add" error={err}>
           <Input id="fr-add" value={text} onValue={setText} autoComplete="off" autoCapitalize="none" spellcheck={false} maxLength={40} invalid={!!err} />
         </Field>
-        <Button kind="p" type="submit" busy={busy ? "Adding" : null}>
+        <Button kind="p" type="submit" disabled={waiting} busy={busy ? "Adding" : null}>
           Add
         </Button>
       </form>
@@ -130,6 +132,7 @@ type Board = "friends" | "top";
 
 /** The loaded view. It reloads its data in place (no Loading tile) after a change. */
 function FriendsView({ first, bump }: { first: FriendsData; bump: number }) {
+  const { waiting } = useWait();
   const [d, setD] = useState<FriendsData>(first);
   const reload = () => {
     loadFriends(new AbortController().signal).then(setD, () => undefined);
@@ -202,10 +205,10 @@ function FriendsView({ first, bump }: { first: FriendsData; bump: number }) {
           { v: r.username ?? "—", cls: "t" },
           localDay(r.requested_at),
           <span class="fr-acts">
-            <Button kind="s" busy={busy === r.id ? "Adding" : null} disabled={!!busy && busy !== r.id} onClick={() => act(r.id, () => acceptFriend(r.id), `You and ${r.username ?? "—"} are friends.`)}>
+            <Button kind="s" busy={busy === r.id ? "Adding" : null} disabled={waiting || !!busy && busy !== r.id} onClick={() => act(r.id, () => acceptFriend(r.id), `You and ${r.username ?? "—"} are friends.`)}>
               Accept
             </Button>
-            <Button kind="q" disabled={!!busy} onClick={() => act(r.id, () => declineFriend(r.id), "Request declined.")}>
+            <Button kind="q" disabled={waiting || !!busy} onClick={() => act(r.id, () => declineFriend(r.id), "Request declined.")}>
               Decline
             </Button>
           </span>,
@@ -221,7 +224,7 @@ function FriendsView({ first, bump }: { first: FriendsData; bump: number }) {
           { v: r.username ?? "—", cls: "t" },
           localDay(r.requested_at),
           <span class="fr-acts">
-            <Button kind="q" busy={busy === r.id ? "Cancelling" : null} disabled={!!busy && busy !== r.id} onClick={() => act(r.id, () => removeFriend(r.id), "Request cancelled.")}>
+            <Button kind="q" busy={busy === r.id ? "Cancelling" : null} disabled={waiting || !!busy && busy !== r.id} onClick={() => act(r.id, () => removeFriend(r.id), "Request cancelled.")}>
               Cancel
             </Button>
           </span>,
@@ -232,7 +235,7 @@ function FriendsView({ first, bump }: { first: FriendsData; bump: number }) {
   return (
     <>
       <section aria-labelledby="board-h">
-        <SectionHead id="board-h" title="This week" sub={board === "friends" ? "You and your friends, by XP this week." : "Everyone, by all-time XP. Top 100."} />
+        <SectionHead id="board-h" title={board === "friends" ? "This week" : "All time"} sub={board === "friends" ? "You and your friends, by XP this week." : "Everyone, by all-time XP. Top 100."} />
         <div class="fr-strip">
           <Strip
             label="Leaderboard"
@@ -311,6 +314,7 @@ function FriendsView({ first, bump }: { first: FriendsData; bump: number }) {
 }
 
 function FriendSheet({ f, onClose, onRemoved }: { f: Friend; onClose: () => void; onRemoved: () => void }) {
+  const { waiting } = useWait();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -337,13 +341,13 @@ function FriendSheet({ f, onClose, onRemoved }: { f: Friend; onClose: () => void
             <Button kind="s" disabled={busy} onClick={() => setConfirm(false)}>
               Cancel
             </Button>
-            <Button kind="s" busy={busy ? "Removing" : null} onClick={remove}>
+            <Button disabled={waiting} kind="s" busy={busy ? "Removing" : null} onClick={remove}>
               Remove
             </Button>
           </>
         ) : (
           <>
-            <Button kind="s" onClick={() => setConfirm(true)}>
+            <Button disabled={waiting} kind="s" onClick={() => setConfirm(true)}>
               Remove friend
             </Button>
             <Button kind="p" href={`/app/you/challenges?to=${encodeURIComponent(f.id)}`}>

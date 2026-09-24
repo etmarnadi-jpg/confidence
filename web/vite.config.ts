@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import preact from "@preact/preset-vite";
@@ -48,12 +48,39 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * 8.34 / BH-04: the LIVE build carries no sample data. `?mock=` and `?state=` work only
+ * in the test build (VITE_DEV_ROUTES=1, src/data/mode.ts); here every import of
+ * src/mock.ts is swapped for a module whose exports are all `undefined`, so none of
+ * its rows reach web/dist. Code that reads it runs only behind isMock() /
+ * forcedState() / DEV_SWITCHES, which are false in the live build.
+ */
+function liveWithoutMock(): Plugin {
+  const mockFile = join(here, "src", "mock.ts");
+  const STUB = "\0confidence-mock-live";
+  return {
+    name: "confidence-no-mock",
+    apply: "build",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (process.env.VITE_DEV_ROUTES === "1" || !importer || !/(^|\/)mock(\.ts)?$/.test(source)) return null;
+      const abs = resolve(dirname(importer), source.endsWith(".ts") ? source : `${source}.ts`);
+      return abs === mockFile ? STUB : null;
+    },
+    load(id) {
+      if (id !== STUB) return null;
+      const names = [...readFileSync(mockFile, "utf8").matchAll(/^export (?:const|function|let) (\w+)/gm)].map((m) => m[1]);
+      return names.map((n) => `export const ${n} = undefined;`).join("\n") + "\nexport const marketing = undefined;\n";
+    },
+  };
+}
+
 // `npm run dev`: the dev server passes /api and /status to the TEST Worker, so the
 // pages run against real routes (or add ?mock=1 for sample data).
 const TEST_WORKER = "https://confidence-test.etmarnadi.workers.dev";
 
 export default defineConfig({
-  plugins: [preact(), serviceWorker()],
+  plugins: [liveWithoutMock(), preact(), serviceWorker()],
   server: {
     proxy: {
       "/api": { target: TEST_WORKER, changeOrigin: true },
