@@ -39,6 +39,16 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
   const [sending, setSending] = useState(false);
   const [dead, setDead] = useState(false);
   const [note, setNote] = useState(intro ?? "");
+  // Part D carry-over: failures show in the error style (Note err), never the accent green.
+  const [bad, setBad] = useState(false);
+  const tell = (t: string) => {
+    setNote(t);
+    setBad(false);
+  };
+  const fail = (t: string) => {
+    setNote(t);
+    setBad(true);
+  };
   const [fieldErr, setFieldErr] = useState<string | null>(null);
   const [until, setUntil] = useState(() => Date.now() + wait * 1000);
   const [now, setNow] = useState(() => Date.now());
@@ -63,7 +73,7 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
   const check = async (value: string) => {
     if (busy || dead || value.length !== 6) return;
     setBusy(true);
-    setNote("");
+    tell("");
     setFieldErr(null);
     try {
       await verify(value);
@@ -75,18 +85,18 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
       if (kind === "code_used_up") {
         setDead(true);
         setCode("");
-        setNote(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "Too many wrong tries. Send a new code.");
+        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "Too many wrong tries. Send a new code.");
       } else if (kind === "code_expired") {
-        setNote(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "That code has expired. Send a new one.");
+        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "That code has expired. Send a new one.");
         setUntil(Date.now());
         again();
       } else if (kind === "code_wrong") {
-        setNote(clean(e instanceof ApiFailure ? e.body?.message ?? "" : ""));
+        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : ""));
         again();
       } else if (ui.kind === "fields") setFieldErr(ui.fields.code ?? Object.values(ui.fields)[0] ?? "");
-      else if (ui.kind === "note") setNote(ui.text);
-      else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
-      else setNote("That did not work. Try again.");
+      else if (ui.kind === "note") fail(ui.text);
+      else if (ui.kind === "offline") fail("Connect to the internet to load this.");
+      else fail("That did not work. Try again.");
     } finally {
       setBusy(false);
     }
@@ -101,26 +111,26 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
 
   const sendNew = async () => {
     setSending(true);
-    setNote("");
+    tell("");
     setFieldErr(null);
     try {
       const next = await resend();
       setDead(false);
       setUntil(Date.now() + next * 1000);
       setNow(Date.now());
-      setNote(`New code sent to ${email}.`);
+      tell(`New code sent to ${email}.`);
       again();
     } catch (e) {
       const o = sendOutcome(e);
       if (o) {
         setUntil(Date.now() + o.wait * 1000);
         setNow(Date.now());
-        setNote(o.text);
+        tell(o.text);
       } else {
         const ui = failureOf(e);
-        if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
-        else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
-        else setNote("Could not send the email. Try again in a minute.");
+        if (ui.kind === "note" || ui.kind === "fields") fail(ui.text);
+        else if (ui.kind === "offline") fail("Connect to the internet to load this.");
+        else fail("Could not send the email. Try again in a minute.");
       }
     } finally {
       setSending(false);
@@ -170,7 +180,7 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
           </Button>
         </div>
       </form>
-      <Note text={note} />
+      <Note text={note} err={bad} />
     </div>
   );
 }

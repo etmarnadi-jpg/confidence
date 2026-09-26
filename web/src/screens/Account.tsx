@@ -6,8 +6,11 @@
 // which saves the plan (shell/save.ts). The tick is kept as localStorage.age_ticked = "1".
 // Already signed in (GET /api/auth/me answers 200): the same tile without the email
 // field and Primary "Save my plan", which runs "save the plan" directly.
+// Part D (26 Sep 2026): the email and code steps end with the small Aivorlabs mark; the
+// email step's failures show in the error style, not the accent green.
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
+import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { CodeStep, sendOutcome } from "../components/CodeStep";
@@ -130,6 +133,9 @@ function EmailTile() {
           }}
           onChangeEmail={again}
         />
+        <p class="avm-line">
+          <AivorMark kind="small" />
+        </p>
       </div>
     );
   }
@@ -153,7 +159,10 @@ function EmailTile() {
           </Button>
         </div>
       </form>
-      <Note text={note} />
+      <Note text={note} err />
+      <p class="avm-line">
+        <AivorMark kind="small" />
+      </p>
     </div>
   );
 }
@@ -195,7 +204,7 @@ function SignedInTile({ me }: { me: Me }) {
             </Button>
           </div>
         </div>
-        <Note text={note} />
+        <Note text={note} err />
       </div>
       {busy && <StateTile kind="loading" />}
     </>

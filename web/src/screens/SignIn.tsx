@@ -5,9 +5,12 @@
 // (components/CodeStep.tsx); the right code goes to `/?signed_in=1` (screens/Landing.tsx:
 // return_to, else /app; a new address with no quiz goes to /start). Right tile: the
 // facts row copy stacked. Phones: one tile. A password sign-in goes to return_to, else /app.
+// Part D (26 Sep 2026): the small Aivorlabs mark at the foot of the left tile (email and
+// code steps); failures in the error style, not the accent green.
 import { forgetProfile } from "../data/profile";
 import { useEffect, useState } from "preact/hooks";
 import { ApiFailure, failureOf } from "../api";
+import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
 import { CodeStep, sendOutcome } from "../components/CodeStep";
 import { Field, Input } from "../components/Field";
@@ -43,6 +46,8 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ email: string; wait: number; intro?: string } | null>(null);
   const [note, setNote] = useState(() => takeNote() ?? "");
+  // Part D carry-over: true when the note is a failure (error style, not green).
+  const [bad, setBad] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({});
   // BH-16: a 429 rate_limited keeps the button off for its N seconds (the shared wait).
   const { waiting } = useWait();
@@ -55,12 +60,14 @@ export function SignIn() {
     } else if (ui.kind === "signed_out" && e instanceof ApiFailure) setNote(clean(e.body?.message ?? ""));
     else if (ui.kind === "offline") setNote("Connect to the internet to load this.");
     else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+    setBad(true);
   };
 
   const submit = async () => {
     const to = email.trim();
     setBusy(true);
     setNote("");
+    setBad(false);
     setErrs({});
     try {
       if (usePassword) {
@@ -145,9 +152,12 @@ export function SignIn() {
                 </Button>
               </div>
             </form>
-                <Note text={note} />
+                <Note text={note} err={bad} />
               </>
             )}
+            <p class="avm-line">
+              <AivorMark kind="small" />
+            </p>
           </div>
           <div class="tile hero-r si-facts">
             {marketing.facts.map((f) => (

@@ -43,7 +43,7 @@ export function Marketing({ search }: { search: string }) {
   const nav = siteNav(true);
   return (
     <>
-      <Header home="#score" nav={nav} navLabel="Sections" spy menu action={<Button kind="p" href="/start">Take the quiz</Button>} />
+      <Header home="#score" nav={nav} navLabel="Sections" spy menu brand action={<Button kind="p" href="/start">Take the quiz</Button>} />
       <main>
         <section id="score" class="row hero">
           <div class="tile hero-l">
@@ -143,7 +143,7 @@ export function Marketing({ search }: { search: string }) {
           </Button>
         </section>
       </main>
-      <Footer sections={nav} />
+      <Footer sections={nav} brand />
     </>
   );
 }

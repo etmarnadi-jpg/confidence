@@ -1,0 +1,46 @@
+/* Part D: the Aivorlabs mark (components/AivorMark.tsx). The symbol is the 96 px copy of
+   logo-white-tight.png used as a mask, so it is drawn in the text colour around it. */
+.avm { display: inline-flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; color: var(--muted); transition: color .16s; }
+.avm:hover { color: var(--text); }
+.avm-sym { display: block; flex: none; width: 20px; height: 20px; background: currentColor; -webkit-mask: url(../assets/aivorlabs-white-96.png) center / contain no-repeat; mask: url(../assets/aivorlabs-white-96.png) center / contain no-repeat; }
+
+/* The top bar: the nav links' type (cond 14px, uppercase, .1em) at 500, not bold; as tall as the bar's buttons. */
+.avm-bar { height: 38px; padding: 0 2px 0 10px; font: 500 14px/1 var(--cond); letter-spacing: .1em; text-transform: uppercase; }
+.avm-bar .avm-sym { width: 22px; height: 22px; }
+
+/* The footer: its own mono type and colour (footer.ft), so a footer change carries to the mark. */
+.avm-foot { gap: 7px; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.avm-foot .avm-sym { width: 15px; height: 15px; }
+
+/* Inside the app: the mono label type, small and quiet. */
+.avm-small { gap: 7px; font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 8px 0; }
+.avm-small .avm-sym { width: 15px; height: 15px; }
+
+/* Phones. Measured 26 Sep 2026 (Barlow Condensed loaded): wordmark 134 px, Menu 60, Take the
+   quiz 119, side padding 16 + 16, so a 390 px bar had 27 px spare and a 360 px bar was already
+   3 px short (the wordmark's green square wrapped). On the marketing bar the Menu and Take the
+   quiz padding go 14/12 → 10 and the right-hand gap 8 → 6, which gives back 16 px:
+   - 390 to 560 px: the symbol alone, a 30 × 38 px target (390: 385 px used of 390);
+   - under 390 px: no room even for the symbol, so it sits at the end of the Menu sheet. */
+@media (max-width: 560px) {
+  header.hd.brand .hr { gap: 6px; }
+  header.hd.brand .menu, header.hd.brand .btn { padding: 0 10px; }
+  .avm-bar { width: 30px; justify-content: center; padding: 0; }
+  .avm-bar .avm-sym { width: 20px; height: 20px; }
+  .avm-bar .avm-word { display: none; }
+}
+@media (max-width: 389px) {
+  .avm-bar { display: none; }
+}
+/* The Menu sheet's copy (MenuSheet.tsx): only where the bar has none. Undo the sheet's link tiles. */
+.sheet-mark { display: none; padding: 6px 2px 0; }
+@media (max-width: 389px) {
+  .sheet-mark { display: flex; }
+}
+.sheet .sheet-mark a.avm { display: inline-flex; justify-content: flex-start; padding: 8px 0; border-radius: 0; background: none; font: 500 12px/1 var(--mono); letter-spacing: .06em; }
+.sheet .sheet-mark a.avm span { font: inherit; color: inherit; }
+.sheet .sheet-mark a.avm .avm-sym { background: currentColor; }
+
+/* The line that holds a small mark (sign-in tiles, the bottom of Settings). */
+.avm-line { display: flex; margin-top: 10px; }
+.se-mark { margin-top: 0; padding: 18px 4px 6px; }

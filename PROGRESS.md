@@ -1,5 +1,81 @@
 # PROGRESS: the Confidence app
 
+## Part D: the Aivorlabs mark on the landing page, sign-in and Settings (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section D)
+
+**Done:**
+- The file: `web/src/assets/aivorlabs-white-96.png`, a 96 × 96 copy of
+  `~/ethan/vpp/products/aivorlabs-site/public/assets/img/logo-white-tight.png` (720 × 720, untouched,
+  only read), **4,310 bytes**. It is imported through the CSS, so Vite names it
+  `/assets/aivorlabs-white-96-<hash>.png`: the service worker's precache list (`sw.js`, written from the
+  build) holds it, a fresh visit loads it from the network (cache first, network on a miss), and an
+  update ships a new name with the new worker, never a stale copy.
+- One component, `web/src/components/AivorMark.tsx` (+ `.css`): the symbol and the word "Aivorlabs",
+  one link to https://aivorlabs.etmarnadi.workers.dev, `target="_blank" rel="noopener"`,
+  `aria-label="Aivorlabs, opens in a new tab"`. The symbol is drawn as a mask over the text colour, so
+  symbol and word are always one colour (no second colour, and a colour change around it carries over).
+- Marketing page: the top bar, last on the right after "Take the quiz" (`Header brand`), in the nav
+  links' own type: Barlow Condensed 14 px, upper case, .1em, `--muted`, at 500 (the links are 600: "not
+  bold"), white on hover; 38 px tall like the bar's buttons. The footer (`Footer brand`): symbol +
+  word last, in the footer's own mono type and colour (inherited, so part E's brighter footer grey
+  carries to it).
+- Inside the app: the small mark (mono 12 px, `--muted`) at the foot of the email and code steps of
+  `/start/account` and `/signin`, and as the last line of Settings. Nowhere else (the test checks Today,
+  You, Coach, Train, Stats and Ranks have none). The legal pages, the 404 page and their Menu sheets do
+  not pass `brand`, so they have none (read in the code, not tested).
+- Carry-over from part A: error words are no longer green. `Note` has an `err` style, the field-error
+  style (`.fe`: the text colour, `rgb(243, 243, 241)`). On the code step: wrong code, expired, too many
+  tries, a failed send and offline; on the email step of `/signin` and `/start/account` (and the signed-in
+  "Save my plan" tile): every failure. Informational notes stay green ("New code sent to ...", "A code was
+  sent to this address a moment ago. Type that one.", "Signed out on every device.").
+
+**The phone top bar, measured in the browser (Chromium, fonts loaded) before choosing:**
+- Before part D: wordmark 134 px, Menu 60, "Take the quiz" 119, side padding 16 + 16, gaps 10 + 8. At
+  390 that left 27 px spare; **at 360 it was already 3 px short: the wordmark's green square wrapped to a
+  second line** (a pre-part-D fault).
+- Even the symbol alone (a 30 px target + a gap) did not fit in 27 px, so on the marketing bar only, at
+  560 px and under, the Menu and "Take the quiz" side padding go 14/12 → 10 px and the right-hand gap 8 → 6
+  (16 px back). Results (header children left..right, px):
+  - 1440: wordmark 46..180, nav 208..496, Take the quiz 1149..1276, mark (symbol + word) 1284..1394.
+  - 561 to 860: symbol + word (561: mark 433..543).
+  - 390: wordmark 16..150, Menu 165..217, Take the quiz 223..338, symbol 344..374 (30 × 38 target),
+    right edge 374 of 390. 414: symbol 368..398. 560: symbol 512..542.
+  - **360 (and anything under 390): no room even for the symbol** (it needs 385 px of bar), so the bar has
+    none and the mark (symbol + word) is the last line of the Menu sheet. 360: wordmark 16..150 on one
+    line (the square no longer wraps), Menu 171..223, Take the quiz 229..344.
+  - Every width 360 to 1440: bar one 60 px row, wordmark 20 px tall (one line), no overlap, no sideways
+    scroll.
+
+**Deviations from the spec:**
+- Under 390 px the mark is in the Menu sheet, not in the bar (the spec's fallback, "the symbol alone",
+  does not fit at 360 even after tightening; measured above). Part E: if the bar changes (for example the
+  Menu words), recheck the 390 width: it has 5 px to spare.
+- The word is upper case ("AIVORLABS" on screen, "Aivorlabs" in the page) because every word of the
+  bar, the footer and the app's small labels is set upper case; "the bar's own font" read as its whole type.
+- The symbol takes the word's colour (a mask) rather than being a white picture.
+- On the marketing bar the Menu and "Take the quiz" buttons are 8 px and 4 px narrower on phones (above).
+- Also changed, not asked: the signed-in "Save my plan" tile of `/start/account` shows its failures in the
+  error style too (same screen as the email step).
+
+**Results (TEST Worker https://confidence-test.ethannikhil661.workers.dev, run and seen 26 Sep 2026):**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **94 tests, 93 pass, 0 fail,
+  1 skipped** (the BACKEND-SPEC skip); web `npm test` **114 pass, 0 fail**; `check-style` **0 hits**
+  (225 files).
+- `npm run deploy:test`: version 9b377e81-93ea-40f0-8c29-eacb095ae7a8. No live deploy, no migration, no seed.
+- `npx playwright test e2e/part-d.spec.ts`: **2 passed** (about 1 minute). The audit (`e2e/audit.ts`) on `/`
+  at 390 and 1440, the four sign-in steps at 1440 and Settings at 390 and 1440: **0 hits** in all. Symbol
+  file `/assets/aivorlabs-white-96-BuYNiFlM.png`, 4,310 bytes, 200 image/png, in `sw.js`, in the worker's cache.
+- API suite (`--phase D --no-write`): runs 1 to 3 failed only in the recipe checks (the model timed out,
+  `coach_offline` reason `timeout`, then the two checks that count recipes): the GPU was at 96 % with the
+  Ethan's Game face job (`gen_faces.py`, SDXL) sharing it; nothing of part D is on that path. Run 4, with
+  the GPU idle: **Phase D: 763 checks passed, 0 failed, 3 skipped (635 s)**. Skipped: the BACKEND-SPEC route
+  table and the owner-password checks (DASHBOARD_PASSWORD, run by the manager).
+- Screenshots `web/shots/d/` (26), all looked at: the landing top bar and footer, the Menu sheet at 360,
+  the email and code steps of `/start/account` and `/signin`, the bottom of Settings, at 390, 360 and 1440,
+  plus the wrong-code and failed-send states at 390. Each fits, nothing wraps, nothing overlaps; the error
+  words are white, not green.
+- Not verified: a real iPhone or Safari (Chromium only; the mask has the `-webkit-` form for Safari); the
+  Aivorlabs site itself (only that the new tab opens its address).
+
 ## Part C: codes go out through Ethan's Gmail script, Resend as the fallback (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section C)
 
 **Only Ethan's inbox gets codes until he puts up the script** (`FOR-ETHAN.md`, about five minutes on

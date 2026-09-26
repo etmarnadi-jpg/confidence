@@ -9,9 +9,11 @@
 // - Sound: mute toggle (§1.10).
 // - Account: "Set a password" (sheet), "Sign out everywhere", "Export my data" (a
 //   JSON download), "Delete my account" (confirm, type DELETE).
+// - Part D (26 Sep 2026): the last line is the small Aivorlabs mark.
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { ApiFailure, failureOf, rateWaitUntil, type Failure } from "../api";
+import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
 import { ChoiceTiles } from "../components/Choice";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -175,6 +177,9 @@ function SettingsView({ d }: { d: SettingsData }) {
         </section>
         <AccountGroup />
       </div>
+      <p class="avm-line se-mark">
+        <AivorMark kind="small" />
+      </p>
     </>
   );
 }
