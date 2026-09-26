@@ -29,8 +29,8 @@ export function Landing() {
     })().catch((e: unknown) => {
       if (!live) return;
       const ui = failureOf(e);
-      // The client is already on its way to /signin, /age or the invite step.
-      if (ui.kind === "signin" || ui.kind === "age" || ui.kind === "invite") return;
+      // The client is already on its way to /signin or /age.
+      if (ui.kind === "signin" || ui.kind === "age") return;
       setFail(ui);
     });
     return () => {

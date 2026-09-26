@@ -1,0 +1,30 @@
+/** Whether sign-up needs an invite code right now. Unknown (offline) → false. */
+export async function inviteOnly(signal?: AbortSignal): Promise<boolean> {
+  if (isMock()) return sampleQuiz.inviteOnly;
+  try {
+    const r = await api.get<{ invite_only?: boolean }>("/api/health", { signal, mode: "load" });
+    return !!r.invite_only;
+  } catch (e) {
+    if ((e as { name?: string })?.name === "AbortError") throw e;
+    return false;
+  }
+}
+
+export async function setInviteOnly(on: boolean): Promise<boolean> {
+  if (isMock()) {
+    store().overview.invite_only = on;
+    return on;
+  }
+  return (await api.patch<{ invite_only: boolean }>("/api/admin/settings", { invite_only: on }, PROBE)).invite_only;
+}
+
+9://              `/?invite=` handlers, and /start/account): a 401 only means
+12://   403 age_required goes to /age; 403 invite_required to the invite step of /start.
+34:  | { kind: "invite" }
+56:/** Where a 403 invite_required sends the visitor: the invite-code step of /start. */
+57:export const INVITE_STEP = "/start/invite";
+111:  if (status === 403 && code === "invite_required") return { kind: "invite" };
+223:  } else if (ui.kind === "invite") {
+224:    hooks.go(INVITE_STEP);
+
+22:  if (code === "invite_required") return "That invite code is no longer valid. Ask for a new one.";

@@ -37,7 +37,7 @@ export async function size(page: Page, w: number) {
   await page.setViewportSize({ width: w, height: w < 800 ? 844 : 900 });
 }
 
-/** A new test user (@test.invalid, TEST-OPEN) through the Phase C flow, landed on /app. */
+/** A new test user (@test.invalid, no invite code) through the Phase C flow, landed on /app. */
 export async function newUser(browser: Browser, name: string, tag: string, email: (t: string) => string, init?: () => void, made?: BrowserContext[]): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext();
   made?.push(ctx);

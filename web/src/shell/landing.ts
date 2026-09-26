@@ -18,8 +18,7 @@ export function readLanding(search: string): Landing {
 }
 
 /** The note /signin shows after a failed link (`/?signed_in=0&error=<code>`). */
-export function linkErrorNote(code: string | null): string {
-  if (code === "invite_required") return "That invite code is no longer valid. Ask for a new one.";
+export function linkErrorNote(_code: string | null): string {
   return "That link has expired. Send a new one.";
 }
 

@@ -46,7 +46,7 @@ export function DataView<T>({ view, retry, children, empty, isEmpty, skeleton, e
   if (ui.kind === "limit") return <StateTile kind="limit" limit={{ metric: ui.metric, limit: ui.limit }} />;
   if (ui.kind === "coach") return <StateTile kind="coach" onRetry={retry} />;
   if (ui.kind === "notfound" && notFound) return <>{notFound}</>;
-  // signin / age / invite: the client is already on its way to that screen.
-  if (ui.kind === "signin" || ui.kind === "age" || ui.kind === "invite") return <StateTile kind="loading" skeleton={skeleton} />;
+  // signin / age: the client is already on its way to that screen.
+  if (ui.kind === "signin" || ui.kind === "age") return <StateTile kind="loading" skeleton={skeleton} />;
   return <StateTile kind="error" onRetry={retry} text={ui.kind === "error" ? ui.text : undefined} />;
 }

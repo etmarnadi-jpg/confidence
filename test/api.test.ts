@@ -389,7 +389,8 @@ async function suite() {
   {
     const h = await call("GET", "/api/health");
     check("GET /api/health → 200", h.status === 200, h.status);
-    check("health: db ok, r2 not_used, invite_only true, version", h.json?.db === "ok" && h.json?.r2 === "not_used" && h.json?.invite_only === true && typeof h.json?.version === "string", h.json);
+    check("health: db ok, r2 not_used, version", h.json?.db === "ok" && h.json?.r2 === "not_used" && typeof h.json?.version === "string", h.json);
+    check("Part B: health has no invite-only field (anyone can join)", !!h.json && !Object.keys(h.json).some((k) => k.startsWith("invite")), Object.keys(h.json ?? {}));
     check("health: model fields are online|offline", ["online", "offline"].includes(h.json?.text_model) && ["online", "offline"].includes(h.json?.vision_model), h.json);
     check("rate-limit headers on every response", h.headers.get("x-ratelimit-limit") === "120" && h.headers.get("x-ratelimit-remaining") !== null, Object.fromEntries(h.headers));
     const s = await call("GET", "/status");
@@ -421,21 +422,22 @@ async function suite() {
     }
   }
 
-  section("magic link: validation and invite codes");
+  section("magic link: validation; no invite gate (Part B)");
   {
     let r = await call("POST", "/api/auth/magic-link", { body: { email: "not-an-email" } });
     check("bad email → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
     r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, extra: 1 } });
     check("unknown field → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
     r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A } });
-    check("new email, no invite code → 403 invite_required", isErr(r, 403, "invite_required"), r.json);
+    check("Part B: new email, no invite code → 200 { sent: true } (anyone can join)", r.status === 200 && r.json?.sent === true, r.json);
+    // A dead or unknown code never blocks sign-up (test bypass: no mail, not counted by BH-12).
     for (const code of ["TEST-OFF", "TEST-FULL", "TEST-OLD", "NO-SUCH-CODE"]) {
-      r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, invite_code: code } });
-      check(`invite ${code} (disabled/used up/expired/unknown) → 403 invite_required`, isErr(r, 403, "invite_required"), r.json);
+      r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, invite_code: code }, headers: { "x-test-bypass": BYPASS } });
+      check(`Part B: invite ${code} (disabled/used up/expired/unknown) does not block sign-up → 200 with a link`, r.status === 200 && typeof r.json?.verify_url === "string", r.json);
     }
     // Wrong bypass value: must behave like the real thing (no link in the body).
     // The test Worker has no Resend key, so no mail can leave it.
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": "wrong" } });
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A }, headers: { "x-test-bypass": "wrong" } });
     check("wrong bypass value → 200 { sent: true } and no link in the body", r.status === 200 && r.json?.sent === true && !("verify_url" in (r.json ?? {})), r.json);
   }
 
@@ -443,8 +445,8 @@ async function suite() {
   let tokenA = "";
   let cookieB = "";
   {
-    const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A.toUpperCase(), invite_code: "test-open" }, headers: { "x-test-bypass": BYPASS } });
-    check("magic-link A with bypass → 200 { sent, verify_url }", ml.status === 200 && ml.json?.sent === true && typeof ml.json?.verify_url === "string", ml.json);
+    const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A.toUpperCase() }, headers: { "x-test-bypass": BYPASS } });
+    check("magic-link A with bypass, no invite code → 200 { sent, verify_url }", ml.status === 200 && ml.json?.sent === true && typeof ml.json?.verify_url === "string", ml.json);
     const vu = new URL(ml.json?.verify_url ?? `${BASE}/x`);
     check("verify_url points at this Worker's /api/auth/verify", vu.origin === new URL(BASE).origin && vu.pathname === "/api/auth/verify" && (vu.searchParams.get("token") ?? "").length >= 40, vu.pathname);
 
@@ -465,7 +467,7 @@ async function suite() {
     r = await call("GET", vu.pathname + vu.search);
     check("same link twice → 400 invalid_link (single use)", isErr(r, 400, "invalid_link"), r.json);
 
-    const mlB = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_B, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": BYPASS } });
+    const mlB = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_B }, headers: { "x-test-bypass": BYPASS } });
     const vb = new URL(mlB.json?.verify_url ?? `${BASE}/x`);
     const rb = await call("GET", vb.pathname + vb.search, { headers: { accept: "text/html" } });
     const loc = rb.headers.get("location") ?? "";
@@ -719,7 +721,12 @@ async function suite() {
     r = await call("POST", "/api/auth/login", { body: { email: EMAIL_A, password: "long enough 123" } });
     check("A's password no longer logs in → 401", isErr(r, 401, "invalid_login"), r.json);
     r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A } });
-    check("A's email is a stranger again → 403 invite_required", isErr(r, 403, "invite_required"), r.json);
+    check("A's email is a stranger again: can sign up again with no code → 200", r.status === 200 && r.json?.sent === true, r.json);
+    try {
+      d1Query(TEST_DB, `DELETE FROM magic_links WHERE email = ${sqlStr(EMAIL_A)}`, true);
+    } catch (err) {
+      check("test D1: A's new sign-in link removed", false, String(err).slice(0, 200));
+    }
     r = await call("DELETE", "/api/account", { cookie: cookieB, body: { confirm: "DELETE" } });
     check("DELETE /api/account B (cookie) → 200", r.status === 200 && r.json?.deleted === true && r.json?.photos_deleted === 0, r.json);
     if (r.status === 200) live[1]!.cookie = undefined;
@@ -1261,7 +1268,7 @@ const EMAIL_H = `p1-${RUN}-h@test.invalid`;
 async function phaseAOnboarding(tokenA: string) {
   section("phase A (R8): quiz answers sent with the magic link are saved when it is opened; me.onboarding");
   const sent = { age_18: true, goals: ["social", "looks"], confidence_now: 6, style_confidence: 8, posture: ["none"], gym_days: 3, minutes_per_day: 20, program: "mindset-reset" };
-  const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, invite_code: "TEST-OPEN", quiz_answers: sent }, headers: { "x-test-bypass": BYPASS } });
+  const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: sent }, headers: { "x-test-bypass": BYPASS } });
   const u = new URL(ml.json?.verify_url ?? `${BASE}/x`);
   const v = await call("GET", u.pathname + u.search);
   const tokenH = v.json?.session_token ?? "";
@@ -1368,7 +1375,7 @@ async function phase3(tokenA: string, cookieB: string, userA: any) {
       ["POST", "/api/coach/recipes", {}], ["POST", `/api/coach/recipes/${X}/save`], ["GET", "/api/coach/recipes"], ["GET", "/api/usage"],
       ["POST", "/api/meals", {}], ["GET", "/api/meals"], ["DELETE", `/api/meals/${X}`],
     ];
-    const c = await signIn(EMAIL_C, "TEST-OPEN");
+    const c = await signIn(EMAIL_C);
     if (c) live.push({ email: EMAIL_C, token: c.token });
     let noSession = 0;
     let gated = 0;
@@ -1713,7 +1720,7 @@ async function phase4(tokenA: string, cookieB: string, userA: any) {
       ["POST", `/api/focus/sessions/${X}/heartbeat`, { visible: true }], ["POST", `/api/focus/sessions/${X}/finish`], ["POST", `/api/focus/sessions/${X}/abandon`], ["POST", `/api/focus/sessions/${X}/breaks`, {}],
       ["POST", "/api/breathing/sessions", {}], ["GET", "/api/breathing/sessions"], ["GET", "/api/stats/overview"],
     ];
-    const d = await signIn(EMAIL_D, "TEST-OPEN");
+    const d = await signIn(EMAIL_D);
     if (d) live.push({ email: EMAIL_D, token: d.token });
     let noSession = 0;
     let gated = 0;
@@ -2422,7 +2429,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
       ["POST", "/api/challenges", { opponent_id: X, quest_key: "tasks_10" }], ["POST", `/api/challenges/${X}/accept`], ["POST", `/api/challenges/${X}/decline`], ["GET", "/api/challenges"],
       ["GET", "/api/push/vapid-public-key"], ["POST", "/api/push/subscribe", {}], ["DELETE", "/api/push/subscribe", {}], ["POST", "/api/push/test"],
     ];
-    const g = await signIn(EMAIL_G, "TEST-OPEN");
+    const g = await signIn(EMAIL_G);
     if (g) live.push({ email: EMAIL_G, token: g.token });
     let noSession = 0;
     let gated = 0;
@@ -2458,7 +2465,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     tokenE = e?.token ?? "";
     userE = e?.res.json?.user ?? null;
     if (e) live.push({ email: EMAIL_E, token: tokenE });
-    check("a new user E signs up with A's code (invite-only is on)", !!tokenE && !!userE?.id, e?.res.json);
+    check("a new user E signs up through A's friend invite link (code on the sign-in link)", !!tokenE && !!userE?.id, e?.res.json);
     r = await call("POST", "/api/auth/confirm-age", { token: tokenE, body: { confirmed: true } });
     r = await call("PATCH", "/api/profile", { token: tokenE, body: { username: USERNAME_E } });
     check("E confirms age and picks a username", r.status === 200, r.json);
@@ -2848,7 +2855,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
   section("phase 5: admin (§4.15): token or admin session; 401/403 for everyone else");
   {
     const routes: [string, string, unknown?][] = [
-      ["GET", "/api/admin/overview"], ["PATCH", "/api/admin/settings", {}], ["POST", "/api/admin/invites", { max_uses: 1 }], ["GET", "/api/admin/invites"],
+      ["GET", "/api/admin/overview"], ["POST", "/api/admin/invites", { max_uses: 1 }], ["GET", "/api/admin/invites"],
       ["GET", "/api/admin/limits"], ["PUT", "/api/admin/limits", {}], ["GET", "/api/admin/users"], ["POST", `/api/admin/users/${userA?.id}/admin`, {}],
       ["POST", "/api/admin/notifications/test-email", { to: EMAIL_A }],
     ];
@@ -2869,7 +2876,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("a wrong bearer token → 401", isErr(r, 401, "unauthorized"), r.json);
     r = await call("GET", "/api/admin/overview", { headers: ADMIN_H });
     const o = r.json ?? {};
-    check("GET /api/admin/overview (ADMIN_TOKEN) → users, signups_7d, active_today, scans_today, chat_today, model_calls_24h, models, invite_only", r.status === 200 && o.users >= 3 && o.signups_7d >= 3 && o.active_today >= 1 && typeof o.scans_today === "number" && typeof o.chat_today === "number" && o.model_calls_24h?.ok >= 1 && typeof o.model_calls_24h?.failed === "number" && typeof o.model_calls_24h?.p50_ms === "number" && o.text_model === "online" && o.vision_model === "online" && o.invite_only === true, o);
+    check("GET /api/admin/overview (ADMIN_TOKEN) → users, signups_7d, active_today, scans_today, chat_today, model_calls_24h, models; no invite-only field (Part B)", r.status === 200 && o.users >= 3 && o.signups_7d >= 3 && o.active_today >= 1 && typeof o.scans_today === "number" && typeof o.chat_today === "number" && o.model_calls_24h?.ok >= 1 && typeof o.model_calls_24h?.failed === "number" && typeof o.model_calls_24h?.p50_ms === "number" && o.text_model === "online" && o.vision_model === "online" && !Object.keys(o).some((k) => k.startsWith("invite")), o);
     const sto = o.storage ?? {};
     const phot = q1("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS u, COALESCE(SUM(length(bytes)), 0) AS b FROM photos");
     check("R10: overview.storage { photos_mb, photos_count, users_with_photos, budget_mb: 400 } = the photos table", JSON.stringify(Object.keys(sto)) === '["photos_mb","photos_count","users_with_photos","budget_mb"]' && sto.budget_mb === 400 && sto.photos_count === phot.n && sto.users_with_photos === phot.u && Math.abs(sto.photos_mb - phot.b / 1048576) < 0.01, { sto, phot });
@@ -2974,31 +2981,17 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("unlock: over 5 tries a minute → 429 rate_limited with retry_after_seconds and Retry-After", !!limited && isErr(limited, 429, "rate_limited") && limited.json?.error?.retry_after_seconds >= 1 && Number(limited.headers.get("retry-after")) >= 1, limited?.json);
   }
 
-  section("phase 5: admin invite_only switch (D1 settings), restored afterwards");
-  try {
-    saveSetting("invite_only");
-    let r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: "no" } });
-    check("PATCH settings { invite_only: 'no' } → 400", isErr(r, 400, "validation_failed"), r.json);
-    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { other: 1 } });
-    check("PATCH settings with an unknown field → 400", isErr(r, 400, "validation_failed"), r.json);
-    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: false } });
-    check("PATCH /api/admin/settings { invite_only: false } → off", r.status === 200 && r.json?.invite_only === false, r.json);
-    r = await call("GET", "/api/health");
-    check("health says invite_only false at once", r.json?.invite_only === false, r.json?.invite_only);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F }, headers: { "x-test-bypass": BYPASS } });
-    check("invite_only off: a stranger gets a sign-in link without a code", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+  section("Part B: no invite-only switch; sign-up is open");
+  {
+    const before = q1("SELECT value, updated_at FROM settings WHERE key = 'invite_only'");
+    let r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: false } });
+    check("Part B: PATCH /api/admin/settings { invite-only: false } → 404 not_found (the switch is gone)", isErr(r, 404, "not_found"), r.json);
     r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: true } });
-    check("switch back on → true", r.status === 200 && r.json?.invite_only === true, r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F } });
-    check("invite_only on again: the stranger → 403 invite_required", isErr(r, 403, "invite_required"), r.json);
-  } finally {
-    try {
-      restoreSettings();
-      const now = q1("SELECT value FROM settings WHERE key = 'invite_only'");
-      check("test D1: invite_only put back to what it was before the run", (now.value ?? null) === (savedSettings.invite_only?.value ?? null), { now, was: savedSettings.invite_only });
-    } catch (err) {
-      check("invite_only restored", false, String(err).slice(0, 200));
-    }
+    check("Part B: PATCH /api/admin/settings { invite-only: true } → 404 not_found (cannot turn a gate back on)", isErr(r, 404, "not_found"), r.json);
+    const after = q1("SELECT value, updated_at FROM settings WHERE key = 'invite_only'");
+    check("Part B: the test D1 settings row was not touched by those calls", JSON.stringify(before) === JSON.stringify(after), { before, after });
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F }, headers: { "x-test-bypass": BYPASS } });
+    check("Part B: a stranger gets a sign-in link without a code", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
   }
 
   section("phase 5: admin limits override (D1 settings), restored afterwards");
@@ -3084,7 +3077,7 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
   const clean = (s: unknown) => String(s ?? "-").replace(/[^A-Z0-9]/g, "");
 
   section("fix round: user X (the XP caps are tested on a user of their own)");
-  const x = await signIn(EMAIL_X, "TEST-OPEN");
+  const x = await signIn(EMAIL_X);
   const X = { token: x?.token ?? "" };
   const idX = clean(x?.res.json?.user?.id);
   if (x) live.push({ email: EMAIL_X, token: x.token });
@@ -3265,14 +3258,14 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     const codes: number[] = [];
     let last: Res | null = null;
     for (let i = 0; i < 4; i++) {
-      last = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M, invite_code: "TEST-OPEN" }, noPace: true });
+      last = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M }, noPace: true });
       codes.push(last.status);
     }
     check("BH-12: three sign-in emails to one address → 200 each", JSON.stringify(codes.slice(0, 3)) === "[200,200,200]", codes);
     check("BH-12: the 4th in 15 minutes → 429 rate_limited with retry_after_seconds (≤ 900) and Retry-After", !!last && isErr(last, 429, "rate_limited") && Number(last.json?.error?.retry_after_seconds) > 0 && Number(last.json?.error?.retry_after_seconds) <= 900 && Number(last.headers.get("retry-after")) > 0, last?.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": BYPASS }, noPace: true });
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M }, headers: { "x-test-bypass": BYPASS }, noPace: true });
     check("BH-12: a test-bypass link (no mail sent) is not counted → 200", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: `fx-${RUN}-n@test.invalid`, invite_code: "TEST-OPEN" }, noPace: true });
+    r = await call("POST", "/api/auth/magic-link", { body: { email: `fx-${RUN}-n@test.invalid` }, noPace: true });
     check("BH-12: another address is not affected → 200", r.status === 200, r.json);
     try {
       d1Query(TEST_DB, `DELETE FROM magic_links WHERE email LIKE 'fx-${RUN}-%'`, true);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ApiFailure, INVITE_STEP, call, hooks, mapFailure, sseParser } from "../src/api.ts";
+import { ApiFailure, call, hooks, mapFailure, sseParser } from "../src/api.ts";
 
 const e = (code: string, message = "Msg.", extra: Record<string, unknown> = {}) => ({ code, message, ...extra });
 
@@ -10,9 +10,10 @@ test("401: sign in, except for the three probes", () => {
   assert.deepEqual(mapFailure(401, e("unauthorized"), "probe"), { kind: "signed_out" });
 });
 
-test("403: age, invite, forbidden", () => {
+test("403: age, forbidden; no invite kind any more (Part B)", () => {
   assert.deepEqual(mapFailure(403, e("age_required"), "load"), { kind: "age" });
-  assert.deepEqual(mapFailure(403, e("invite_required"), "action"), { kind: "invite" });
+  // Part B: the invite gate is gone; an old 403 code is no special case (no jump to an invite step).
+  assert.notEqual(mapFailure(403, e("invite_required"), "action").kind, "invite");
   assert.deepEqual(mapFailure(403, e("forbidden"), "load"), { kind: "notfound" });
   assert.deepEqual(mapFailure(403, e("forbidden", "You cannot do that."), "action"), { kind: "note", text: "You cannot do that." });
 });
@@ -97,14 +98,14 @@ test("call: 401 saves return_to and goes to /signin; probe does not", async () =
   assert.deepEqual(went, ["/signin"]);
 });
 
-test("call: 403 age_required → /age, invite_required → the invite step", async () => {
+test("call: 403 age_required → /age; no 403 ever sends anyone to an invite step (Part B)", async () => {
   const went: string[] = [];
   hooks.go = (p) => void went.push(p);
   hooks.store = () => undefined;
   fakeFetch([{ status: 403, body: { error: e("age_required") } }, { status: 403, body: { error: e("invite_required") } }]);
   await assert.rejects(call("GET", "/api/plan/today"));
   await assert.rejects(call("POST", "/api/auth/magic-link", { body: {} }));
-  assert.deepEqual(went, ["/age", INVITE_STEP]);
+  assert.deepEqual(went, ["/age"]);
 });
 
 test("call: busy retries 3 times after retry_after_seconds, then the Coach tile", async () => {

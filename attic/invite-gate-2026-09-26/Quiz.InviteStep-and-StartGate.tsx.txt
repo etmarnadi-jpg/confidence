@@ -1,0 +1,88 @@
+/** Whether the invite step came first this visit (Back on step 1 returns to it). */
+let inviteFirst = false;
+
+export function OnboardingHeader() {
+  return (
+    <Header
+      home="/"
+      action={
+        <Button kind="q" href="/">
+          Save and leave
+        </Button>
+      }
+    />
+  );
+}
+
+/** `/start`: the invite step when sign-up is invite-only, else question 1. */
+export function StartGate() {
+  useTitle("Quiz");
+  useEffect(() => {
+    const ctl = new AbortController();
+    inviteOnly(ctl.signal)
+      .then((on) => {
+        inviteFirst = on;
+        navigate(on ? "/start/invite" : "/start/1", { replace: true });
+      })
+      .catch(() => undefined);
+    return () => ctl.abort();
+  }, []);
+  return (
+    <>
+      <OnboardingHeader />
+      <main>
+        <StateTile kind="loading" />
+      </main>
+    </>
+  );
+}
+
+/** `/start/invite`: one input, prefilled from `/?invite=` (localStorage.pending_invite). */
+export function InviteStep() {
+  useTitle("Quiz");
+  const [code, setCode] = useState(() => readInvite() ?? "");
+  const [busy, setBusy] = useState(false);
+  inviteFirst = true;
+  const next = () => {
+    writeInvite(code);
+    setBusy(true);
+    loadQuiz()
+      .then((steps) => navigate(isComplete(steps, readPending()) ? "/start/account" : "/start/1"))
+      .catch(() => navigate("/start/1"));
+  };
+  return (
+    <>
+      <OnboardingHeader />
+      <main>
+        <div class="row qz-row">
+          <section class="tile ph qz-q">
+            <p class="mono">Invite only</p>
+            <h1 class="h2">Your invite code</h1>
+            <p class="muted">Sign-up needs a valid invite code right now.</p>
+            <form
+              class="qz-a"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (code.trim()) next();
+              }}
+            >
+              <Field label="Invite code" id="invite-code">
+                <Input id="invite-code" value={code} onValue={setCode} autoComplete="off" autoCapitalize="characters" spellcheck={false} />
+              </Field>
+            </form>
+            <div class="qz-act">
+              <Button kind="q" href="/">
+                Back
+              </Button>
+              <span class="sp" />
+              <Button kind="p" disabled={!code.trim()} busy={busy ? "Checking" : null} onClick={next}>
+                Next
+              </Button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}
+

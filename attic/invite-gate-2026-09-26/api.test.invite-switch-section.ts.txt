@@ -1,0 +1,27 @@
+  section("phase 5: admin invite_only switch (D1 settings), restored afterwards");
+  try {
+    saveSetting("invite_only");
+    let r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: "no" } });
+    check("PATCH settings { invite_only: 'no' } → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { other: 1 } });
+    check("PATCH settings with an unknown field → 400", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: false } });
+    check("PATCH /api/admin/settings { invite_only: false } → off", r.status === 200 && r.json?.invite_only === false, r.json);
+    r = await call("GET", "/api/health");
+    check("health says invite_only false at once", r.json?.invite_only === false, r.json?.invite_only);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F }, headers: { "x-test-bypass": BYPASS } });
+    check("invite_only off: a stranger gets a sign-in link without a code", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+    r = await call("PATCH", "/api/admin/settings", { headers: ADMIN_H, body: { invite_only: true } });
+    check("switch back on → true", r.status === 200 && r.json?.invite_only === true, r.json);
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F } });
+    check("invite_only on again: the stranger → 403 invite_required", isErr(r, 403, "invite_required"), r.json);
+  } finally {
+    try {
+      restoreSettings();
+      const now = q1("SELECT value FROM settings WHERE key = 'invite_only'");
+      check("test D1: invite_only put back to what it was before the run", (now.value ?? null) === (savedSettings.invite_only?.value ?? null), { now, was: savedSettings.invite_only });
+    } catch (err) {
+      check("invite_only restored", false, String(err).slice(0, 200));
+    }
+  }
+

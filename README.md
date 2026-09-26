@@ -20,6 +20,11 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 - Health: https://confidence.etmarnadi.workers.dev/api/health
 - Every route: [API.md](API.md) (generated). Build history: [PROGRESS.md](PROGRESS.md).
 - Spec: `../BACKEND-SPEC.md`.
+- Who can join: anyone with an email (Part B, 26 Sep 2026: the invite-only switch, the
+  `/start` invite step and the 403 for a stranger are gone; the old code is in
+  `attic/invite-gate-2026-09-26/`). Friend invites stay: `/?invite=<CODE>` rides on the
+  sign-in link and makes the new person friends with the code's owner; `/admin` still
+  makes codes and counts their uses, but a code no longer lets anyone in or keeps anyone out.
 
 ## Before any command
 
@@ -69,7 +74,7 @@ and never go into the repo, a log or a message.
 | **migrate** | `npm run migrate` | `npm run migrate:test` |
 | **test** | — (the suite refuses the live URL: it would send real mail) | `npm test -- --url https://confidence-test.ethannikhil661.workers.dev` |
 | **logs** | `npm run logs` | `npm run logs:test` |
-| **seed** | `npm run seed` | `npm run seed:test` (+ `npm run test:seed` for the test invite codes) |
+| **seed** | `npm run seed` | `npm run seed:test` (+ `npm run test:seed` for the test invite codes: dead codes the suite checks never block sign-up) |
 
 What each one does:
 
@@ -140,6 +145,7 @@ with the same code first (`npm run deploy:test` in the app folder).
 | `npm run e2e` (Phase F) | also runs `phase-f.spec.ts`: two users befriend by username (request → accept) and by invite code (instant), a challenge sent and accepted (Ends = the week's Sunday), `/admin` for an admin (made with the TEST admin token, read in the runner) and the 404 screen for a normal user, avatar upload, reminder toggles, data export, push through the test Worker's fake push service (PushManager.subscribe replaced in an init script; row checked in the TEST D1 with wrangler), account delete with the typed DELETE, screenshots into `shots/phase-f`. About 3 minutes. |
 | `node scripts/phase-f-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of You, Friends, Challenges, Settings and Admin and every `?state=` of the five, screenshots at 390 and 1440 |
 | `node scripts/phase-e-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of the Phase E screens and every `?state=` of Coach, scan, voice, chat, recipes and Stats, screenshots at 390 and 1440 |
+| `npm run e2e` (Part B) | also runs `part-b.spec.ts`: `/start` at 390 and 360 goes straight to question 1 (no invite field, no invite words), question 1 → 2, screenshots into `shots/b`; an old bookmark of the removed invite step lands on question 1; A signs up through the quiz with no code (the link request has no `invite_code`); B opens A's `/?invite=<code>`, signs up, and A and B are friends on both sides (A's code 1 use). Both users deleted. About 30 seconds (26 s measured). |
 | `npm run e2e` (Phase G) | also runs `walk.spec.ts` (the walk above). Every API response body the page receives is written to `web/log/walk-<time>.jsonl` and searched for the word Critique; both users are deleted and the TEST D1 is checked for leftovers. |
 | `npm run shots` | `e2e/shots.spec.ts` then `scripts/g-report.mjs`: a test user with a plan from the Spark and data made through the API, the 25 screens of design spec §10 at 320, 360, 390, 768, 1024, 1440, 1920, the six `?state=` of Today, Train, Focus, Coach, Stats, Friends at 390 and 1440, the task, finish and break sheets and the picker at 390 and 1440 (255 files in `web/shots/g`). Each shot runs the looks-AI and watermark audit on the page (`e2e/audit.ts`); each screen gets the keyboard, reduced-motion, listener, link and `?state=` checks. Writes `web/log/g-audit.json`, `web/shots/g/MANIFEST.md` and `web/AUDIT.md`. |
 | `node scripts/record-model-output.mjs [rounds]` | records real model answers (plan, four scans, voice, chat, recipes) from the TEST Worker into `test/fixtures/model-output/`; `npm test` runs them through `clean()` (`test/model-output.test.ts`) |

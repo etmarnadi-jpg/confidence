@@ -1,0 +1,11 @@
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(input.email).first();
+  if (!existing && (await inviteOnly(env))) {
+    const ok = code
+      ? await env.DB.prepare(`SELECT id FROM invite_codes WHERE ${VALID_CODE_SQL}`).bind(code, now).first()
+      : null;
+    if (!ok) return fail(c, "invite_required", "Sign-up needs a valid invite code right now.");
+  }
+// GET /api/auth/verify: the gate after the code was tried (removed from src/routes/auth.ts)
+128:    if (!used && (await inviteOnly(env))) {
+129-      return bad("invite_required", "That invite code is no longer valid. Ask for a new one.");
+130-    }

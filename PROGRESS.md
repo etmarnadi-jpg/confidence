@@ -1,5 +1,56 @@
 # PROGRESS: the Confidence app
 
+## Part B: anyone can join (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section B)
+
+**Done:** the invite-only gate is gone everywhere (the D1/admin.json switch, `/start/invite`, the 403 for a
+stranger, the `/admin` toggle and `PATCH /api/admin/settings`, the health and overview field). Anyone with an
+email signs up. Friend invites stay: `/?invite=<CODE>` rides on the sign-in link and makes the two people
+friends; `POST /api/invite/redeem` unchanged. Admin codes (`POST/GET /api/admin/invites`) kept: they still
+count who came through a link (Uses column, `users.invite_code_used`) but let no one in and keep no one out.
+An old `/start/invite` bookmark now lands on question 1. Removed code: `attic/invite-gate-2026-09-26/` (NOTE.md).
+TEST Worker only; the live Worker was not deployed (it still has the gate until a live deploy).
+
+**Why Ethan's iPhone asked for a code while `/api/health` said `invite_only: false` (not proven; one step proves it):**
+- Ruled out, the page guessing "invite only" when health fails or is slow: the old front end guessed the
+  opposite (`web/src/data/onboarding.ts` lines 28-37 at 97c2c08: a failed health call returned `false`), and
+  `/start` waited on the answer before moving (`web/src/screens/Quiz.tsx` line 75 at 97c2c08).
+- Ruled out, an old front end from the service worker: `sw.js` sends every page load to the network first and
+  never answers `/api/*`, and the invite logic did not change between Phase C (49b0fd6) and 97c2c08.
+- Ruled out, a cached health answer: `/api/health` has no cache headers, no ETag, no Last-Modified.
+- Ruled out, the server and health disagreeing: sign-up (`src/routes/auth.ts` line 48 at 97c2c08) and health
+  both read the same D1 row fresh on every call (`src/lib/settings.ts` lines 36-41, `getSetting(..., true)`).
+  At any one moment the page and health gave the same answer.
+- **Most likely: the gate really was on when Ethan tried, and was switched off before health was read.** With
+  no D1 row the default was ON (`admin.json` `"invite_only": true`, settings.ts line 41). The manager's own
+  curls of the live `/api/health` said `invite_only: true` on 23 Sep 22:04 and 24 Sep 04:06 and 08:24 UTC.
+  The handoff (above, "What you do" step 1) told Ethan to "sign in with your email" before he had an account
+  or a code: a new email on `/signin` got 403 `invite_required`, and the page jumped to the invite step
+  (`web/src/api.ts` lines 111 and 224 at 97c2c08). That is exactly "asked for an invite code". A second way to
+  the same screen: an iPhone tab or home-screen app left open on `/start/invite` from earlier is shown again
+  as it was, without reloading.
+- **The one step that proves it:** read `SELECT value, updated_at FROM settings WHERE key = 'invite_only'` in
+  the live D1 (read only; not run here: builders may not touch the live D1). If `updated_at` is later than
+  Ethan's try, this is the cause. Part B removes the step either way.
+
+**Results (TEST Worker https://confidence-test.ethannikhil661.workers.dev, run and seen 26 Sep):**
+- `npm run typecheck` clean; web `npx tsc --noEmit` clean; `npm run test:unit` 68 pass, 0 fail, 1 skipped (the
+  BACKEND-SPEC route check, skipped before this part too); web `npm test` 111 pass; `check-style` 0 hits;
+  `npm run build:web:test` built.
+- `/api/health` on the TEST Worker: `{"ok":true,"version":"0.7.0","db":"ok","r2":"not_used","text_model":"online","vision_model":"online"}`.
+- API suite (`--phase B --no-write`: no line to the live `/status`), run 1: 739 passed, 4 failed, 3 skipped. Two
+  failures were mine (the admin-route list still named the removed settings route; fixed). Run 2: **741 passed,
+  2 failed, 3 skipped**. The 2 left are not Part B: "DELETE ?scope=everything → 400" and "DELETE ?scope=series"
+  make a "weekdays" task dated today, and today is Saturday UTC, so it has no copies this week
+  (`src/lib/plan-shape.ts` line 298) and the list is empty (`{"had":0}`). They pass on a weekday. The 3 skipped:
+  the owner-password checks (DASHBOARD_PASSWORD, run by the manager) and the unit skip above.
+- e2e, one at a time against the TEST Worker: `part-b.spec.ts` 2 passed (no invite step at 390 and 360, old
+  invite-step link → question 1; A signed up with no code; B through A's `/?invite=` link → friends both sides,
+  code uses 1); `phase-c.spec.ts` 1 passed; `phase-f.spec.ts` 1 passed; `fix-round.spec.ts` 1 passed;
+  `phase-c-screens.spec.ts` 1 passed; `walk.spec.ts` 1 passed.
+- Screenshots `web/shots/b/start-{1,2}-{390,360}.png`: question 1 and question 2, looked at: no invite step,
+  nothing cut off, no sideways scroll.
+- `npm run api:docs`: 136 routes (137 before: `PATCH /api/admin/settings` gone), 0 hardening gaps.
+
 ## For Ethan (24 September 2026, 09:00 UTC, from the manager)
 
 **What works (seen, not assumed):** the whole app is built and on the web. A brand-new

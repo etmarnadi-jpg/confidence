@@ -22,11 +22,9 @@ export async function quizToLink(page: Page, name: string, to: string): Promise<
   const steps = ((await (await page.request.get("/api/quiz")).json()) as { steps: Step[] }).steps;
   expect(steps.length).toBe(20);
   await page.goto("/start");
-  await page.waitForURL(/\/start\/(invite|1)$/);
-  if (page.url().endsWith("/start/invite")) {
-    await page.locator("#invite-code").fill("TEST-OPEN");
-    await page.getByRole("button", { name: "Next" }).click();
-  }
+  // Part B: anyone can join, so /start goes straight to question 1 (no invite step).
+  await page.waitForURL(/\/start\/1$/);
+  await expect(page.locator("#invite-code")).toHaveCount(0);
   for (const s of steps) {
     await page.waitForURL(new RegExp(`/start/${s.step}$`));
     const tile = page.locator(".qz-q");

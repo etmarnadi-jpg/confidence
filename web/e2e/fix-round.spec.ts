@@ -57,8 +57,8 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
     await both(p0, "marketing-hero", problems);
     // BH-39: /start/account with no quiz answers on this device goes to the quiz.
     await p0.goto("/start/account");
-    // /start itself goes on to its first step (the invite step while invite-only is on).
-    await p0.waitForURL(/\/start\/(invite|1)$/);
+    // /start itself goes on to question 1 (Part B: no invite step).
+    await p0.waitForURL(/\/start\/1$/);
     log(`BH-39 /start/account without answers → ${new URL(p0.url()).pathname}`);
     // BH-09, MW-2: an en-US visitor types height in feet and inches; cm on the wire.
     await p0.goto("/");

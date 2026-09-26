@@ -33,14 +33,6 @@ export async function llmBaseUrl(env: Env): Promise<string> {
   return (stored ?? env.LLM_BASE_URL ?? "").replace(/\/+$/, "");
 }
 
-/** D1 `settings.invite_only` ("1"/"0") overrides admin.json. On by default. */
-// Read fresh (no 30 s cache): an admin switch must hold on every isolate at once.
-export async function inviteOnly(env: Env): Promise<boolean> {
-  const stored = await getSetting(env, "invite_only", true);
-  if (stored === "1" || stored === "0") return stored === "1";
-  return adminConfig.invite_only !== false;
-}
-
 export function adminEmails(): string[] {
   return (adminConfig.admin_emails as string[]).map((e) => e.toLowerCase());
 }

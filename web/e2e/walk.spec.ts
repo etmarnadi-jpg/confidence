@@ -198,7 +198,7 @@ test("Phase G walk: quiz → plan → task → workout → focus → scan → ch
     // the runner only), with the 18+ confirmation and a username.
     bCtx = await browser.newContext();
     const bEmail = email("wb");
-    const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
+    const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
     expect(ml.status()).toBe(200);
     runEmails.push(bEmail);
     const verify = await bCtx.request.get((await ml.json()).verify_url, { headers: { accept: "text/html" }, maxRedirects: 0 });

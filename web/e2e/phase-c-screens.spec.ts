@@ -275,7 +275,6 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     for (const w of WIDTHS) {
       await page.setViewportSize({ width: w, height: w < 800 ? 844 : 900 });
       for (const [path, name] of [
-        ["/start/invite", "quiz-invite"],
         ["/start/1", "quiz-1-boolean"],
         ["/start/3", "quiz-3-scale"],
         ["/start/4", "quiz-4-multi"],

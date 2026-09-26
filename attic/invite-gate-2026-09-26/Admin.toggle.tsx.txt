@@ -1,0 +1,18 @@
+31:import { isLocked, loadAdmin, loadInvites, lock, makeInvite, moreUsers, setInviteOnly, sparkOnline, unlock, type AdminData, type AdminLoad } from "../data/admin";
+77:    invite_only: true,
+225:  const [inviteOnly, setOnly] = useState(first.overview.invite_only);
+240:      setOnly(await setInviteOnly(v));
+241:      setNote(v ? "Invite only is on. New people need a code." : "Invite only is off. Anyone can sign up.");
+316:            <Mono>Sign-up</Mono>
+319:                <Toggle label="Invite only" id="ad-only" checked={inviteOnly} onChange={(v) => void toggle(v)} />
+  const toggle = async (v: boolean) => {
+    setNote("");
+    setOnly(v);
+    try {
+      setOnly(await setInviteOnly(v));
+      setNote(v ? "Invite only is on. New people need a code." : "Invite only is off. Anyone can sign up.");
+    } catch (e) {
+      setOnly(!v);
+      failed(e, setNote);
+    }
+  };

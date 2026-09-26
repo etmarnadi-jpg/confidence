@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { VERSION } from "../env";
 import { pingModel } from "../lib/llm";
-import { inviteOnly } from "../lib/settings";
 
 export const health = new Hono<AppEnv>();
 
@@ -20,7 +19,6 @@ health.get("/api/health", async (c) => {
   const r2 = "not_used";
 
   const [text, vision] = await Promise.all([pingModel(env, "text"), pingModel(env, "vision")]);
-  const invite = await inviteOnly(env);
 
   return c.json({
     ok: db === "ok" && text && vision,
@@ -29,7 +27,6 @@ health.get("/api/health", async (c) => {
     r2,
     text_model: text ? "online" : "offline",
     vision_model: vision ? "online" : "offline",
-    invite_only: invite,
   });
 });
 

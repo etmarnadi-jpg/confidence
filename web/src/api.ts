@@ -9,7 +9,7 @@
 //              `/?invite=` handlers, and /start/account): a 401 only means
 //              "not signed in" and never redirects.
 // - 401 (not probe) saves the current path as `return_to` and goes to /signin;
-//   403 age_required goes to /age; 403 invite_required to the invite step of /start.
+//   403 age_required goes to /age. (No invite gate since Part B, 26 Sep 2026.)
 // - 429 busy is retried after retry_after_seconds (10), up to 3 times, with the
 //   button reading "WAITING"; 503 coach_offline / coach_bad_output once after 5 s.
 import { clean } from "./text.ts";
@@ -31,7 +31,6 @@ export type Failure =
   | { kind: "signin" }
   | { kind: "signed_out" }
   | { kind: "age" }
-  | { kind: "invite" }
   | { kind: "note"; text: string; retryAfter?: number }
   | { kind: "limit"; metric: string; limit: number }
   | { kind: "coach" }
@@ -52,9 +51,6 @@ export class ApiFailure extends Error {
     this.body = body;
   }
 }
-
-/** Where a 403 invite_required sends the visitor: the invite-code step of /start. */
-export const INVITE_STEP = "/start/invite";
 
 export type MapOptions = {
   /** The per-tool refusal sentence (§8.4) shown for 400 wrong_photo. */
@@ -108,7 +104,6 @@ export function mapFailure(status: number, body: ErrorBody | null, mode: Mode, o
   if (status === 0) return { kind: "offline" };
   if (status === 401) return mode === "probe" ? { kind: "signed_out" } : { kind: "signin" };
   if (status === 403 && code === "age_required") return { kind: "age" };
-  if (status === 403 && code === "invite_required") return { kind: "invite" };
   if (status === 403 && code === "forbidden") return mode === "action" ? { kind: "note", text: message } : { kind: "notfound" };
   if (status === 429 && code === "rate_limited") {
     const n = Math.max(1, Math.ceil(Number(body?.retry_after_seconds ?? 60)));
@@ -220,8 +215,6 @@ function act(ui: Failure) {
     const p = hooks.here();
     if (isSafePath(p) && !p.startsWith("/age")) hooks.store("age_return", p);
     hooks.go("/age");
-  } else if (ui.kind === "invite") {
-    hooks.go(INVITE_STEP);
   }
 }
 

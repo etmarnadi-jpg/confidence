@@ -27,8 +27,7 @@ import { Sheet } from "../components/Sheet";
 import { Sk, StateTile } from "../components/StateTile";
 import { Stepper } from "../components/Stepper";
 import { Table } from "../components/Table";
-import { Toggle } from "../components/Toggle";
-import { isLocked, loadAdmin, loadInvites, lock, makeInvite, moreUsers, setInviteOnly, sparkOnline, unlock, type AdminData, type AdminLoad } from "../data/admin";
+import { isLocked, loadAdmin, loadInvites, lock, makeInvite, moreUsers, sparkOnline, unlock, type AdminData, type AdminLoad } from "../data/admin";
 import type { AdminInvite, AdminUser } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -74,7 +73,6 @@ const EMPTY: AdminLoad = {
     model_calls_24h: { ok: 0, failed: 0, p50_ms: null },
     text_model: "online",
     vision_model: "online",
-    invite_only: true,
     storage: { photos_mb: 0, photos_count: 0, users_with_photos: 0, budget_mb: 400 },
   },
   users: [],
@@ -222,7 +220,6 @@ function userRows(users: AdminUser[]) {
 
 function AdminView({ first, onLocked }: { first: AdminData; onLocked: () => void }) {
   const [d, setD] = useState<AdminData>(first);
-  const [inviteOnly, setOnly] = useState(first.overview.invite_only);
   const [sheet, setSheet] = useState(false);
   const [note, setNote] = useState("");
   const [more, setMore] = useState(false);
@@ -232,17 +229,6 @@ function AdminView({ first, onLocked }: { first: AdminData; onLocked: () => void
   const failed = (e: unknown, set: (s: string) => void) => {
     if (isLocked(failureOf(e))) return onLocked();
     set(adminNote(e));
-  };
-  const toggle = async (v: boolean) => {
-    setNote("");
-    setOnly(v);
-    try {
-      setOnly(await setInviteOnly(v));
-      setNote(v ? "Invite only is on. New people need a code." : "Invite only is off. Anyone can sign up.");
-    } catch (e) {
-      setOnly(!v);
-      failed(e, setNote);
-    }
   };
   const showMore = async () => {
     if (!d.next_cursor) return;
@@ -310,15 +296,10 @@ function AdminView({ first, onLocked }: { first: AdminData; onLocked: () => void
       </section>
 
       <section aria-labelledby="inv-h">
-        <SectionHead id="inv-h" title="Invites" sub="Codes let new people in while invite only is on." />
+        <SectionHead id="inv-h" title="Invites" sub="Anyone can join. A code counts who came through its link; a friend's code also makes them friends." />
         <div class="row halves ad-inv">
           <div class="tile pd ad-ctl">
-            <Mono>Sign-up</Mono>
-            <div class="se-rows">
-              <div class="se-row">
-                <Toggle label="Invite only" id="ad-only" checked={inviteOnly} onChange={(v) => void toggle(v)} />
-              </div>
-            </div>
+            <Mono>Invite links</Mono>
             <div>
               <Button kind="s" onClick={() => setSheet(true)}>
                 New code

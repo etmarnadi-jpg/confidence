@@ -1,6 +1,7 @@
 // Onboarding state in the browser (FULL-BUILD-SPEC §1.5) and the quiz helpers.
 // - localStorage.pending_quiz: the answers while the quiz runs ({ key: value }).
-// - localStorage.pending_invite: an invite code from `/?invite=` or the invite step.
+// - localStorage.pending_invite: a friend's invite code from `/?invite=` (goes with the
+//   sign-in link; whoever signs up with it becomes friends with the code's owner).
 // - localStorage.age_ticked = "1": the 18+ tick on /start/account.
 // The steps themselves come from the public GET /api/quiz (R7).
 import type { Answers } from "./score.ts";

@@ -77,7 +77,6 @@ export const samples = {
 
 /** GET /api/quiz, copied from the seed (app/src/seed/quiz.json). */
 export const quiz = {
-  inviteOnly: true,
   steps: [
     {"step": 1, "key": "age_18", "type": "boolean", "question": "Are you 18 or older?", "required": true},
     {"step": 2, "key": "goals", "type": "multi", "question": "What do you want to work on?", "required": true, "options": ["social", "fitness", "mindset", "looks"]},
@@ -880,7 +879,6 @@ export const adminOverview = {
   model_calls_24h: { ok: 211, failed: 3, p50_ms: 4250 },
   text_model: "online",
   vision_model: "online",
-  invite_only: true,
   storage: { photos_mb: 12.4, photos_count: 57, users_with_photos: 14, budget_mb: 400 },
 };
 

@@ -7,7 +7,7 @@ import type { AppEnv } from "../env";
 import { fail } from "../lib/errors";
 import { safeEqual, verifyPassword } from "../lib/crypto";
 import { readSession } from "../lib/session";
-import { adminEmails, deleteSetting, inviteOnly, setSetting } from "../lib/settings";
+import { adminEmails, deleteSetting, setSetting } from "../lib/settings";
 import { allLimits, METRICS } from "../lib/limits";
 import { pingModel } from "../lib/llm";
 import { nowIso, ulid } from "../lib/ids";
@@ -96,7 +96,7 @@ admin.get("/api/admin/overview", requireAdmin, async (c) => {
   const now = Date.now();
   const dayStart = new Date(now).toISOString().slice(0, 10) + "T00:00:00.000Z";
   const since = (ms: number) => new Date(now - ms).toISOString();
-  const [counts, calls, text, vision, invite] = await Promise.all([
+  const [counts, calls, text, vision] = await Promise.all([
     env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS users,
               (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND created_at > ?1) AS signups_7d,
@@ -113,7 +113,6 @@ admin.get("/api/admin/overview", requireAdmin, async (c) => {
     env.DB.prepare("SELECT ok, ms FROM model_calls WHERE created_at > ? ORDER BY ms").bind(since(86_400_000)).all<{ ok: number; ms: number }>(),
     pingModel(env, "text"),
     pingModel(env, "vision"),
-    inviteOnly(env),
   ]);
   const ok = calls.results.filter((x) => x.ok === 1);
   const p50 = ok.length ? ok[Math.floor((ok.length - 1) / 2)]!.ms : null;
@@ -131,7 +130,6 @@ admin.get("/api/admin/overview", requireAdmin, async (c) => {
     model_calls_24h: { ok: ok.length, failed: calls.results.length - ok.length, p50_ms: p50 },
     text_model: text ? "online" : "offline",
     vision_model: vision ? "online" : "offline",
-    invite_only: invite,
     // R10: photos live in D1 (500 MB per database on the free plan); 400 MB is the photo budget.
     storage: {
       photos_mb: Math.round(((counts?.photo_bytes ?? 0) / (1024 * 1024)) * 100) / 100,
@@ -142,12 +140,8 @@ admin.get("/api/admin/overview", requireAdmin, async (c) => {
   });
 });
 
-// PATCH /api/admin/settings { invite_only?: bool } — D1 `settings`, overrides admin.json
-admin.patch("/api/admin/settings", requireAdmin, async (c) => {
-  const input = await body(c, z.object({ invite_only: z.boolean().optional() }).strict());
-  if (input.invite_only !== undefined) await setSetting(c.env, "invite_only", input.invite_only ? "1" : "0");
-  return c.json({ invite_only: await inviteOnly(c.env) });
-});
+// (PATCH /api/admin/settings, the invite-only switch, went with the gate in Part B,
+// 26 Sep 2026: anyone can join. The old route is in attic/invite-gate-2026-09-26/.)
 
 // POST /api/admin/invites { max_uses, expires_at? } → code
 admin.post("/api/admin/invites", requireAdmin, async (c) => {

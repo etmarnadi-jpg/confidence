@@ -453,7 +453,6 @@ export type AdminOverview = {
   model_calls_24h: { ok: number; failed: number; p50_ms: number | null };
   text_model: string;
   vision_model: string;
-  invite_only: boolean;
   storage: { photos_mb: number; photos_count: number; users_with_photos: number; budget_mb: number };
 };
 export type AdminInvite = {

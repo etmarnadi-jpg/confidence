@@ -4,7 +4,7 @@
 // "probe" call: a 401 or 403 never redirects; it means "locked".
 // Reads: GET /api/admin/overview, GET /api/admin/users (100 a page, `cursor`),
 // GET /api/admin/invites. Writes: POST /api/admin/unlock { password }, POST
-// /api/admin/lock, PATCH /api/admin/settings { invite_only }, POST /api/admin/invites
+// /api/admin/lock, POST /api/admin/invites
 // { max_uses }.
 import { api, ApiFailure, type Failure } from "../api.ts";
 import * as sample from "../mock.ts";
@@ -74,14 +74,6 @@ export async function unlock(password: string): Promise<void> {
 export async function lock(): Promise<void> {
   if (isMock()) return;
   await api.post("/api/admin/lock", undefined, PROBE);
-}
-
-export async function setInviteOnly(on: boolean): Promise<boolean> {
-  if (isMock()) {
-    store().overview.invite_only = on;
-    return on;
-  }
-  return (await api.patch<{ invite_only: boolean }>("/api/admin/settings", { invite_only: on }, PROBE)).invite_only;
 }
 
 export async function makeInvite(maxUses: number): Promise<{ invite: AdminInvite; link: string }> {

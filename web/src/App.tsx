@@ -1,7 +1,7 @@
 // The app: one router outlet.
 // - `/` marketing (and the `?signed_in=` / `?invite=` handlers, §1.5), `/terms`,
 //   `/privacy`, `/age`, the 404 screen for everything else.
-// - Onboarding (10.2): `/start`, `/start/invite`, `/start/1` to `/start/20`,
+// - Onboarding (10.2): `/start`, `/start/1` to `/start/20`,
 //   `/start/result`, `/start/account`. Sign in (10.3): `/signin`.
 // - The app: `/app` (Today, 10.4), `/app/ranks` (10.6), `/app/train` (10.7),
 //   `/app/train/live` (10.8, with the picker 10.9), `/app/focus` (10.10),
@@ -22,7 +22,7 @@ import { Landing } from "./screens/Landing";
 import { Legal } from "./screens/Legal";
 import { Marketing } from "./screens/Marketing";
 import { NotFound } from "./screens/NotFound";
-import { InviteStep, QuizStepScreen, StartGate } from "./screens/Quiz";
+import { QuizStepScreen, StartGate } from "./screens/Quiz";
 import { Ranks } from "./screens/Ranks";
 import { Result } from "./screens/Result";
 import { SignIn } from "./screens/SignIn";
@@ -94,7 +94,6 @@ const STATIC: Record<string, Screen> = {
   "/privacy": Privacy,
   "/age": Age,
   "/start": StartGate,
-  "/start/invite": InviteStep,
   "/start/result": Result,
   "/start/account": Account,
   "/signin": SignIn,
@@ -132,6 +131,9 @@ export function App() {
   const step = /^\/start\/(\d{1,2})$/.exec(p);
   const n = step ? Number(step[1]) : 0;
   if (n >= 1 && n <= 20) return <QuizStepScreen key={p} n={n} search={loc.search} />;
+  // Any other `/start/...` (an old bookmark of the invite step, removed in Part B,
+  // or a step out of range) starts the quiz instead of showing the 404 screen.
+  if (p.startsWith("/start/") && !STATIC[p]) return <StartGate key={p} />;
   const Screen = STATIC[p] ?? devRoutes[p] ?? NotFound;
   // `/` keys on its landing state too, so the marketing page and the sign-in
   // landing never share one mounted screen.

@@ -8,7 +8,6 @@ import { sendEmail } from "../lib/email";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { clearSessionCookie, createSession, tokenHash } from "../lib/session";
-import { inviteOnly } from "../lib/settings";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
@@ -35,6 +34,10 @@ function wantsJson(accept: string | undefined): boolean {
 }
 
 // POST /api/auth/magic-link { email, invite_code?, quiz_answers? } → { sent: true }
+// Anyone with an email can join (Part B, 26 Sep 2026: the invite-only gate is gone).
+// invite_code is a friend's code from `/?invite=`: it rides on the link and, when a
+// new account is made, makes the two people friends. A dead or unknown code never
+// blocks sign-up; it is just not used.
 // Phase A (R8): quiz answers (same per-step checks as PUT /api/quiz/answers, at most
 // 8 KB) travel on the link and are saved when it is opened, on whatever device.
 const magicLinkBody = z.object({ email, invite_code: inviteCode, quiz_answers: pendingAnswers.optional() }).strict();
@@ -43,14 +46,6 @@ auth.post("/api/auth/magic-link", async (c) => {
   const env = c.env;
   const now = nowIso();
   const code = input.invite_code || null;
-
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(input.email).first();
-  if (!existing && (await inviteOnly(env))) {
-    const ok = code
-      ? await env.DB.prepare(`SELECT id FROM invite_codes WHERE ${VALID_CODE_SQL}`).bind(code, now).first()
-      : null;
-    if (!ok) return fail(c, "invite_required", "Sign-up needs a valid invite code right now.");
-  }
 
   // Test Worker only: the link comes back in the body instead of by email.
   const bypassHeader = c.req.header("x-test-bypass");
@@ -95,7 +90,7 @@ const verifyQuery = z.object({ token: z.string().min(20).max(200) });
 auth.get("/api/auth/verify", async (c) => {
   const env = c.env;
   const json = wantsJson(c.req.header("accept"));
-  const bad = (code: "invalid_link" | "invite_required", message: string) =>
+  const bad = (code: "invalid_link", message: string) =>
     json ? fail(c, code, message) : c.redirect(`${env.APP_ORIGIN}/?signed_in=0&error=${code}`, 302);
 
   const parsed = verifyQuery.safeParse(c.req.query());
@@ -124,9 +119,6 @@ auth.get("/api/auth/verify", async (c) => {
         .first<{ code: string; owner_user_id: string | null }>();
       used = r?.code ?? null;
       owner = r?.owner_user_id ?? null;
-    }
-    if (!used && (await inviteOnly(env))) {
-      return bad("invite_required", "That invite code is no longer valid. Ask for a new one.");
     }
     user = { id: await createUser(env, link.email, used) };
     // §4.12: a friend's invite code makes the two of you friends straight away.

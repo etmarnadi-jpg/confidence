@@ -550,7 +550,7 @@ async function seed(
   const bCtx = await browser.newContext();
   setB(bCtx);
   const bEmail = email("gb");
-  const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
+  const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
   expect(ml.status()).toBe(200);
   runEmails.push(bEmail);
   expect((await bCtx.request.get((await ml.json()).verify_url, { headers: { accept: "text/html" }, maxRedirects: 0 })).status()).toBe(302);

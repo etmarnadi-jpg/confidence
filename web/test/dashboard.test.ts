@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiFailure, hooks } from "../src/api.ts";
-import { isLocked, loadAdmin, lock, moreUsers, setInviteOnly, unlock } from "../src/data/admin.ts";
+import { isLocked, loadAdmin, lock, makeInvite, moreUsers, unlock } from "../src/data/admin.ts";
 import { finishXp, WORKOUT_MIN_S } from "../src/lib/sets.ts";
 
 const err = (code: string, message = "x", extra: Record<string, unknown> = {}) => ({ error: { code, message, ...extra } });
@@ -76,7 +76,7 @@ test("8.37: unlock sends the password once; wrong (401) is a failure that means 
   assert.equal(seen[0]!.url, "/api/admin/lock");
   // An action after the cookie ran out: locked, no redirect.
   fakeFetch([{ status: 401, body: err("unauthorized") }]);
-  await assert.rejects(setInviteOnly(true), (e: unknown) => e instanceof ApiFailure && isLocked(e.ui));
+  await assert.rejects(makeInvite(20), (e: unknown) => e instanceof ApiFailure && isLocked(e.ui));
   assert.deepEqual(went, []);
 });
 

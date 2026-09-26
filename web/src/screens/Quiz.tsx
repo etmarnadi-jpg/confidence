@@ -1,4 +1,4 @@
-// 10.2 Onboarding quiz: `/start`, `/start/invite` and `/start/:step`.
+// 10.2 Onboarding quiz: `/start` and `/start/:step`.
 // - No bottom bar, no nav. Header: the wordmark and a Quiet "Save and leave" (to /).
 // - A 6px green progress bar under the header and "Question 7 of 20".
 // - One question per screen in one tile filling the view: mono label (the pillar),
@@ -7,8 +7,8 @@
 //   (disabled until answered). Over 1100px a second tile previews the pillar bars.
 // - Answers live in localStorage.pending_quiz (§1.5). Step 1 "No" shows "This app is
 //   for adults." and Next stays disabled (§8.25).
-// - `/start` shows the invite step first when sign-up is invite-only (GET /api/health);
-//   a 403 invite_required anywhere also lands on `/start/invite` (src/api.ts).
+// - `/start` goes straight to question 1: anyone can join (Part B, 26 Sep 2026, the
+//   invite step is gone; it is kept in attic/invite-gate-2026-09-26/).
 import { useEffect, useState } from "preact/hooks";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
@@ -21,7 +21,7 @@ import { StateTile } from "../components/StateTile";
 import { Stepper } from "../components/Stepper";
 import "../components/Bars.css";
 import { forcedState } from "../data/mode";
-import { cachedSteps, inviteOnly, loadQuiz } from "../data/onboarding";
+import { cachedSteps, loadQuiz } from "../data/onboarding";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
 import {
@@ -29,16 +29,13 @@ import {
   ftInToCm,
   heightCheck,
   isAnswered,
-  isComplete,
   numberStart,
   numberStep,
   optionLabel,
   pillarOf,
-  readInvite,
   readPending,
   toggleMulti,
   weightCheck,
-  writeInvite,
   writePending,
   type Answers,
   type QuizStep,
@@ -47,9 +44,6 @@ import { navigate, useTitle } from "../router";
 import { previewBars } from "../score";
 import { defaultUnits, LB_KG, unitLabel } from "../units";
 import "./Onboarding.css";
-
-/** Whether the invite step came first this visit (Back on step 1 returns to it). */
-let inviteFirst = false;
 
 export function OnboardingHeader() {
   return (
@@ -64,73 +58,17 @@ export function OnboardingHeader() {
   );
 }
 
-/** `/start`: the invite step when sign-up is invite-only, else question 1. */
+/** `/start`: question 1, at once (no network call first). */
 export function StartGate() {
   useTitle("Quiz");
   useEffect(() => {
-    const ctl = new AbortController();
-    inviteOnly(ctl.signal)
-      .then((on) => {
-        inviteFirst = on;
-        navigate(on ? "/start/invite" : "/start/1", { replace: true });
-      })
-      .catch(() => undefined);
-    return () => ctl.abort();
+    navigate("/start/1", { replace: true });
   }, []);
   return (
     <>
       <OnboardingHeader />
       <main>
         <StateTile kind="loading" />
-      </main>
-    </>
-  );
-}
-
-/** `/start/invite`: one input, prefilled from `/?invite=` (localStorage.pending_invite). */
-export function InviteStep() {
-  useTitle("Quiz");
-  const [code, setCode] = useState(() => readInvite() ?? "");
-  const [busy, setBusy] = useState(false);
-  inviteFirst = true;
-  const next = () => {
-    writeInvite(code);
-    setBusy(true);
-    loadQuiz()
-      .then((steps) => navigate(isComplete(steps, readPending()) ? "/start/account" : "/start/1"))
-      .catch(() => navigate("/start/1"));
-  };
-  return (
-    <>
-      <OnboardingHeader />
-      <main>
-        <div class="row qz-row">
-          <section class="tile ph qz-q">
-            <p class="mono">Invite only</p>
-            <h1 class="h2">Your invite code</h1>
-            <p class="muted">Sign-up needs a valid invite code right now.</p>
-            <form
-              class="qz-a"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.trim()) next();
-              }}
-            >
-              <Field label="Invite code" id="invite-code">
-                <Input id="invite-code" value={code} onValue={setCode} autoComplete="off" autoCapitalize="characters" spellcheck={false} />
-              </Field>
-            </form>
-            <div class="qz-act">
-              <Button kind="q" href="/">
-                Back
-              </Button>
-              <span class="sp" />
-              <Button kind="p" disabled={!code.trim()} busy={busy ? "Checking" : null} onClick={next}>
-                Next
-              </Button>
-            </div>
-          </section>
-        </div>
       </main>
     </>
   );
@@ -183,7 +121,7 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
   }
   const last = n >= steps.length;
   const go = () => navigate(last ? "/start/result" : `/start/${n + 1}`);
-  const back = () => navigate(n > 1 ? `/start/${n - 1}` : inviteFirst ? "/start/invite" : "/");
+  const back = () => navigate(n > 1 ? `/start/${n - 1}` : "/");
   const skip = () => {
     set(undefined);
     go();

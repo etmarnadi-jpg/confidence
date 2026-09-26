@@ -1,0 +1,6 @@
+// PATCH /api/admin/settings { invite_only?: bool } — D1 `settings`, overrides admin.json
+admin.patch("/api/admin/settings", requireAdmin, async (c) => {
+  const input = await body(c, z.object({ invite_only: z.boolean().optional() }).strict());
+  if (input.invite_only !== undefined) await setSetting(c.env, "invite_only", input.invite_only ? "1" : "0");
+  return c.json({ invite_only: await inviteOnly(c.env) });
+});
