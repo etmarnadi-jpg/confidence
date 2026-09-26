@@ -1,5 +1,52 @@
 # PROGRESS: the Confidence app
 
+## Release check: STOPPED before live (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 "Done when")
+
+**Result: nothing went live.** Every check was green except `npm run e2e`, which failed on all three full runs
+(16 passed, 1 failed each). The live Worker, its secrets and the live D1 were not touched: no `CODE_PEPPER`, no
+migration, no deploy, no code sent. Live `/api/health` after the stop, unchanged:
+`{"ok":true,"version":"0.7.0","db":"ok","r2":"not_used","text_model":"online","vision_model":"online","invite_only":false}`
+(the old version, still on 147ec444-7e3e-43c6-ae24-90c269e09495).
+
+**Step 1, on the TEST Worker (commit 1d4c425, `git status` clean):**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **94 tests, 93 pass, 0 fail, 1
+  skipped** (the BACKEND-SPEC skip); web `npm test` **119 pass, 0 fail**; `check-style` **0 hits** (225 files).
+- `npm run deploy:test`: version **86febc4e-2543-48d1-a316-d5c097978eed**. TEST health ok, db ok, both models online.
+- API suite, three runs in a row, same code (`--phase F --no-write`):
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (782 s)` (08:33-08:47 UTC)
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (891 s)` (08:47-09:02)
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (769 s)` (09:02-09:15)
+  The GPU was at 96 % part of the time (a new Ethan's Game `gen_faces.py` job); no check failed from it.
+- `npm run e2e` (every spec, Playwright in a scope capped at 8 GB, no swap): **red three times.**
+  - Run 1 (09:17-10:04): **16 passed, 1 failed**: `phase-f.spec.ts` hit its 30-minute limit. It hung while
+    making its second user (Leo, the one with the fake push service): user A (`sam_9348`,
+    `c-fa-mui70hor9yx9@test.invalid`) was made at 09:34:13, B never asked for a code (no `sign_in_codes` row).
+    Which step hung is not known (the page snapshot shows a Today screen). Phase F passed in runs 2 and 3
+    (3.0 and 3.5 minutes). **Left behind in the TEST D1: user `sam_9348`** (the cleanup failed with the closed
+    browser; no tool here deletes one user; not removed).
+  - Run 2 (10:05-10:24): **16 passed, 1 failed**: `phase-c-screens.spec.ts` line 59, `page.waitForURL(/\/app$/)`
+    timed out after 180 s, right after typing the code.
+  - Run 3 (10:27-10:46): **16 passed, 1 failed**: `phase-c-screens.spec.ts`, the same line.
+- **Cause of the phase-c-screens failure, proven** (a fourth, short run of `part-d`, `part-e` and
+  `phase-c-screens` with `wrangler tail --env test` open; the same failure): in the minute 10:49 UTC the three
+  specs made 11 `auth` requests from this IP (`POST /api/auth/code` 200 ×6, `/verify` 400 ×2, 200 ×2), and the
+  11th, phase-c-screens' `POST /api/auth/code/verify` at 10:49:57, got **429** (the `auth` bucket, 10 a minute
+  per IP, working as designed). Its code stays unused in `sign_in_codes` (attempts 0), the page never reaches
+  `/app`. `part-a.spec.ts` and `part-d.spec.ts` wait for a fresh minute before signing in;
+  `phase-c-screens.spec.ts` does not, and Part E's new quiz test (two code sends at :44 and :52) now runs just
+  before it in the same minute. Part E ran its e2e specs one at a time, so the full `npm run e2e` was not run
+  after Part E until now. **The fix is in the test, not the product:** phase-c-screens (and any spec that
+  signs in after part-e) should start its sign-in in a fresh minute, as part-a and part-d do. Not changed here
+  (this step may change only PROGRESS.md, README.md and FOR-ETHAN.md).
+
+**Step 2 (live): not started.** Live deployments list: the running version is
+147ec444-7e3e-43c6-ae24-90c269e09495 (24 Sep 22:14 UTC); live secrets: ADMIN_DASHBOARD_HASH, ADMIN_TOKEN,
+LLM_API_KEY, RESEND_API_KEY, SESSION_SECRET, VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY (no CODE_PEPPER); live
+migrations waiting: `0012_sign_in_codes.sql` only (read with `d1 migrations list`, nothing applied).
+
+**For the next release attempt:** after the fix, `npm run deploy:test`, the three suite runs again (the code
+changed), then one full `npm run e2e`, then step 2 exactly as in README "Sign-in codes".
+
 ## Part E: the landing page clean-up, every point of the outside review (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section E)
 
 **Done (TEST Worker only; the look kept: black, same type, same tiles):**

@@ -15,7 +15,8 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | Crons | `0 12 * * 1` weekly, `0 * * * *` hourly | `0 12 * * 1` only (the suite runs the hourly one on demand) |
 | Sends mail | yes: sign-in codes through Ethan's Gmail script once `GMAIL_SCRIPT_URL` + `GMAIL_SCRIPT_SECRET` are on (Part C, not yet), Resend as the fallback and for everything else | never (no Resend key, no `GMAIL_SCRIPT_*`) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
-| Sign-in code pepper | `CODE_PEPPER` (put on at the Part A live deploy, see "Sign-in codes") | `CODE_PEPPER` (on since 26 Sep 2026) |
+| Sign-in code pepper | `CODE_PEPPER` (not on yet: the 26 Sep 2026 release stopped before live, see PROGRESS "Release check"; put on at the live deploy, see "Sign-in codes") | `CODE_PEPPER` (on since 26 Sep 2026) |
+| Live code | still the 24 Sep 2026 version (147ec444…): magic link and the invite gate; Parts A-E are on the test Worker only | Parts A-E (26 Sep 2026) |
 
 - Status: https://confidence.etmarnadi.workers.dev/status (plain text, the last test run)
 - Health: https://confidence.etmarnadi.workers.dev/api/health
