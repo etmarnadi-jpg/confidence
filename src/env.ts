@@ -17,8 +17,12 @@ export interface Env {
   ADMIN_DASHBOARD_HASH?: string;
   /** Absent on the test Worker on purpose: it can never send real mail. */
   RESEND_API_KEY?: string;
-  /** Test Worker only. Never set on the live Worker. */
+  /** Test Worker only. Never set on the live Worker. With the matching `x-test-bypass`
+   * header the sign-in code comes back in the body (src/lib/signin-code.ts isTestRequest). */
   TEST_MAGIC_BYPASS?: string;
+  /** Part A: mixed into every stored sign-in code hash (SHA-256 of code, email, pepper).
+   * Without it POST /api/auth/code answers 503 (no code can be made safely). */
+  CODE_PEPPER?: string;
   /** Web Push (§4.14), base64url: 65-byte P-256 point / 32-byte private scalar. */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

@@ -59,9 +59,10 @@ const img = (f) => readFileSync(FX(f)).toString("base64");
 
 for (let i = 0; i < rounds; i++) {
   const email = `c-fx${i}-${Date.now().toString(36)}@test.invalid`;
-  const ml = await call("POST", "/api/auth/magic-link", { body: { email, invite_code: "TEST-OPEN", quiz_answers: ANSWERS[i % 2] }, headers: { "x-test-bypass": bypass() } });
-  if (ml.status !== 200 || !ml.json?.verify_url) throw new Error(`magic-link ${ml.status}`);
-  const v = await call("GET", new URL(ml.json.verify_url).pathname + new URL(ml.json.verify_url).search);
+  // Part A: the emailed sign-in code (it comes back in the body with the test bypass).
+  const sent = await call("POST", "/api/auth/code", { body: { email, invite_code: "TEST-OPEN", quiz_answers: ANSWERS[i % 2] }, headers: { "x-test-bypass": bypass(), "x-test-resend-after": "0" } });
+  if (sent.status !== 200 || !sent.json?.code) throw new Error(`code ${sent.status}`);
+  const v = await call("POST", "/api/auth/code/verify", { body: { email, code: sent.json.code } });
   const token = v.json?.session_token;
   if (!token) throw new Error(`verify ${v.status}`);
   try {

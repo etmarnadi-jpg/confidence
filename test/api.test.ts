@@ -66,7 +66,7 @@ if (!BASE) {
   process.exit(2);
 }
 if (new URL(BASE).host === new URL(LIVE_URL).host) {
-  // The live Worker has no bypass: every magic link there would be real mail.
+  // The live Worker has no bypass: every sign-in code there would be real mail.
   console.error("Refusing to run the API suite against the live Worker. Use the test Worker.");
   process.exit(2);
 }
@@ -113,7 +113,7 @@ function section(title: string) {
 
 // ------------------------------------------------------------------ http with rate-limit pacing
 
-const AUTH_ROUTES = new Set(["POST /api/auth/magic-link", "GET /api/auth/verify", "POST /api/auth/login"]);
+const AUTH_ROUTES = new Set(["POST /api/auth/code", "POST /api/auth/code/verify", "POST /api/auth/login"]);
 const remaining: Record<string, { left: number; resetAt: number }> = {};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -214,8 +214,11 @@ function redact(v: unknown, key = ""): unknown {
   if (typeof v === "string") {
     // 8.37: a password (the owner dashboard's comes from DASHBOARD_PASSWORD) never reaches log/ or API.md, whatever its length.
     if (/password/i.test(key)) return "<password>";
+    // Part A: a test sign-in code (already used or dead by then) shows as a placeholder.
+    // (Also typed with a space, "123 456": the suite checks that spaces are ignored.)
+    if (key === "code" && /^\d{3}\s?\d{3}$/.test(v)) return v.includes(" ") ? "123 456" : "123456";
     if (/token|secret|sig$|^auth$|authorization|p256dh|vapid|public_key|^key$/i.test(key) && v.length >= 16) return `<${key}>`;
-    let t = v.replace(/[\w.+-]+@test\.invalid/g, "you@example.com").replace(/([?&](token|sig)=)[^&\s"]+/g, "$1<$2>").replace(BASE, "https://<worker>");
+    let t = v.replace(/[\w.+-]+@test\.invalid/gi, "you@example.com").replace(/([?&](token|sig)=)[^&\s"]+/g, "$1<$2>").replace(BASE, "https://<worker>");
     if (t.length > 200 && /^[A-Za-z0-9+/=_:;,.-]+$/.test(t.slice(0, 200))) t = `<base64, ${t.length} chars>`;
     else if (t.length > 400) t = t.slice(0, 400) + "…";
     return t;
@@ -289,19 +292,28 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && Buf
 // Everything we may need to clean up if the run dies half way.
 const live: { email: string; token?: string; cookie?: string }[] = [];
 
+/**
+ * Part A: the test headers for a sign-in code. The bypass makes the code come back in the
+ * body (test Worker only); `x-test-resend-after: 0` lifts the 60 s wait for this send, so
+ * one address can get a new code at once. The Part A section checks the real rules.
+ */
+const TEST_CODE: Record<string, string> = { "x-test-bypass": BYPASS, "x-test-resend-after": "0" };
+
+/** POST /api/auth/code with the test headers → the code (or null, after a failed check). */
+async function sendCode(email: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<{ code: string | null; res: Res }> {
+  const res = await call("POST", "/api/auth/code", { body: { email, ...extra }, headers: { ...TEST_CODE, ...headers } });
+  return { code: res.status === 200 && /^\d{6}$/.test(res.json?.code ?? "") ? res.json.code : null, res };
+}
+
 async function signIn(email: string, invite?: string): Promise<{ token: string; res: Res } | null> {
-  const ml = await call("POST", "/api/auth/magic-link", {
-    body: invite ? { email, invite_code: invite } : { email },
-    headers: { "x-test-bypass": BYPASS },
-  });
-  if (ml.status !== 200 || typeof ml.json?.verify_url !== "string") {
-    check(`sign-in link for ${email.split("@")[0]}`, false, { status: ml.status, body: ml.json });
+  const { code, res: sent } = await sendCode(email, invite ? { invite_code: invite } : {});
+  if (!code) {
+    check(`sign-in code for ${email.split("@")[0]}`, false, { status: sent.status, body: sent.json });
     return null;
   }
-  const u = new URL(ml.json.verify_url);
-  const v = await call("GET", u.pathname + u.search);
+  const v = await call("POST", "/api/auth/code/verify", { body: { email, code } });
   if (v.status !== 200 || typeof v.json?.session_token !== "string") {
-    check(`verify link for ${email.split("@")[0]}`, false, { status: v.status, body: v.json });
+    check(`verify code for ${email.split("@")[0]}`, false, { status: v.status, body: v.json });
     return null;
   }
   return { token: v.json.session_token, res: v };
@@ -405,8 +417,8 @@ async function suite() {
     }
     const nf = await call("GET", "/api/nope");
     check("unknown route → 404 not_found (error shape)", isErr(nf, 404, "not_found"), nf.json);
-    const bad = await call("POST", "/api/auth/magic-link", { body: "{not json" });
-    check("magic-link with broken JSON → 400 validation_failed", isErr(bad, 400, "validation_failed"), bad.json);
+    const bad = await call("POST", "/api/auth/code", { body: "{not json" });
+    check("POST /api/auth/code with broken JSON → 400 validation_failed", isErr(bad, 400, "validation_failed"), bad.json);
   }
 
   section("phase A (R5): static assets on the Worker; /api, /api/* and /status run the Worker first");
@@ -422,60 +434,123 @@ async function suite() {
     }
   }
 
-  section("magic link: validation; no invite gate (Part B)");
+  section("sign-in code: validation; no code in the body without the bypass; no invite gate (Part B)");
   {
-    let r = await call("POST", "/api/auth/magic-link", { body: { email: "not-an-email" } });
+    let r = await call("POST", "/api/auth/code", { body: { email: "not-an-email" } });
     check("bad email → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, extra: 1 } });
+    r = await call("POST", "/api/auth/code", { body: { email: EMAIL_A, extra: 1 } });
     check("unknown field → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A } });
-    check("Part B: new email, no invite code → 200 { sent: true } (anyone can join)", r.status === 200 && r.json?.sent === true, r.json);
-    // A dead or unknown code never blocks sign-up (test bypass: no mail, not counted by BH-12).
+    // No bypass header: the real answer, never the code. The test Worker has no mail key,
+    // so no mail can leave it.
+    r = await call("POST", "/api/auth/code", { body: { email: EMAIL_A } });
+    check("Part A: new email, no bypass → 200 exactly { sent: true, expires_in_seconds: 900, resend_after_seconds: 60 } (no code in the body)", r.status === 200 && JSON.stringify(r.json) === '{"sent":true,"expires_in_seconds":900,"resend_after_seconds":60}', r.json);
+    // Wrong bypass value: must behave like the real thing (no code in the body, and the
+    // x-test-* headers are ignored: the 60 s wait since the send above still holds).
+    await pace("auth", 2);
+    r = await call("POST", "/api/auth/code", { body: { email: EMAIL_A }, headers: { "x-test-bypass": "wrong", "x-test-resend-after": "0" }, noPace: true });
+    check("Part A: wrong bypass value → no code in the body, x-test-resend-after ignored → 429 rate_limited (the 60 s wait)", isErr(r, 429, "rate_limited") && /ask for a new code/.test(r.json?.error?.message ?? "") && !("code" in (r.json ?? {})) && !/\b\d{6}\b/.test(r.text), r.json);
+    // A dead or unknown invite code never blocks sign-up (Part B).
     for (const code of ["TEST-OFF", "TEST-FULL", "TEST-OLD", "NO-SUCH-CODE"]) {
-      r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, invite_code: code }, headers: { "x-test-bypass": BYPASS } });
-      check(`Part B: invite ${code} (disabled/used up/expired/unknown) does not block sign-up → 200 with a link`, r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+      const s1 = await sendCode(EMAIL_A, { invite_code: code });
+      check(`Part B: invite ${code} (disabled/used up/expired/unknown) does not block sign-up → 200 with a code`, s1.res.status === 200 && !!s1.code, s1.res.json);
     }
-    // Wrong bypass value: must behave like the real thing (no link in the body).
-    // The test Worker has no Resend key, so no mail can leave it.
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A }, headers: { "x-test-bypass": "wrong" } });
-    check("wrong bypass value → 200 { sent: true } and no link in the body", r.status === 200 && r.json?.sent === true && !("verify_url" in (r.json ?? {})), r.json);
   }
 
-  section("sign-in: user A (JSON), user B (cookie + redirect)");
+  section("sign-in with a code: user A (session token), user B (cookie)");
   let tokenA = "";
   let cookieB = "";
   {
-    const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A.toUpperCase() }, headers: { "x-test-bypass": BYPASS } });
-    check("magic-link A with bypass, no invite code → 200 { sent, verify_url }", ml.status === 200 && ml.json?.sent === true && typeof ml.json?.verify_url === "string", ml.json);
-    const vu = new URL(ml.json?.verify_url ?? `${BASE}/x`);
-    check("verify_url points at this Worker's /api/auth/verify", vu.origin === new URL(BASE).origin && vu.pathname === "/api/auth/verify" && (vu.searchParams.get("token") ?? "").length >= 40, vu.pathname);
+    const sa = await sendCode(EMAIL_A.toUpperCase());
+    check("code for A with bypass → 200 { sent, expires_in_seconds: 900, resend_after_seconds: 0, code: 6 digits }", sa.res.status === 200 && sa.res.json?.sent === true && sa.res.json?.expires_in_seconds === 900 && sa.res.json?.resend_after_seconds === 0 && !!sa.code, sa.res.json);
+    check("the auth bucket (10 a minute) covers POST /api/auth/code", sa.res.headers.get("x-ratelimit-limit") === "10", sa.res.headers.get("x-ratelimit-limit"));
+    const codeA = sa.code ?? "000000";
+    const wrongA = codeA === "000000" ? "000001" : "000000";
 
-    let r = await call("GET", "/api/auth/verify?token=" + "x".repeat(43));
-    check("verify, unknown token (JSON) → 400 invalid_link", isErr(r, 400, "invalid_link"), r.json);
-    r = await call("GET", "/api/auth/verify?token=" + "x".repeat(43), { headers: { accept: "text/html" } });
-    check("verify, unknown token (browser) → 302 to /?signed_in=0", r.status === 302 && (r.headers.get("location") ?? "").includes("signed_in=0"), r.headers.get("location"));
-    r = await call("GET", "/api/auth/verify");
-    check("verify, no token → 400 invalid_link", isErr(r, 400, "invalid_link"), r.json);
+    let r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A, code: wrongA } });
+    check("verify, wrong code → 400 code_wrong with tries_left 4", isErr(r, 400, "code_wrong") && r.json?.error?.tries_left === 4 && r.json?.error?.message === "That code is not right. 4 tries left.", r.json);
+    check("the auth bucket (10 a minute) covers POST /api/auth/code/verify", r.headers.get("x-ratelimit-limit") === "10", r.headers.get("x-ratelimit-limit"));
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A, code: "12ab56" } });
+    check("verify, not 6 digits → 400 validation_failed (not counted as a try)", isErr(r, 400, "validation_failed"), r.json);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A } });
+    check("verify, no code → 400 validation_failed", isErr(r, 400, "validation_failed"), r.json);
 
-    const v = await call("GET", vu.pathname + vu.search);
+    const v = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A.toUpperCase(), code: `${codeA.slice(0, 3)} ${codeA.slice(3)}` } });
     const u = v.json?.user;
-    check("verify A (JSON) → 200 { session_token, user }", v.status === 200 && typeof v.json?.session_token === "string" && typeof u?.id === "string", v.json?.error ?? v.status);
+    check("verify A, right code (spaces and case ignored) → 200 { session_token, user }", v.status === 200 && typeof v.json?.session_token === "string" && typeof u?.id === "string", v.json?.error ?? v.status);
     check("new user: email lowercased, age_confirmed false, not admin, username null", u?.email === EMAIL_A && u?.age_confirmed === false && u?.is_admin === false && u?.username === null && typeof u?.created_at === "string", u);
     check("user id is a ULID", /^[0-9A-HJKMNP-TV-Z]{26}$/.test(u?.id ?? ""), u?.id);
+    const sidA = v.cookies.find((c) => c.startsWith("sid="));
+    check("right code sets the sid cookie too", !!sidA, v.cookies.map((c) => c.split("=")[0]));
     tokenA = v.json?.session_token ?? "";
     live.push({ email: EMAIL_A, token: tokenA });
-    r = await call("GET", vu.pathname + vu.search);
-    check("same link twice → 400 invalid_link (single use)", isErr(r, 400, "invalid_link"), r.json);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A, code: codeA } });
+    check("same code twice → 400 code_expired (single use)", isErr(r, 400, "code_expired") && r.json?.error?.message === "That code has expired. Send a new one.", r.json);
 
-    const mlB = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_B }, headers: { "x-test-bypass": BYPASS } });
-    const vb = new URL(mlB.json?.verify_url ?? `${BASE}/x`);
-    const rb = await call("GET", vb.pathname + vb.search, { headers: { accept: "text/html" } });
-    const loc = rb.headers.get("location") ?? "";
-    check("verify B (browser) → 302 to APP_ORIGIN/?signed_in=1", rb.status === 302 && loc.endsWith("/?signed_in=1"), { status: rb.status, loc });
+    const sb = await sendCode(EMAIL_B);
+    const rb = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_B, code: sb.code ?? "" } });
+    check("verify B → 200", rb.status === 200 && typeof rb.json?.user?.id === "string", rb.json?.error ?? rb.status);
     const sid = rb.cookies.find((c) => c.startsWith("sid="));
     check("cookie sid: HttpOnly, Secure, SameSite=Lax, 30 days", !!sid && /HttpOnly/i.test(sid) && /Secure/i.test(sid) && /SameSite=Lax/i.test(sid) && /Max-Age=2592000/i.test(sid), sid?.replace(/sid=[^;]+/, "sid=…"));
     cookieB = sid ? sid.split(";")[0]! : "";
     live.push({ email: EMAIL_B, cookie: cookieB });
+  }
+
+  section("Part A: the sign-in code rules on the test Worker");
+  {
+    const EMAIL_PU = `pa-${RUN}-unknown@test.invalid`;
+    const EMAIL_P5 = `pa-${RUN}-five@test.invalid`;
+    const EMAIL_PX = `pa-${RUN}-expire@test.invalid`;
+    // Same answer for a known address (B signed in just now; the used code is gone, so no
+    // 60 s wait) and an unknown one, both without the bypass (the real path).
+    // Four auth-bucket calls back to back (no pause between the send and the resend).
+    await pace("auth", 4);
+    const known = await call("POST", "/api/auth/code", { body: { email: EMAIL_B }, noPace: true });
+    const unknown = await call("POST", "/api/auth/code", { body: { email: EMAIL_PU }, noPace: true });
+    check("code sent: the same answer for a known and an unknown address (status, body, type)", known.status === 200 && unknown.status === 200 && known.text === unknown.text && known.headers.get("content-type") === unknown.headers.get("content-type"), { known: known.json, unknown: unknown.json });
+
+    // 60 s between two codes, on the real path and on the test path (without the lift).
+    let r = await call("POST", "/api/auth/code", { body: { email: EMAIL_PU }, noPace: true });
+    const wait = Number(r.json?.error?.retry_after_seconds);
+    check("60 s resend limit: a second code at once → 429 rate_limited, retry_after_seconds 50-60, Retry-After, plain words", isErr(r, 429, "rate_limited") && wait >= 50 && wait <= 60 && r.headers.get("retry-after") === String(wait) && /^Wait \d+ seconds, then ask for a new code\.$/.test(r.json?.error?.message ?? ""), r.json);
+    r = await call("POST", "/api/auth/code", { body: { email: EMAIL_PU }, headers: { "x-test-bypass": BYPASS }, noPace: true });
+    check("60 s resend limit holds for a test request too (no x-test-resend-after) → 429", isErr(r, 429, "rate_limited") && !("code" in (r.json ?? {})), r.json);
+
+    // 5 wrong tries kill the code (the right code no longer works; no account is made).
+    const s5 = await sendCode(EMAIL_P5);
+    const wrong = s5.code === "000000" ? "000001" : "000000";
+    const seen: string[] = [];
+    await pace("auth", 6);
+    for (let i = 0; i < 5; i++) {
+      const w = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_P5, code: wrong }, noPace: true });
+      seen.push(`${w.status} ${w.json?.error?.code}:${w.json?.error?.tries_left}`);
+    }
+    check("wrong code 5 times → code_wrong 4, 3, 2, 1 tries left, then code_used_up", JSON.stringify(seen) === JSON.stringify(["400 code_wrong:4", "400 code_wrong:3", "400 code_wrong:2", "400 code_wrong:1", "400 code_used_up:0"]), seen);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_P5, code: s5.code ?? "" }, noPace: true });
+    check("after 5 wrong tries the right code is dead too → 400 code_used_up \"Too many wrong tries. Send a new code.\"", isErr(r, 400, "code_used_up") && r.json?.error?.message === "Too many wrong tries. Send a new code.", r.json);
+    try {
+      const n = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM users WHERE email = ${sqlStr(EMAIL_P5)}) AS users, (SELECT attempts FROM sign_in_codes WHERE email = ${sqlStr(EMAIL_P5)}) AS attempts, (SELECT length(code_hash) FROM sign_in_codes WHERE email = ${sqlStr(EMAIL_P5)}) AS hash_len`, true)[0] ?? {};
+      check("test D1: no account made by the dead code, attempts 5, only a 64-hex hash stored", n.users === 0 && n.attempts === 5 && n.hash_len === 64, n);
+    } catch (err) {
+      check("test D1: the dead code's row", false, String(err).slice(0, 200));
+    }
+    // A new code starts from 0 tries.
+    const s5b = await sendCode(EMAIL_P5);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_P5, code: s5b.code === "000000" ? "000001" : "000000" } });
+    check("a new code after the dead one starts again: 4 tries left after one wrong try", isErr(r, 400, "code_wrong") && r.json?.error?.tries_left === 4, r.json);
+
+    // Expired: a test code that lives 1 s, typed 3 s later.
+    const sx = await sendCode(EMAIL_PX, {}, { "x-test-code-ttl": "1" });
+    check("test path: x-test-code-ttl 1 → expires_in_seconds 1", sx.res.json?.expires_in_seconds === 1 && !!sx.code, sx.res.json);
+    await sleep(3000);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_PX, code: sx.code ?? "" } });
+    check("expired code → 400 code_expired \"That code has expired. Send a new one.\" (no account made)", isErr(r, 400, "code_expired") && r.json?.error?.message === "That code has expired. Send a new one." && !r.cookies.some((c) => c.startsWith("sid=")), r.json);
+    r = await call("POST", "/api/auth/code/verify", { body: { email: `pa-${RUN}-never@test.invalid`, code: "123456" } });
+    check("no code ever sent to the address → 400 code_expired", isErr(r, 400, "code_expired"), r.json);
+
+    // The magic link is retired.
+    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_PU } });
+    const r2 = await call("GET", "/api/auth/verify?token=" + "x".repeat(43));
+    check("the retired routes POST /api/auth/magic-link and GET /api/auth/verify → 404 not_found", isErr(r, 404, "not_found") && isErr(r2, 404, "not_found"), { a: r.status, b: r2.status });
   }
 
   section("me, sessions, age");
@@ -490,7 +565,7 @@ async function suite() {
     userA = r.json?.user;
     check("me A (Bearer) → { user, profile }", r.status === 200 && userA?.email === EMAIL_A && typeof r.json?.profile === "object" && r.json.profile !== null, r.json);
     check("me: user has exactly id,email,username,age_confirmed,is_admin,created_at", JSON.stringify(Object.keys(userA ?? {}).sort()) === JSON.stringify(["age_confirmed", "created_at", "email", "id", "is_admin", "username"]), Object.keys(userA ?? {}));
-    check("R8: me.onboarding for a link sent without quiz answers → { has_answers: false, has_score: false }", JSON.stringify(r.json?.onboarding) === '{"has_answers":false,"has_score":false}', r.json?.onboarding);
+    check("R8: me.onboarding for a code sent without quiz answers → { has_answers: false, has_score: false }", JSON.stringify(r.json?.onboarding) === '{"has_answers":false,"has_score":false}', r.json?.onboarding);
     r = await call("GET", "/api/auth/me", { cookie: cookieB });
     userB = r.json?.user;
     check("me B (cookie) → 200", r.status === 200 && userB?.email === EMAIL_B, r.json);
@@ -643,13 +718,17 @@ async function suite() {
   {
     let r = await call("GET", "/api/export");
     check("GET /api/export without session → 401", isErr(r, 401, "unauthorized"), r.json);
+    // Part A: a code waiting for A's address is A's data too (exported without its hash).
+    const waiting = await sendCode(EMAIL_A);
+    check("a new code for A (to see it in the export)", !!waiting.code, waiting.res.json);
     r = await call("GET", "/api/export", { token: tokenA });
     const t = r.json?.tables ?? {};
     check("GET /api/export → 200 JSON download", r.status === 200 && (r.headers.get("content-type") ?? "").startsWith("application/json") && (r.headers.get("content-disposition") ?? "").startsWith("attachment"), { status: r.status, cd: r.headers.get("content-disposition") });
-    check("export has users, profiles, sessions, photos, magic_links, invite_codes", ["users", "profiles", "sessions", "photos", "magic_links", "invite_codes"].every((k) => Array.isArray(t[k])), Object.keys(t));
+    check("export has users, profiles, sessions, photos, sign_in_codes, magic_links, invite_codes", ["users", "profiles", "sessions", "photos", "sign_in_codes", "magic_links", "invite_codes"].every((k) => Array.isArray(t[k])), Object.keys(t));
     check("export users: A only, no password_hash", t.users?.length === 1 && t.users[0].id === userA?.id && !("password_hash" in t.users[0]) && t.users[0].age_confirmed_at, t.users);
     check("export sessions: A's, no token_hash", t.sessions?.length >= 1 && t.sessions.every((s: any) => s.user_id === userA?.id && !("token_hash" in s)), t.sessions?.map((s: any) => Object.keys(s)));
-    check("export magic_links: A's email only, no token_hash", t.magic_links?.length >= 1 && t.magic_links.every((m: any) => m.email === EMAIL_A && !("token_hash" in m)), t.magic_links?.length);
+    check("export sign_in_codes: the one code waiting for A's email, no code_hash, never the code", t.sign_in_codes?.length === 1 && t.sign_in_codes[0].email === EMAIL_A && !("code_hash" in t.sign_in_codes[0]) && !r.text.includes(waiting.code ?? "no-code"), t.sign_in_codes);
+    check("export magic_links (retired in Part A): none for A", t.magic_links?.length === 0, t.magic_links?.length);
     check("export profiles: A's saved values", t.profiles?.length === 1 && t.profiles[0].units === "metric" && t.profiles[0].user_id === userA?.id, t.profiles);
     const ph = t.photos ?? [];
     check("export photos: exactly one (old avatars were removed), listed by id and URL with its size, no bytes (R12)", ph.length === 1 && ph[0].kind === "avatar" && !("bytes" in ph[0]) && ph[0].size_bytes === lastAvatar.length && ph[0].url === `/api/profile/avatar?v=${ph[0].id}`, ph);
@@ -661,7 +740,7 @@ async function suite() {
   section("logout everywhere");
   {
     const again = await signIn(EMAIL_A); // existing user: no invite code needed
-    check("existing user gets a link without an invite code", !!again);
+    check("existing user gets a sign-in code without an invite code and signs in", !!again);
     const second = again?.token ?? "";
     let r = await call("POST", "/api/auth/logout-all", { token: second });
     check("logout-all → 200, ended every session of A (≥ 2)", r.status === 200 && r.json?.ok === true && r.json?.sessions_ended >= 2, r.json);
@@ -713,19 +792,27 @@ async function suite() {
     check("DELETE /api/account {} → 400", isErr(r, 400, "validation_failed"), r.json);
     r = await call("DELETE", "/api/account", { body: { confirm: "DELETE" } });
     check("DELETE /api/account without session → 401", isErr(r, 401, "unauthorized"), r.json);
+    const waitingA = await sendCode(EMAIL_A);
+    check("a code waiting for A's address before the delete", !!waitingA.code, waitingA.res.json);
     r = await call("DELETE", "/api/account", { token: tokenA, body: { confirm: "DELETE" } });
     check("DELETE /api/account A → 200 { deleted, rows_deleted, photos_deleted: 2 (avatar + progress photo) }", r.status === 200 && r.json?.deleted === true && r.json?.rows_deleted >= 5 && r.json?.photos_deleted === 2, r.json);
     if (r.status === 200) live[0]!.token = undefined;
+    try {
+      const n = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM sign_in_codes WHERE email = ${sqlStr(EMAIL_A)}`, true)[0]?.n;
+      check("account delete removed the code waiting for A's address", n === 0, n);
+    } catch (err) {
+      check("test D1: A's sign-in codes", false, String(err).slice(0, 200));
+    }
     r = await call("GET", "/api/auth/me", { token: tokenA });
     check("A's session is gone → 401", isErr(r, 401, "unauthorized"), r.json);
     r = await call("POST", "/api/auth/login", { body: { email: EMAIL_A, password: "long enough 123" } });
     check("A's password no longer logs in → 401", isErr(r, 401, "invalid_login"), r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A } });
-    check("A's email is a stranger again: can sign up again with no code → 200", r.status === 200 && r.json?.sent === true, r.json);
+    const again = await sendCode(EMAIL_A);
+    check("A's email is a stranger again: can sign up again with no invite code → 200 with a code", again.res.status === 200 && !!again.code, again.res.json);
     try {
-      d1Query(TEST_DB, `DELETE FROM magic_links WHERE email = ${sqlStr(EMAIL_A)}`, true);
+      d1Query(TEST_DB, `DELETE FROM sign_in_codes WHERE email = ${sqlStr(EMAIL_A)}`, true);
     } catch (err) {
-      check("test D1: A's new sign-in link removed", false, String(err).slice(0, 200));
+      check("test D1: A's new sign-in code removed", false, String(err).slice(0, 200));
     }
     r = await call("DELETE", "/api/account", { cookie: cookieB, body: { confirm: "DELETE" } });
     check("DELETE /api/account B (cookie) → 200", r.status === 200 && r.json?.deleted === true && r.json?.photos_deleted === 0, r.json);
@@ -758,9 +845,9 @@ async function suite() {
   section("nothing left behind");
   try {
     phase5Leftovers();
-    const rows = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM users WHERE email LIKE 'p1-${RUN}-%') AS users, (SELECT COUNT(*) FROM magic_links WHERE email LIKE 'p1-${RUN}-%') AS links, (SELECT COUNT(*) FROM photos WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS photos, (SELECT COUNT(*) FROM sessions WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS sessions, (SELECT COUNT(*) FROM profiles WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS profiles`, true);
+    const rows = d1Query(TEST_DB, `SELECT (SELECT COUNT(*) FROM users WHERE email LIKE 'p1-${RUN}-%') AS users, (SELECT COUNT(*) FROM sign_in_codes WHERE email LIKE 'p1-${RUN}-%' OR email LIKE 'pa-${RUN}-%' OR email LIKE 'fx-${RUN}-%') AS links, (SELECT COUNT(*) FROM photos WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS photos, (SELECT COUNT(*) FROM sessions WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS sessions, (SELECT COUNT(*) FROM profiles WHERE user_id IN ('${userA?.id ?? "-"}','${userB?.id ?? "-"}')) AS profiles`, true);
     const c = rows[0] ?? {};
-    check("test D1: 0 users, links, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
+    check("test D1: 0 users, sign-in codes, photos, sessions, profiles left from this run", c.users === 0 && c.links === 0 && c.photos === 0 && c.sessions === 0 && c.profiles === 0, c);
     const ids = `'${userA?.id ?? "-"}','${userB?.id ?? "-"}'`;
     const p2 = ["plans", "plan_tasks", "task_completions", "journal_entries", "xp_events", "streaks", "streak_freezes", "user_badges", "quest_progress", "quiz_answers", "confidence_history", "usage_counters", "model_calls", "scans", "meals", "recipes", "coach_threads", "coach_messages", "voice_sessions", "workouts", "workout_sets", "routines", "routine_exercises", "bodyweight_log", "progress_photos", "focus_sessions", "focus_breaks", "focus_settings", "breathing_sessions"];
     const left = d1Query(TEST_DB, `SELECT ${p2.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE user_id IN (${ids})) AS ${t}`).join(", ")}`, true)[0] ?? {};
@@ -1070,12 +1157,16 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("DELETE a task → deleted 1", r.status === 200 && r.json?.deleted === 1, r.json);
     r = await call("DELETE", `/api/tasks/${single?.id}`, A);
     check("DELETE it again → 404", isErr(r, 404, "not_found"), r.json);
-    r = await call("POST", "/api/tasks", { ...A, body: { ...base, title: "Weekday walk", slot: "afternoon", recurrence: "weekdays" } });
+    // Part A carry-over: a daily task, not a "weekdays" one. A weekdays task dated today has
+    // no copies on a Saturday or Sunday (src/lib/plan-shape.ts recurrenceDates), which made
+    // these two checks fail at weekends. A daily one has a copy today on any day.
+    r = await call("POST", "/api/tasks", { ...A, body: { ...base, title: "Daily walk", slot: "afternoon", recurrence: "daily" } });
     const wk = r.json?.tasks ?? [];
+    check("a daily task has a copy today (any day of the week)", wk.length >= 1 && wk[0]?.date === today, { had: wk.length, date: wk[0]?.date, today });
     let bs = await call("DELETE", `/api/tasks/${wk[0]?.id}?scope=everything`, A);
     check("DELETE /api/tasks/:id?scope=everything → 400 (Phase 6: was read as scope=one)", isErr(bs, 400, "validation_failed"), bs.json);
     r = await call("DELETE", `/api/tasks/${wk[0]?.id}?scope=series`, A);
-    check("DELETE ?scope=series removes every copy from that day on", r.status === 200 && r.json?.deleted === wk.length, { deleted: r.json?.deleted, had: wk.length });
+    check("DELETE ?scope=series removes every copy from that day on", r.status === 200 && wk.length >= 1 && r.json?.deleted === wk.length, { deleted: r.json?.deleted, had: wk.length });
 
     // Complete the edited task: pays the new XP.
     r = await call("POST", `/api/tasks/${modelTask.id}/complete`, { ...A, body: {} });
@@ -1266,31 +1357,30 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
 const EMAIL_H = `p1-${RUN}-h@test.invalid`;
 
 async function phaseAOnboarding(tokenA: string) {
-  section("phase A (R8): quiz answers sent with the magic link are saved when it is opened; me.onboarding");
+  section("phase A (R8) / Part A: quiz answers sent with the sign-in code are saved when it is typed; me.onboarding");
   const sent = { age_18: true, goals: ["social", "looks"], confidence_now: 6, style_confidence: 8, posture: ["none"], gym_days: 3, minutes_per_day: 20, program: "mindset-reset" };
-  const ml = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: sent }, headers: { "x-test-bypass": BYPASS } });
-  const u = new URL(ml.json?.verify_url ?? `${BASE}/x`);
-  const v = await call("GET", u.pathname + u.search);
+  const ml = await sendCode(EMAIL_H, { quiz_answers: sent });
+  const v = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_H, code: ml.code ?? "" } });
   const tokenH = v.json?.session_token ?? "";
   if (tokenH) live.push({ email: EMAIL_H, token: tokenH });
+  check("Part A: a new email + the right code makes a new user and sets sid", v.status === 200 && v.json?.user?.email === EMAIL_H && v.cookies.some((c) => c.startsWith("sid=")), v.json?.error ?? v.status);
   let r = await call("GET", "/api/auth/me", { token: tokenH });
-  check("R8: a new user whose link carried quiz answers → me.onboarding { has_answers: true, has_score: false }", ml.status === 200 && v.status === 200 && JSON.stringify(r.json?.onboarding) === '{"has_answers":true,"has_score":false}', { ml: ml.status, v: v.status, onboarding: r.json?.onboarding });
+  check("R8: a new user whose code carried quiz answers → me.onboarding { has_answers: true, has_score: false }", ml.res.status === 200 && v.status === 200 && JSON.stringify(r.json?.onboarding) === '{"has_answers":true,"has_score":false}', { ml: ml.res.status, v: v.status, onboarding: r.json?.onboarding });
   await call("POST", "/api/auth/confirm-age", { token: tokenH, body: { confirmed: true } });
   r = await call("GET", "/api/quiz/answers", { token: tokenH });
   const got = r.json?.answers ?? {};
-  check("R8: the answers were stored through the link (GET /api/quiz/answers = what the link carried)", r.status === 200 && Object.keys(sent).length === Object.keys(got).length && Object.entries(sent).every(([k, x]) => JSON.stringify(got[k]) === JSON.stringify(x)), got);
+  check("R8: the answers were stored through the code (GET /api/quiz/answers = what the code carried)", r.status === 200 && Object.keys(sent).length === Object.keys(got).length && Object.entries(sent).every(([k, x]) => JSON.stringify(got[k]) === JSON.stringify(x)), got);
 
-  // A already has a score (the quiz in Phase 2): answers on a later link are NOT applied.
+  // A already has a score (the quiz in Phase 2): answers on a later code are NOT applied.
   const before = (await call("GET", "/api/quiz/answers", { token: tokenA })).json?.answers ?? {};
-  const mlA = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_A, quiz_answers: { program: "mindset-reset", gym_days: 7 } }, headers: { "x-test-bypass": BYPASS } });
-  const ua = new URL(mlA.json?.verify_url ?? `${BASE}/x`);
-  const va = await call("GET", ua.pathname + ua.search);
+  const mlA = await sendCode(EMAIL_A, { quiz_answers: { program: "mindset-reset", gym_days: 7 } });
+  const va = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_A, code: mlA.code ?? "" } });
   const after = (await call("GET", "/api/quiz/answers", { token: tokenA })).json?.answers ?? {};
   const meA = await call("GET", "/api/auth/me", { token: tokenA });
-  check("R8: a user who already has a score keeps their answers (a link with new answers changes nothing); me.onboarding { true, true }", va.status === 200 && after.program === "social-starter" && after.gym_days === 2 && JSON.stringify(after) === JSON.stringify(before) && JSON.stringify(meA.json?.onboarding) === '{"has_answers":true,"has_score":true}', { program: after.program, gym: after.gym_days, onboarding: meA.json?.onboarding });
+  check("R8: a user who already has a score keeps their answers (a code with new answers changes nothing, same user); me.onboarding { true, true }", va.status === 200 && va.json?.user?.email === EMAIL_A && after.program === "social-starter" && after.gym_days === 2 && JSON.stringify(after) === JSON.stringify(before) && JSON.stringify(meA.json?.onboarding) === '{"has_answers":true,"has_score":true}', { program: after.program, gym: after.gym_days, onboarding: meA.json?.onboarding });
 
-  const big = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: { name: "x".repeat(9000) } }, headers: { "x-test-bypass": BYPASS } });
-  const wrong = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_H, quiz_answers: { program: "nope" } }, headers: { "x-test-bypass": BYPASS } });
+  const big = await call("POST", "/api/auth/code", { body: { email: EMAIL_H, quiz_answers: { name: "x".repeat(9000) } }, headers: TEST_CODE });
+  const wrong = await call("POST", "/api/auth/code", { body: { email: EMAIL_H, quiz_answers: { program: "nope" } }, headers: TEST_CODE });
   check("R8: quiz_answers over 8 KB → 400 validation_failed (and an invalid answer → 400)", isErr(big, 400, "validation_failed") && /8 KB/.test(big.json?.error?.message ?? "") && isErr(wrong, 400, "validation_failed"), { big: big.json, wrong: wrong.json });
 
   const del = await call("DELETE", "/api/account", { token: tokenH, body: { confirm: "DELETE" } });
@@ -2990,8 +3080,8 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("Part B: PATCH /api/admin/settings { invite-only: true } → 404 not_found (cannot turn a gate back on)", isErr(r, 404, "not_found"), r.json);
     const after = q1("SELECT value, updated_at FROM settings WHERE key = 'invite_only'");
     check("Part B: the test D1 settings row was not touched by those calls", JSON.stringify(before) === JSON.stringify(after), { before, after });
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F }, headers: { "x-test-bypass": BYPASS } });
-    check("Part B: a stranger gets a sign-in link without a code", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+    const sf = await sendCode(EMAIL_F);
+    check("Part B: a stranger gets a sign-in code without an invite code", sf.res.status === 200 && !!sf.code, sf.res.json);
   }
 
   section("phase 5: admin limits override (D1 settings), restored afterwards");
@@ -3038,8 +3128,8 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("GET", "/api/admin/invites", { headers: ADMIN_H });
     const list = r.json?.items ?? [];
     check("GET /api/admin/invites lists admin codes and users' own codes (A's with its owner)", r.status === 200 && list.some((i: any) => i.code === code && i.owner_user_id === null) && list.some((i: any) => i.code === codeA && i.owner_user_id === userA?.id && i.owner_username === USERNAME_A), list.length);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_F, invite_code: code.toLowerCase() }, headers: { "x-test-bypass": BYPASS } });
-    check("the new admin code opens sign-up", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
+    const sf = await sendCode(EMAIL_F, { invite_code: code.toLowerCase() });
+    check("the new admin code opens sign-up", sf.res.status === 200 && !!sf.code, sf.res.json);
   }
 
   section("phase 5: export covers friendships, challenges, push subscriptions, notifications");
@@ -3069,7 +3159,7 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
 // ------------------------------------------------------------------ Fix round, 24 Sep 2026 (FIX-SPEC-2026-09-24, 8.33–8.36)
 
 const EMAIL_X = `p1-${RUN}-x@test.invalid`;
-/** Sign-in emails for the per-email limit (BH-12): no user is ever made for it; its links are removed at the end. */
+/** Sign-in emails for the per-email limit (BH-12): no user is ever made for it; its codes are removed at the end. */
 const EMAIL_M = `fx-${RUN}-m@test.invalid`;
 
 async function fixRound(tokenA: string, cookieB: string, userB: any) {
@@ -3253,26 +3343,29 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
   section("fix round (BH-12): at most 3 sign-in emails per address in 15 minutes");
   {
     // Six auth-bucket calls in a row, unpaced (a 429 here must not be retried): a fresh
-    // window first if this minute's is short.
+    // window first if this minute's is short. Part A: the first send is a real one (no
+    // bypass); the next ones are test sends told to count as real emails
+    // (x-test-count-email: 1) and to skip the 60 s wait, so this takes seconds, not minutes.
     await pace("auth", 6);
+    const counted = { ...TEST_CODE, "x-test-count-email": "1" };
     const codes: number[] = [];
     let last: Res | null = null;
     for (let i = 0; i < 4; i++) {
-      last = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M }, noPace: true });
+      last = await call("POST", "/api/auth/code", { body: { email: EMAIL_M }, headers: i === 0 ? {} : counted, noPace: true });
       codes.push(last.status);
     }
-    check("BH-12: three sign-in emails to one address → 200 each", JSON.stringify(codes.slice(0, 3)) === "[200,200,200]", codes);
-    check("BH-12: the 4th in 15 minutes → 429 rate_limited with retry_after_seconds (≤ 900) and Retry-After", !!last && isErr(last, 429, "rate_limited") && Number(last.json?.error?.retry_after_seconds) > 0 && Number(last.json?.error?.retry_after_seconds) <= 900 && Number(last.headers.get("retry-after")) > 0, last?.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: EMAIL_M }, headers: { "x-test-bypass": BYPASS }, noPace: true });
-    check("BH-12: a test-bypass link (no mail sent) is not counted → 200", r.status === 200 && typeof r.json?.verify_url === "string", r.json);
-    r = await call("POST", "/api/auth/magic-link", { body: { email: `fx-${RUN}-n@test.invalid` }, noPace: true });
+    check("BH-12: three sign-in emails to one address (the first a real send) → 200 each", JSON.stringify(codes.slice(0, 3)) === "[200,200,200]", codes);
+    check("BH-12: the 4th in 15 minutes → 429 rate_limited with retry_after_seconds (≤ 900), Retry-After, the email words", !!last && isErr(last, 429, "rate_limited") && Number(last.json?.error?.retry_after_seconds) > 0 && Number(last.json?.error?.retry_after_seconds) <= 900 && Number(last.headers.get("retry-after")) > 0 && /Too many sign-in emails/.test(last.json?.error?.message ?? ""), last?.json);
+    r = await call("POST", "/api/auth/code", { body: { email: EMAIL_M }, headers: TEST_CODE, noPace: true });
+    check("BH-12: a test code (no mail sent) is not counted → 200 with the code", r.status === 200 && /^\d{6}$/.test(r.json?.code ?? ""), r.json);
+    r = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-n@test.invalid` }, noPace: true });
     check("BH-12: another address is not affected → 200", r.status === 200, r.json);
     try {
-      d1Query(TEST_DB, `DELETE FROM magic_links WHERE email LIKE 'fx-${RUN}-%'`, true);
-      const left = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM magic_links WHERE email LIKE 'fx-${RUN}-%'`, true)[0]?.n;
-      check("the per-email test's links are removed from the TEST D1", left === 0, left);
+      d1Query(TEST_DB, `DELETE FROM sign_in_codes WHERE email LIKE 'fx-${RUN}-%'`, true);
+      const left = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM sign_in_codes WHERE email LIKE 'fx-${RUN}-%'`, true)[0]?.n;
+      check("the per-email test's codes are removed from the TEST D1", left === 0, left);
     } catch (err) {
-      check("test D1 magic links removed", false, String(err).slice(0, 200));
+      check("test D1 sign-in codes removed", false, String(err).slice(0, 200));
     }
   }
 
@@ -3317,7 +3410,7 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
 function phase5Leftovers() {
   if (sinkIds.length) d1Query(TEST_DB, `DELETE FROM test_push_inbox WHERE sink_id IN (${sinkIds.map(sqlStr).join(", ")})`, true);
   if (createdCodes.length) d1Query(TEST_DB, `DELETE FROM invite_codes WHERE owner_user_id IS NULL AND code IN (${createdCodes.map(sqlStr).join(", ")})`, true);
-  d1Query(TEST_DB, `DELETE FROM magic_links WHERE email = ${sqlStr(EMAIL_F)}`, true);
+  d1Query(TEST_DB, `DELETE FROM sign_in_codes WHERE email = ${sqlStr(EMAIL_F)} OR email LIKE 'pa-${RUN}-%'`, true);
 }
 
 // ------------------------------------------------------------------ cleanup on a crash

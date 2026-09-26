@@ -1,4 +1,5 @@
-// `/?signed_in=1` (FULL-BUILD-SPEC §1.5): the sign-in link lands here. GET
+// `/?signed_in=1` (FULL-BUILD-SPEC §1.5): the right sign-in code lands here (Part A;
+// the magic link landed here before it). GET
 // /api/auth/me, then "save the plan" (shell/save.ts) with the Loading tile while it
 // runs (POST /api/quiz/complete can take 20-40 s), then /app (or return_to, /start,
 // /age). A 401 here only means "not signed in": the marketing page shows instead.

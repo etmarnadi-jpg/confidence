@@ -33,9 +33,10 @@ page.on("request", (r) => {
 });
 
 const email = `c-live-${Date.now().toString(36)}@test.invalid`;
-const ml = await ctx.request.post("/api/auth/magic-link", { data: { email, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": bypass } });
-const link = new URL((await ml.json()).verify_url);
-const v = await ctx.request.get(link.pathname + link.search, { headers: { accept: "application/json" } });
+// Part A: the emailed sign-in code (it comes back in the body with the test bypass).
+const sent = await ctx.request.post("/api/auth/code", { data: { email, invite_code: "TEST-OPEN" }, headers: { "x-test-bypass": bypass, "x-test-resend-after": "0" } });
+const { code } = await sent.json();
+const v = await ctx.request.post("/api/auth/code/verify", { data: { email, code } });
 if (v.status() !== 200) throw new Error(`verify ${v.status()}`);
 await ctx.request.post("/api/auth/confirm-age", { data: { confirmed: true } });
 await ctx.request.post("/api/programs/mindset-reset/start");

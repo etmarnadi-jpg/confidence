@@ -2,20 +2,19 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
-import { hashPassword, hmacHex, randomToken, safeEqual, verifyPassword } from "../lib/crypto";
+import { hashPassword, hmacHex, safeEqual, verifyPassword } from "../lib/crypto";
 import { takeEmailLink } from "../lib/ratelimit";
-import { sendEmail } from "../lib/email";
+import { sendSignInCode } from "../lib/email";
+import { CODE_RULES, codeHash, isTestRequest, knobsFor, newCode, resendWait } from "../lib/signin-code";
 import { ApiError, fail } from "../lib/errors";
-import { nowIso, ulid } from "../lib/ids";
-import { clearSessionCookie, createSession, tokenHash } from "../lib/session";
+import { nowIso } from "../lib/ids";
+import { clearSessionCookie, createSession } from "../lib/session";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
 import { pendingAnswers, upsertAnswersStmt } from "../lib/quiz-answers";
 
 export const auth = new Hono<AppEnv>();
-
-const MAGIC_LINK_MINUTES = 15;
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254);
 const inviteCode = z
@@ -29,108 +28,171 @@ const inviteCode = z
 const VALID_CODE_SQL = `code = ? AND disabled = 0 AND (max_uses IS NULL OR uses < max_uses)
                         AND (expires_at IS NULL OR expires_at > ?)`;
 
-function wantsJson(accept: string | undefined): boolean {
-  return (accept ?? "").toLowerCase().includes("application/json");
-}
+// Part A (26 Sep 2026): sign in with an emailed 6-digit code. It replaced the magic link
+// (its two routes are gone; the old code is in attic/sign-in-link-2026-09-26/). A link
+// opened in whatever browser Mail picked, so the session landed in the wrong one on an
+// iPhone; a code keeps the person in their tab.
 
-// POST /api/auth/magic-link { email, invite_code?, quiz_answers? } → { sent: true }
-// Anyone with an email can join (Part B, 26 Sep 2026: the invite-only gate is gone).
-// invite_code is a friend's code from `/?invite=`: it rides on the link and, when a
-// new account is made, makes the two people friends. A dead or unknown code never
-// blocks sign-up; it is just not used.
-// Phase A (R8): quiz answers (same per-step checks as PUT /api/quiz/answers, at most
-// 8 KB) travel on the link and are saved when it is opened, on whatever device.
-const magicLinkBody = z.object({ email, invite_code: inviteCode, quiz_answers: pendingAnswers.optional() }).strict();
-auth.post("/api/auth/magic-link", async (c) => {
-  const input = await body(c, magicLinkBody);
+// POST /api/auth/code { email, invite_code?, quiz_answers? } → { sent: true, expires_in_seconds, resend_after_seconds }
+// Always the same answer whether or not the address has an account (users is never read
+// here). A new code replaces the last one. 60 s between two codes to one address (429
+// rate_limited with retry_after_seconds and reason "resend_wait"), at most 3 emails per
+// address in 15 minutes (BH-12, reason "email_limit"), and the `auth` bucket (10 a minute
+// per IP, no reason). With a reason, a recent code to that address is still good: the page
+// goes on to the code screen. invite_code (a friend's code from `/?invite=`) and
+// quiz_answers (Phase A R8) ride on the code to the verify, as they rode on the link. Test Worker only (isTestRequest): the code comes back in the body, and the
+// x-test-* headers can shorten its life or the wait (src/lib/signin-code.ts knobsFor).
+const codeBody = z.object({ email, invite_code: inviteCode, quiz_answers: pendingAnswers.optional() }).strict();
+auth.post("/api/auth/code", async (c) => {
+  const input = await body(c, codeBody);
   const env = c.env;
-  const now = nowIso();
-  const code = input.invite_code || null;
+  if (!env.CODE_PEPPER) {
+    console.log(JSON.stringify({ sign_in_code: "no_pepper" }));
+    return fail(c, "email_failed", "Sign-in codes are not working right now. Try again later.");
+  }
+  const test = isTestRequest(env.TEST_MAGIC_BYPASS, c.req.header("x-test-bypass"));
+  const knobs = knobsFor(test, c.req.raw.headers);
+  const now = Date.now();
+  const tooSoon = (wait: number) => {
+    const res = fail(c, "rate_limited", `Wait ${wait} seconds, then ask for a new code.`, { retry_after_seconds: wait, reason: "resend_wait" });
+    res.headers.set("Retry-After", String(wait));
+    return res;
+  };
 
-  // Test Worker only: the link comes back in the body instead of by email.
-  const bypassHeader = c.req.header("x-test-bypass");
-  const bypass = !!(env.TEST_MAGIC_BYPASS && bypassHeader && safeEqual(bypassHeader, env.TEST_MAGIC_BYPASS));
-  // BH-12: at most 3 sign-in emails per address in 15 minutes (a link that comes back
-  // in the body on the test Worker sends no mail and is not counted).
-  if (!bypass) {
-    const lim = await takeEmailLink(env.DB, (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32));
+  // 60 s between two codes (checked before BH-12, so a double tap spends no email).
+  const last = await env.DB.prepare("SELECT sent_at FROM sign_in_codes WHERE email = ?").bind(input.email).first<{ sent_at: string }>();
+  const wait = resendWait(last?.sent_at, knobs.resendAfterS, now);
+  if (wait > 0) return tooSoon(wait);
+
+  // BH-12: at most 3 sign-in emails per address in 15 minutes (a test code that comes
+  // back in the body sends no mail and is not counted, unless x-test-count-email: 1).
+  if (knobs.countEmail) {
+    const lim = await takeEmailLink(env.DB, (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32), now);
     if (!lim.ok) {
-      const res = fail(c, "rate_limited", "Too many sign-in emails to this address. Wait a few minutes and try again.", { retry_after_seconds: lim.retryAfter });
+      const res = fail(c, "rate_limited", "Too many sign-in emails to this address. Wait a few minutes and try again.", { retry_after_seconds: lim.retryAfter, reason: "email_limit" });
       res.headers.set("Retry-After", String(lim.retryAfter));
       return res;
     }
   }
 
-  const token = randomToken();
-  const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60_000).toISOString();
-  await env.DB.prepare(
-    `INSERT INTO magic_links (id, email, token_hash, expires_at, used_at, invite_code, pending_answers, created_at, updated_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+  const code = newCode();
+  const sentAt = new Date(now).toISOString();
+  const expires = new Date(now + knobs.ttlS * 1000).toISOString();
+  const gapStart = new Date(now - knobs.resendAfterS * 1000).toISOString();
+  // One row per address; the WHERE on the update keeps the 60 s rule when two sends race.
+  // A new code asked for without answers or an invite (for example from /signin on another
+  // device) keeps the ones the last code carried, so they are not lost.
+  const put = await env.DB.prepare(
+    `INSERT INTO sign_in_codes (email, code_hash, attempts, sent_at, expires_at, invite_code, pending_answers)
+     VALUES (?, ?, 0, ?, ?, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, sent_at = excluded.sent_at,
+       expires_at = excluded.expires_at, invite_code = COALESCE(excluded.invite_code, sign_in_codes.invite_code),
+       pending_answers = COALESCE(excluded.pending_answers, sign_in_codes.pending_answers)
+     WHERE sign_in_codes.sent_at <= ?
+     RETURNING email`,
   )
-    .bind(ulid(), input.email, await tokenHash(env, "ml", token), expires, code, input.quiz_answers ? JSON.stringify(input.quiz_answers) : null, now, now)
-    .run();
+    .bind(
+      input.email,
+      await codeHash(env.CODE_PEPPER, input.email, code),
+      sentAt,
+      expires,
+      input.invite_code || null,
+      input.quiz_answers ? JSON.stringify(input.quiz_answers) : null,
+      gapStart,
+    )
+    .first<{ email: string }>();
+  if (!put) return tooSoon(knobs.resendAfterS);
 
-  const verifyUrl = `${env.APP_ORIGIN}/api/auth/verify?token=${token}`;
+  const answer = { sent: true, expires_in_seconds: knobs.ttlS, resend_after_seconds: knobs.resendAfterS };
+  if (test) return c.json({ ...answer, code });
 
-  if (bypass) return c.json({ sent: true, verify_url: verifyUrl });
-
-  const sent = await sendEmail(
-    env,
-    input.email,
-    "Your sign-in link",
-    `Tap this link to sign in to Confidence. It works once and expires in ${MAGIC_LINK_MINUTES} minutes.\n\n${verifyUrl}\n\nIf you did not ask for this, ignore this email.`,
-  );
-  if (!sent.ok && !sent.skipped) return fail(c, "email_failed", "Could not send the email. Try again in a minute.");
-  return c.json({ sent: true });
+  const sent = await sendSignInCode(env, input.email, code);
+  if (!sent.ok && !sent.skipped) {
+    // Nothing arrived: lift the 60 s wait so the person can ask again at once (the row and
+    // the answers it carries stay; nobody knows this code).
+    await env.DB.prepare("UPDATE sign_in_codes SET sent_at = ? WHERE email = ? AND sent_at = ?").bind(new Date(0).toISOString(), input.email, sentAt).run();
+    return fail(c, "email_failed", "Could not send the email. Try again in a minute.");
+  }
+  return c.json(answer);
 });
 
-// GET /api/auth/verify?token= → session (cookie + redirect, or JSON)
-const verifyQuery = z.object({ token: z.string().min(20).max(200) });
-
-auth.get("/api/auth/verify", async (c) => {
+// POST /api/auth/code/verify { email, code } → { session_token, user } + the `sid` cookie
+// The code is checked in constant time against the stored hash. Right: the code row is
+// deleted (single use), then the existing user is signed in, or a new one is made (with
+// the friend invite and the quiz answers the code carried, exactly as the link's verify
+// did). Wrong: 400 code_wrong with tries_left; the 5th wrong try kills the code (400
+// code_used_up). No code, or past its 15 minutes: 400 code_expired.
+const verifyBody = z
+  .object({
+    email,
+    code: z
+      .string()
+      .max(20)
+      .transform((s) => s.replace(/\s+/g, ""))
+      .pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit code from the email.")),
+  })
+  .strict();
+auth.post("/api/auth/code/verify", async (c) => {
+  const input = await body(c, verifyBody);
   const env = c.env;
-  const json = wantsJson(c.req.header("accept"));
-  const bad = (code: "invalid_link", message: string) =>
-    json ? fail(c, code, message) : c.redirect(`${env.APP_ORIGIN}/?signed_in=0&error=${code}`, 302);
+  if (!env.CODE_PEPPER) return fail(c, "code_expired", "That code has expired. Send a new one.");
+  const nowIso0 = nowIso();
+  const expired = () => fail(c, "code_expired", "That code has expired. Send a new one.");
+  const usedUp = () => fail(c, "code_used_up", "Too many wrong tries. Send a new code.", { tries_left: 0 });
 
-  const parsed = verifyQuery.safeParse(c.req.query());
-  if (!parsed.success) return bad("invalid_link", "This sign-in link is not valid.");
-  const now = nowIso();
+  const hash = await codeHash(env.CODE_PEPPER, input.email, input.code);
+  const row = await env.DB.prepare("SELECT code_hash, attempts, expires_at FROM sign_in_codes WHERE email = ?")
+    .bind(input.email)
+    .first<{ code_hash: string; attempts: number; expires_at: string }>();
+  if (!row || row.expires_at <= nowIso0) return expired();
+  if (row.attempts >= CODE_RULES.maxTries) return usedUp();
 
-  // Single use: the UPDATE only matches an unused, unexpired link.
-  const link = await env.DB.prepare(
-    `UPDATE magic_links SET used_at = ?, updated_at = ?
-      WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-      RETURNING id, email, invite_code, pending_answers`,
+  if (!safeEqual(hash, row.code_hash)) {
+    // Counted on this code only (a new code sent meanwhile starts from 0).
+    const r = await env.DB.prepare(
+      `UPDATE sign_in_codes SET attempts = attempts + 1
+        WHERE email = ? AND code_hash = ? AND attempts < ? RETURNING attempts`,
+    )
+      .bind(input.email, row.code_hash, CODE_RULES.maxTries)
+      .first<{ attempts: number }>();
+    const left = CODE_RULES.maxTries - (r?.attempts ?? CODE_RULES.maxTries);
+    if (left <= 0) return usedUp();
+    return fail(c, "code_wrong", `That code is not right. ${left} ${left === 1 ? "try" : "tries"} left.`, { tries_left: left });
+  }
+
+  // Single use: only one request can delete the row.
+  const taken = await env.DB.prepare(
+    `DELETE FROM sign_in_codes WHERE email = ? AND code_hash = ? AND attempts < ? AND expires_at > ?
+     RETURNING invite_code, pending_answers`,
   )
-    .bind(now, now, await tokenHash(env, "ml", parsed.data.token), now)
-    .first<{ id: string; email: string; invite_code: string | null; pending_answers: string | null }>();
-  if (!link) return bad("invalid_link", "This sign-in link has expired or was already used. Ask for a new one.");
+    .bind(input.email, hash, CODE_RULES.maxTries, nowIso0)
+    .first<{ invite_code: string | null; pending_answers: string | null }>();
+  if (!taken) return expired();
 
-  let user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(link.email).first<{ id: string }>();
+  const now = nowIso();
+  let user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(input.email).first<{ id: string }>();
   if (!user) {
     let used: string | null = null;
     let owner: string | null = null;
-    if (link.invite_code) {
+    if (taken.invite_code) {
       const r = await env.DB.prepare(
         `UPDATE invite_codes SET uses = uses + 1, updated_at = ? WHERE ${VALID_CODE_SQL} RETURNING code, owner_user_id`,
       )
-        .bind(now, link.invite_code, now)
+        .bind(now, taken.invite_code, now)
         .first<{ code: string; owner_user_id: string | null }>();
       used = r?.code ?? null;
       owner = r?.owner_user_id ?? null;
     }
-    user = { id: await createUser(env, link.email, used) };
+    user = { id: await createUser(env, input.email, used) };
     // §4.12: a friend's invite code makes the two of you friends straight away.
     if (owner) await makeFriends(env, user.id, owner);
   }
 
-  // R8: answers that came with the link are saved for a user who has no score yet
+  // R8: answers that came with the code are saved for a user who has no score yet
   // (never over a finished quiz). quiz/complete is NOT run here: it needs the 18+ step.
-  if (link.pending_answers) await applyPendingAnswers(env, user.id, link.id, link.pending_answers);
+  if (taken.pending_answers) await applyPendingAnswers(env, user.id, taken.pending_answers);
 
   const token = await createSession(c, user.id);
-  if (!json) return c.redirect(`${env.APP_ORIGIN}/?signed_in=1`, 302);
   const u = await userById(env, user.id);
   return c.json({ session_token: token, user: publicUser(u!) });
 });
@@ -196,17 +258,13 @@ auth.get("/api/auth/me", async (c) => {
   return c.json({ user: publicUser(c.get("user")), profile, onboarding });
 });
 
-/** Copies a link's pending answers into quiz_answers unless the user already has a score; clears them from the link row. */
-async function applyPendingAnswers(env: AppEnv["Bindings"], userId: string, linkId: string, raw: string): Promise<void> {
-  const clear = env.DB.prepare("UPDATE magic_links SET pending_answers = NULL WHERE id = ?").bind(linkId);
+/** Saves the answers a sign-in code carried, unless the user already has a score. */
+async function applyPendingAnswers(env: AppEnv["Bindings"], userId: string, raw: string): Promise<void> {
   const scored = await env.DB.prepare("SELECT confidence_score FROM profiles WHERE user_id = ?").bind(userId).first<{ confidence_score: number | null }>();
-  let answers: Record<string, unknown> | null = null;
-  if (scored?.confidence_score === null || scored?.confidence_score === undefined) {
-    const parsed = pendingAnswers.safeParse((() => { try { return JSON.parse(raw); } catch { return null; } })());
-    if (parsed.success) answers = parsed.data;
-  }
-  const upsert = answers ? upsertAnswersStmt(env, userId, answers) : null;
-  await env.DB.batch(upsert ? [upsert, clear] : [clear]);
+  if (scored?.confidence_score !== null && scored?.confidence_score !== undefined) return;
+  const parsed = pendingAnswers.safeParse((() => { try { return JSON.parse(raw); } catch { return null; } })());
+  const upsert = parsed.success ? upsertAnswersStmt(env, userId, parsed.data) : null;
+  if (upsert) await upsert.run();
 }
 
 auth.post("/api/auth/confirm-age", async (c) => {

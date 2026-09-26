@@ -3,7 +3,7 @@
 //   new user → quiz → plan → task → workout → focus → scan → chat → friend →
 //   settings → delete.
 // 1. Quiz: /start through the 20 questions, result, account, the page's own sign-in
-//    link (test bypass added in the runner, e2e/magic.ts) → /app.
+//    code (test bypass added in the runner, e2e/code.ts; Part A) → /app.
 // 2. Plan: Today shows the Spark's plan (plan/today source "model") and a username, and
 //    the plan's focus line "FOCUS · <label> · <pct>%" (§8.32).
 // 3. Task: a row is ticked; the summary strip and the XP line change; the API says done.
@@ -28,6 +28,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { apiSignIn } from "./code.ts";
 import { deleteUser, email } from "./flow.ts";
 import { testD1 } from "./d1.ts";
 import { newUser, watch } from "./watch.ts";
@@ -84,7 +85,7 @@ test("Phase G walk: quiz → plan → task → workout → focus → scan → ch
     const me = await (await A.ctx.request.get("/api/auth/me")).json();
     runEmails.push(me.user.email);
     expect(me.profile.username).toMatch(/^sam_\d{4}$/);
-    step(`1. quiz → sign-in link → /app as ${me.profile.username}`);
+    step(`1. quiz → sign-in code → /app as ${me.profile.username}`);
 
     // ------------------------------------------------------------ 2. plan
     await page.goto("/app");
@@ -194,15 +195,12 @@ test("Phase G walk: quiz → plan → task → workout → focus → scan → ch
     step(`7. chat: reply streamed, ${text.length} characters`);
 
     // ------------------------------------------------------------ 8. friend
-    // The friend is made through the API (sign-in link with the bypass header, read in
+    // The friend is made through the API (sign-in code with the bypass header, read in
     // the runner only), with the 18+ confirmation and a username.
     bCtx = await browser.newContext();
     const bEmail = email("wb");
-    const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
-    expect(ml.status()).toBe(200);
     runEmails.push(bEmail);
-    const verify = await bCtx.request.get((await ml.json()).verify_url, { headers: { accept: "text/html" }, maxRedirects: 0 });
-    expect(verify.status()).toBe(302);
+    expect((await apiSignIn(bCtx.request, bEmail)).email).toBe(bEmail);
     expect((await bCtx.request.post("/api/auth/confirm-age", { data: { confirmed: true } })).status()).toBe(200);
     const uB = `leo_${String(Math.floor(1000 + Math.random() * 9000))}`;
     expect((await bCtx.request.patch("/api/profile", { data: { username: uB } })).status()).toBe(200);

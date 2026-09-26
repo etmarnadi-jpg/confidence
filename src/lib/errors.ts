@@ -4,7 +4,9 @@ import type { Context } from "hono";
 const STATUS = {
   bad_request: 400,
   validation_failed: 400,
-  invalid_link: 400,
+  code_wrong: 400,
+  code_expired: 400,
+  code_used_up: 400,
   bad_photo: 400,
   wrong_photo: 400,
   unsafe_photo: 400,

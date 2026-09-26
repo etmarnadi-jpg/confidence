@@ -7,7 +7,7 @@
  */
 export interface UserTable {
   table: string;
-  /** Column holding the user's id (or email, for `magic_links`). */
+  /** Column holding the user's id (or email, for `sign_in_codes` and the old `magic_links`). */
   column: string;
   by: "user_id" | "email";
   /** Columns never exported (secrets). */
@@ -87,6 +87,9 @@ export const USER_TABLES: UserTable[] = [
   { table: "invite_codes", column: "owner_user_id", by: "user_id" },
   { table: "profiles", column: "user_id", by: "user_id" },
   { table: "sessions", column: "user_id", by: "user_id", omit: ["token_hash"] },
+  // Part A: the sign-in code waiting for this address (the code itself is never stored).
+  { table: "sign_in_codes", column: "email", by: "email", omit: ["code_hash"] },
+  // Retired with the magic link (Part A); rows from before it are still exported and deleted.
   { table: "magic_links", column: "email", by: "email", omit: ["token_hash"] },
   { table: "users", column: "id", by: "user_id", omit: ["password_hash"] },
 ];

@@ -6,8 +6,8 @@ import { presentedToken, readSession } from "./session";
 /**
  * Per-IP rate limits (§2, Phase A R11). Three buckets:
  *
- * - "auth"  = the routes that can be hammered without a session (ask for a link,
- *   open a link, log in with a password): 10 a minute, key `auth:<ip>`, counted in
+ * - "auth"  = the routes that can be hammered without a session (ask for a sign-in
+ *   code, type the code, log in with a password): 10 a minute, key `auth:<ip>`, counted in
  *   the D1 `rate_limits` table (fixed 60 s windows, shared by every isolate).
  * - "model" = the routes that spend the Spark (scans, voice, chat messages,
  *   recipes, plan generate): 120 a minute, key `model:<ip>`, also in D1.
@@ -26,7 +26,7 @@ export type Bucket = keyof typeof LIMITS;
 export const LIMITER: Record<Bucket, string> = { auth: "D1", model: "D1", api: "in memory, per isolate, best effort" };
 const WINDOW_MS = 60_000;
 
-const AUTH_ROUTES = new Set(["POST /api/auth/magic-link", "GET /api/auth/verify", "POST /api/auth/login"]);
+const AUTH_ROUTES = new Set(["POST /api/auth/code", "POST /api/auth/code/verify", "POST /api/auth/login"]);
 /** Model routes, as real paths or as route patterns (":id"). */
 const MODEL_ROUTES = [
   /^POST \/api\/coach\/scan\/(physique|food|posture|outfit)$/,

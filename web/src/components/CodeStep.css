@@ -1,0 +1,15 @@
+/* Part A: the code screen (components/CodeStep.tsx) inside the sign-in and account tiles. */
+.cs { display: grid; gap: 18px; min-width: 0; }
+.cs-to { color: var(--muted); max-width: 34em; overflow-wrap: anywhere; }
+.cs-to b { color: var(--text); font-weight: 500; }
+.cs-form { display: grid; gap: 18px; max-width: 34em; min-width: 0; }
+.cs-form .cta { margin-top: 4px; }
+.cs-in { font: 500 24px/1 var(--mono); letter-spacing: .32em; max-width: 13em; }
+/* The two quiet actions sit on the text edge: no padding, no box when off (only fainter words). */
+.cs-alt { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.cs-alt .btn.q { padding: 0; }
+.cs-alt .btn.q:disabled, .cs-alt .btn.q:disabled:hover { background: none; color: var(--faint); }
+.cs-new { font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .cs-alt { flex-direction: column; align-items: flex-start; }
+}

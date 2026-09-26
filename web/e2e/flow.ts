@@ -1,7 +1,7 @@
-// Shared steps for the e2e specs: the quiz walk to the sign-in link, dates, cleanup.
+// Shared steps for the e2e specs: the quiz walk to the sign-in code, dates, cleanup.
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { quizResult } from "../src/score.ts";
-import { magicLink } from "./magic.ts";
+import { pageCode, type CodeOptions } from "./code.ts";
 
 type Step = { step: number; key: string; type: string; required: boolean; options?: Array<string | number> };
 
@@ -17,8 +17,11 @@ export function dayLabel(date: string): string {
 }
 export const email = (tag: string) => `c-${tag}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}@test.invalid`;
 
-/** Walks /start to /start/account and sends the sign-in link; returns verify_url. */
-export async function quizToLink(page: Page, name: string, to: string): Promise<string> {
+/**
+ * Walks /start to /start/account and sends the sign-in code (Part A); returns the code.
+ * The page is left on the code screen: type the code with `enterCode`.
+ */
+export async function quizToCode(page: Page, name: string, to: string, o: CodeOptions = {}): Promise<string> {
   const steps = ((await (await page.request.get("/api/quiz")).json()) as { steps: Step[] }).steps;
   expect(steps.length).toBe(20);
   await page.goto("/start");
@@ -48,10 +51,24 @@ export async function quizToLink(page: Page, name: string, to: string): Promise<
   await page.waitForURL(/\/start\/account$/);
   await page.locator("#acc-email").fill(to);
   await page.getByText("I am 18 or older.").click();
-  const url = await magicLink(page, () => page.getByRole("button", { name: "Send my sign-in link" }).click());
-  await expect(page.locator(".note")).toHaveText(`Link sent to ${to}. It works for 15 minutes.`);
-  expect(new URL(url).pathname).toBe("/api/auth/verify");
-  return url;
+  const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click(), o);
+  await expect(page.locator(".cs-to")).toHaveText(`We sent a 6-digit code to ${to}. It works for 15 minutes.`);
+  await expectCodeInput(page, "#acc-code");
+  return code;
+}
+
+/** The code field: one input, numeric keypad, the iPhone's one-time-code fill. */
+export async function expectCodeInput(page: Page, sel: string) {
+  const input = page.locator(sel);
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute("inputmode", "numeric");
+  await expect(input).toHaveAttribute("autocomplete", "one-time-code");
+  await expect(page.locator(".cs input")).toHaveCount(1);
+}
+
+/** Types the code into the code screen (six digits send it at once). */
+export async function enterCode(page: Page, sel: string, code: string) {
+  await page.locator(sel).fill(code);
 }
 
 export async function deleteUser(ctx: BrowserContext) {

@@ -104,7 +104,7 @@ test("call: 403 age_required → /age; no 403 ever sends anyone to an invite ste
   hooks.store = () => undefined;
   fakeFetch([{ status: 403, body: { error: e("age_required") } }, { status: 403, body: { error: e("invite_required") } }]);
   await assert.rejects(call("GET", "/api/plan/today"));
-  await assert.rejects(call("POST", "/api/auth/magic-link", { body: {} }));
+  await assert.rejects(call("POST", "/api/auth/code", { body: {} }));
   assert.deepEqual(went, ["/age"]);
 });
 

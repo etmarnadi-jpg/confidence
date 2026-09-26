@@ -1,5 +1,5 @@
 // Phase F check (FULL-BUILD-SPEC §4 Phase F), against the TEST Worker. Two new users
-// (@test.invalid, TEST-OPEN) through the real front end (quiz → sign-in link → /app):
+// (@test.invalid, TEST-OPEN) through the real front end (quiz → sign-in code → /app):
 // Sam (A) and Leo (B). Then:
 // 1. Friends by username: B adds A's username ("Request sent."), A accepts in A's
 //    browser; both are on both friends leaderboards. A removes B.
@@ -31,7 +31,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decryptPush, newBrowserKeys } from "../../test/push-client.ts";
-import { deleteUser, email, quizToLink } from "./flow.ts";
+import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
 import { testD1 } from "./d1.ts";
 import { shot, size, STATES, watch, WIDTHS } from "./watch.ts";
 
@@ -91,8 +91,8 @@ async function newUser(browser: Browser, name: string, tag: string, made: Browse
     await ctx.grantPermissions(["notifications"]);
   }
   const page = await ctx.newPage();
-  const link = await quizToLink(page, name, email(tag));
-  await page.goto(link);
+  const code = await quizToCode(page, name, email(tag));
+  await enterCode(page, "#acc-code", code);
   await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
   if (page.url().endsWith("/age")) {
     await page.getByText("I am 18 or older.").click();

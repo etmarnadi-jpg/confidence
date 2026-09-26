@@ -1,5 +1,5 @@
 // The app: one router outlet.
-// - `/` marketing (and the `?signed_in=` / `?invite=` handlers, §1.5), `/terms`,
+// - `/` marketing (and the `?signed_in=1` / `?invite=` handlers, §1.5), `/terms`,
 //   `/privacy`, `/age`, the 404 screen for everything else.
 // - Onboarding (10.2): `/start`, `/start/1` to `/start/20`,
 //   `/start/result`, `/start/account`. Sign in (10.3): `/signin`.
@@ -14,8 +14,8 @@
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { readSwitches } from "./data/mode";
-import { navigate, useLoc } from "./router";
-import { linkErrorNote, passNote, readLanding } from "./shell/landing";
+import { useLoc } from "./router";
+import { readLanding } from "./shell/landing";
 import { Account } from "./screens/Account";
 import { Age } from "./screens/Age";
 import { Landing } from "./screens/Landing";
@@ -71,20 +71,10 @@ const Outfit: Screen = ({ search }) => <ScanScreen kind="outfit" search={search}
 const Terms: Screen = ({ search }) => <Legal page="terms" search={search} />;
 const Privacy: Screen = ({ search }) => <Legal page="privacy" search={search} />;
 
-/** `/?signed_in=0&error=<code>` → /signin with the note for that code (§1.5). */
-function LinkFailed({ search }: { search: string }) {
-  useEffect(() => {
-    passNote(linkErrorNote(readLanding(search).error));
-    navigate("/signin", { replace: true });
-  }, []);
-  return null;
-}
-
-/** `/`: the marketing page, or the sign-in link's landing. */
+/** `/`: the marketing page, or the landing after the right sign-in code (`/?signed_in=1`). */
 const Home: Screen = ({ search }) => {
   const l = readLanding(search);
   if (l.signedIn === "1") return <Landing />;
-  if (l.signedIn === "0") return <LinkFailed search={search} />;
   return <Marketing search={search} />;
 };
 

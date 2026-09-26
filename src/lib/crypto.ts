@@ -16,7 +16,7 @@ export function base64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** 32 random bytes, URL safe. Used for session tokens and magic-link tokens. */
+/** 32 random bytes, URL safe. Used for session tokens. */
 export function randomToken(): string {
   return base64url(crypto.getRandomValues(new Uint8Array(32)));
 }

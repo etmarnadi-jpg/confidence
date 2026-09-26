@@ -15,15 +15,20 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | Crons | `0 12 * * 1` weekly, `0 * * * *` hourly | `0 12 * * 1` only (the suite runs the hourly one on demand) |
 | Sends mail | yes (Resend) | never (no Resend key) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
+| Sign-in code pepper | `CODE_PEPPER` (put on at the Part A live deploy, see "Sign-in codes") | `CODE_PEPPER` (on since 26 Sep 2026) |
 
 - Status: https://confidence.etmarnadi.workers.dev/status (plain text, the last test run)
 - Health: https://confidence.etmarnadi.workers.dev/api/health
 - Every route: [API.md](API.md) (generated). Build history: [PROGRESS.md](PROGRESS.md).
 - Spec: `../BACKEND-SPEC.md`.
+- How people sign in (Part A, 26 Sep 2026): their email, then the 6-digit code that
+  arrives (subject `123456 is your Confidence code`), typed in the same tab. Password
+  login stays for anyone who set one. The magic link is retired (old code in
+  `attic/sign-in-link-2026-09-26/`). See "Sign-in codes" below.
 - Who can join: anyone with an email (Part B, 26 Sep 2026: the invite-only switch, the
   `/start` invite step and the 403 for a stranger are gone; the old code is in
   `attic/invite-gate-2026-09-26/`). Friend invites stay: `/?invite=<CODE>` rides on the
-  sign-in link and makes the new person friends with the code's owner; `/admin` still
+  sign-in code and makes the new person friends with the code's owner; `/admin` still
   makes codes and counts their uses, but a code no longer lets anyone in or keeps anyone out.
 
 ## Before any command
@@ -137,15 +142,16 @@ with the same code first (`npm run deploy:test` in the app folder).
 | `npm test` | unit tests: `clean()`, units, the markdown renderer, the API client's error mapping and SSE parser, the score preview against `test/fixtures/score-fixtures.json` |
 | `node scripts/check-style.mjs` | the §8.20 searches (border, shadows, gradients, outline, `<hr`, hex colours) plus watermarks, logs, the word Critique, the Mac user's name, home paths and source maps, over `src`, `public`, `dist`, `dist-test` |
 | `node scripts/shots.mjs <url> <out> <paths> [widths]` | full-page screenshots (default widths 320, 360, 390, 768, 1024, 1440, 1920), and fails on sideways scroll, console output or any request to another origin |
-| `node scripts/sw-check.mjs <url>` | service worker: installs; `/api/auth/verify?token=x`, `/status` and `/api/*` still reach the Worker; offline pages load with the Offline tile |
+| `node scripts/sw-check.mjs <url>` | service worker: installs; a navigation to `/api/health`, `/status` and `/api/*` still reach the Worker; offline pages load with the Offline tile |
 | `node scripts/phase-b-check.mjs <url> [--live]` | clicks through the Phase B pages (menu sheet, nav, links, `/age`, sheet focus trap, `?mock=1`) |
-| `npm run e2e` | Playwright specs in `e2e/` against the TEST Worker (`E2E_BASE_URL` to override; the live Worker is refused): `phase-c.spec.ts` is the Phase C check (quiz → sign-in link → `/app`, frozen day, tick, second browser), `phase-c-screens.spec.ts` the task sheet on the live API plus screenshots into `shots/phase-c/live`. `e2e/magic.ts` adds the test bypass header to the page's own magic-link request, reading `~/ethan/secrets/test-magic-bypass` in the runner only. Every test user is deleted at the end. |
+| `npm run e2e` | Playwright specs in `e2e/` against the TEST Worker (`E2E_BASE_URL` to override; the live Worker is refused): `phase-c.spec.ts` is the Phase C check (quiz → sign-in code → `/app`, frozen day, tick, second browser signing in on `/signin`), `phase-c-screens.spec.ts` the task sheet on the live API plus screenshots into `shots/phase-c/live`. `e2e/code.ts` adds the test bypass header to the page's own `POST /api/auth/code` and reads the code from the answer (and `apiSignIn` signs a second user in through the API), reading `~/ethan/secrets/test-magic-bypass` in the runner only. Every test user is deleted at the end. |
 | `npm run e2e` (Phase D) | also runs `phase-d.spec.ts`: a routine with Push-Up (bodyweight) and Plank (time) built with the picker, logged and finished (`xp_breakdown.workout` 40, the Today XP line rises by `xp_awarded`), a focus session ended by a break ("Break", +10), a breathing task opened from Today (the task is done), bodyweight and progress photos, screenshots into `shots/phase-d`. About 3 minutes. |
 | `npm run e2e` (Phase E) | also runs `phase-e.spec.ts`: one photo through each scan (physique and outfit with "Save to my progress" on: "Photo kept" and the photo loads back; food and posture off: "Photo not kept"), a food photo refused by the physique scan, a scan deleted, the voice coach with a typed transcript (speech recognition taken away), a streamed chat reply and one cut off by leaving the page ("Stopped."), three recipes saved, Stats checked against the API, screenshots into `shots/phase-e`. About 8 minutes (the models are slow). |
 | `npm run e2e` (Phase F) | also runs `phase-f.spec.ts`: two users befriend by username (request → accept) and by invite code (instant), a challenge sent and accepted (Ends = the week's Sunday), `/admin` for an admin (made with the TEST admin token, read in the runner) and the 404 screen for a normal user, avatar upload, reminder toggles, data export, push through the test Worker's fake push service (PushManager.subscribe replaced in an init script; row checked in the TEST D1 with wrangler), account delete with the typed DELETE, screenshots into `shots/phase-f`. About 3 minutes. |
 | `node scripts/phase-f-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of You, Friends, Challenges, Settings and Admin and every `?state=` of the five, screenshots at 390 and 1440 |
 | `node scripts/phase-e-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of the Phase E screens and every `?state=` of Coach, scan, voice, chat, recipes and Stats, screenshots at 390 and 1440 |
-| `npm run e2e` (Part B) | also runs `part-b.spec.ts`: `/start` at 390 and 360 goes straight to question 1 (no invite field, no invite words), question 1 → 2, screenshots into `shots/b`; an old bookmark of the removed invite step lands on question 1; A signs up through the quiz with no code (the link request has no `invite_code`); B opens A's `/?invite=<code>`, signs up, and A and B are friends on both sides (A's code 1 use). Both users deleted. About 30 seconds (26 s measured). |
+| `npm run e2e` (Part B) | also runs `part-b.spec.ts`: `/start` at 390 and 360 goes straight to question 1 (no invite field, no invite words), question 1 → 2, screenshots into `shots/b`; an old bookmark of the removed invite step lands on question 1; A signs up through the quiz with no code (the code request has no `invite_code`); B opens A's `/?invite=<code>`, signs up, and A and B are friends on both sides (A's code 1 use). Both users deleted. About 30 seconds (26 s measured). |
+| `npm run e2e` (Part A) | also runs `part-a.spec.ts`, three tests, each started at the top of a fresh minute (the `auth` bucket allows 10 a minute per IP): (1) sign-up with a code (quiz → email → code screen with one numeric one-time-code input and the 60 s countdown → `/app`, `sid` set), then sign-in with a code in a fresh browser on `/signin` (same account); (2) a wrong code ("4 tries left"), then five wrong tries ("Too many wrong tries. Send a new code.", field off, the right code refused) and a new code; (3) an expired code (a 2-second test code). Screenshots of the email and code steps on `/start/account` and `/signin` at 390, 360 and 1440 into `shots/a`, each checked for sideways scroll, overlapping or cut-off controls and the word "invite". The user is deleted; the codes of (2) and (3) are removed from the TEST D1. |
 | `npm run e2e` (Phase G) | also runs `walk.spec.ts` (the walk above). Every API response body the page receives is written to `web/log/walk-<time>.jsonl` and searched for the word Critique; both users are deleted and the TEST D1 is checked for leftovers. |
 | `npm run shots` | `e2e/shots.spec.ts` then `scripts/g-report.mjs`: a test user with a plan from the Spark and data made through the API, the 25 screens of design spec §10 at 320, 360, 390, 768, 1024, 1440, 1920, the six `?state=` of Today, Train, Focus, Coach, Stats, Friends at 390 and 1440, the task, finish and break sheets and the picker at 390 and 1440 (255 files in `web/shots/g`). Each shot runs the looks-AI and watermark audit on the page (`e2e/audit.ts`); each screen gets the keyboard, reduced-motion, listener, link and `?state=` checks. Writes `web/log/g-audit.json`, `web/shots/g/MANIFEST.md` and `web/AUDIT.md`. |
 | `node scripts/record-model-output.mjs [rounds]` | records real model answers (plan, four scans, voice, chat, recipes) from the TEST Worker into `test/fixtures/model-output/`; `npm test` runs them through `clean()` (`test/model-output.test.ts`) |
@@ -166,6 +172,32 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
 - Fonts: the 7 files of Barlow Condensed, IBM Plex Mono and Barlow in `web/public/fonts`.
 - Home-screen icons: `node scripts/icons.mjs` redraws `public/icons/icon-192.png` and `icon-512.png`.
 
+## Sign-in codes (Part A, 26 Sep 2026)
+
+- `POST /api/auth/code { email, invite_code?, quiz_answers? }` emails a 6-digit code
+  (`src/lib/email.ts` `sendSignInCode`, Resend today; part C adds the Gmail script route in
+  that one function). Always the same answer, known address or not:
+  `{ sent: true, expires_in_seconds: 900, resend_after_seconds: 60 }`.
+  `POST /api/auth/code/verify { email, code }` signs in or makes the account (with the
+  invite and quiz answers the code carried) and sets `sid`.
+- Stored: only SHA-256 of code, email and the Worker secret `CODE_PEPPER`, in D1
+  `sign_in_codes` (one row per address, migration 0012). 15 minutes; single use; 5 wrong
+  tries kill it; 60 s between two codes; at most 3 emails per address in 15 minutes (BH-12);
+  the `auth` bucket. Rules in `src/lib/signin-code.ts`.
+- Test Worker only: with `x-test-bypass` equal to `TEST_MAGIC_BYPASS`, the code comes back
+  in the body, and `x-test-code-ttl` (0-900 s), `x-test-resend-after` (0-60 s) and
+  `x-test-count-email: 1` change the rules for that request. The live Worker has no
+  `TEST_MAGIC_BYPASS`, so it never returns a code and ignores those headers
+  (`isTestRequest`, proved by `test/unit/part-a.test.ts`).
+- Without `CODE_PEPPER` the Worker answers 503 to `POST /api/auth/code` (no code is made).
+- The pepper lives in `~/ethan/secrets/confidence-code-pepper` (chmod 600, never printed).
+  It is on the TEST Worker. **At the Part A live deploy (not before), in this order:**
+  1. `node ops/wrangler.mjs secret put CODE_PEPPER < ~/ethan/secrets/confidence-code-pepper`
+  2. `npm run migrate` (applies 0012, the `sign_in_codes` table)
+  3. `npm run deploy`
+  4. `curl -s https://confidence.etmarnadi.workers.dev/api/health`, then one real code to
+     Ethan's own address on the live site (the only inbox Resend delivers to before part C).
+
 ## Free-plan budgets (Phase A)
 
 - **Requests.** Only `/api`, `/api/*`, `/status` and (fix round, BH-34) `/assets/*` run the
@@ -178,7 +210,7 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   statements that request ran (`GET /api/plan/today` must stay ≤ 20; the suite checks it
   through `wrangler tail`).
 - **D1 writes.** 100,000 rows a day. Rate limiting writes to D1 only for the `auth` bucket
-  (magic-link, verify, login: 10/min per IP) and the `model` bucket (scans, voice, chat
+  (`POST /api/auth/code`, `POST /api/auth/code/verify`, login: 10/min per IP) and the `model` bucket (scans, voice, chat
   messages, recipes, plan generate: 120/min per IP), and sign-in emails per address (3 per
   15 minutes, key `ml:<email hash>`, BH-12). Every other route uses an in-memory token
   bucket per Worker isolate: 240/min per user with a session, 120/min per IP without one
@@ -192,7 +224,7 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   second database. `GET /api/admin/overview` shows `storage` (MB used, count, users).
 - **CPU.** 10 ms per invocation nominal. Measured per route in PROGRESS.md (Phase A). If a
   response ever shows error 1102, the fallback order is: chat becomes non-streaming, then
-  password login leaves the UI (magic link only).
+  password login leaves the UI (email code only).
 
 ## How the Worker reaches the models
 

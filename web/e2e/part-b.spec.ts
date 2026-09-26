@@ -5,15 +5,15 @@
 //    widths in shots/b/ (the view only: small files). No sideways scroll, no console
 //    output, no request to another origin.
 // 2. An old bookmark of the removed invite step lands on question 1, not the 404 screen.
-// 3. A signs up through the quiz with no invite code at all (the link request carries
-//    no invite_code). B opens A's friend invite link `/?invite=<A's code>`, takes the
+// 3. A signs up through the quiz with no invite code at all (the code request carries
+//    no invite_code; Part A: an emailed code replaced the link). B opens A's friend invite link `/?invite=<A's code>`, takes the
 //    quiz and signs up: A and B are friends on both sides, and A's code shows 1 use.
 // Both users are deleted at the end.
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deleteUser, email, quizToLink } from "./flow.ts";
+import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
 import { watch } from "./watch.ts";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "shots", "b");
@@ -81,11 +81,11 @@ test("Part B: sign-up with no invite code; a friend invite link still makes frie
     const ctxA = await browser.newContext();
     made.push(ctxA);
     const pageA = await ctxA.newPage();
-    const sentA = pageA.waitForRequest((r) => r.url().endsWith("/api/auth/magic-link") && r.method() === "POST");
-    const linkA = await quizToLink(pageA, "Ana", email("pba"));
+    const sentA = pageA.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/code" && r.method() === "POST");
+    const codeA = await quizToCode(pageA, "Ana", email("pba"));
     const bodyA = JSON.parse((await sentA).postData() ?? "{}") as Record<string, unknown>;
     expect("invite_code" in bodyA, "A's sign-up request carries no invite code").toBe(false);
-    await pageA.goto(linkA);
+    await enterCode(pageA, "#acc-code", codeA);
     await landOnApp(pageA);
     const meA = await (await ctxA.request.get("/api/auth/me")).json();
     expect(typeof meA.user.id).toBe("string");
@@ -100,11 +100,11 @@ test("Part B: sign-up with no invite code; a friend invite link still makes frie
     const pageB = await ctxB.newPage();
     await pageB.goto(`/?invite=${inv.code}`);
     await expect.poll(() => pageB.evaluate(() => localStorage.getItem("pending_invite"))).toBe(inv.code);
-    const sentB = pageB.waitForRequest((r) => r.url().endsWith("/api/auth/magic-link") && r.method() === "POST");
-    const linkB = await quizToLink(pageB, "Ben", email("pbb"));
+    const sentB = pageB.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/code" && r.method() === "POST");
+    const codeB = await quizToCode(pageB, "Ben", email("pbb"));
     const bodyB = JSON.parse((await sentB).postData() ?? "{}") as Record<string, unknown>;
-    expect(bodyB.invite_code, "B's sign-in link carries A's friend code").toBe(inv.code);
-    await pageB.goto(linkB);
+    expect(bodyB.invite_code, "B's sign-in code request carries A's friend code").toBe(inv.code);
+    await enterCode(pageB, "#acc-code", codeB);
     await landOnApp(pageB);
     const meB = await (await ctxB.request.get("/api/auth/me")).json();
 

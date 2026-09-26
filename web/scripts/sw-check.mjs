@@ -1,7 +1,7 @@
 // Service-worker checks (FULL-BUILD-SPEC §1.9 and the Phase B check line):
 // 1. the worker installs and controls the page on the second load;
-// 2. with it installed, a browser navigation to /api/auth/verify?token=x still
-//    reaches the Worker (302 to /?signed_in=0&error=invalid_link), not the shell;
+// 2. with it installed, a browser navigation to /api/health still reaches the Worker
+//    (its JSON), not the shell (Part A: the sign-in link this used to check is retired);
 // 3. /status and an /api fetch are never answered by the service worker;
 // 4. offline, /terms still loads (the cached shell) and shows the Offline tile.
 //   node scripts/sw-check.mjs https://confidence-test.ethannikhil661.workers.dev
@@ -32,14 +32,10 @@ const cached = await page.evaluate(async () => (await caches.keys()).join(","));
 ok(/confidence-/.test(cached), `precache present (${cached})`);
 
 seen.length = 0;
-const nav = await page.goto(base + "/api/auth/verify?token=x", { waitUntil: "networkidle" });
-const verify = seen.find((r) => r.url.includes("/api/auth/verify"));
-ok(!!verify && verify.status === 302 && !verify.sw, `verify navigation reached the Worker: ${verify ? `${verify.status}, from service worker ${verify.sw}` : "no response"}`);
-// The Worker sends a bad link to /?signed_in=0&error=invalid_link; since Phase C the
-// shell turns that into /signin with the note (FULL-BUILD-SPEC §1.5).
-await page.waitForURL(base + "/signin", { timeout: 10000 }).catch(() => undefined);
-ok(page.url() === base + "/signin", `landed on ${page.url()} (via /?signed_in=0&error=invalid_link)`);
-ok((await page.locator(".note").first().innerText()) === "That link has expired. Send a new one.", "/signin shows the note for the failed link");
+const nav = await page.goto(base + "/api/health", { waitUntil: "networkidle" });
+const health = seen.find((r) => new URL(r.url).pathname === "/api/health");
+ok(!!health && health.status === 200 && !health.sw, `/api/health navigation reached the Worker: ${health ? `${health.status}, from service worker ${health.sw}` : "no response"}`);
+ok(/"ok":true/.test(await page.content()), "the page is the Worker's JSON, not the app shell");
 ok(nav !== null, "navigation finished");
 
 seen.length = 0;

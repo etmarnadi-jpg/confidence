@@ -301,8 +301,8 @@ export const PUBLIC = new Set([
   "GET /api/quiz",
   "GET /api/legal/terms",
   "GET /api/legal/privacy",
-  "POST /api/auth/magic-link",
-  "GET /api/auth/verify",
+  "POST /api/auth/code",
+  "POST /api/auth/code/verify",
   "POST /api/auth/login",
   // 8.37: the owner dashboard's password check and its cookie clear (no session).
   "POST /api/admin/unlock",

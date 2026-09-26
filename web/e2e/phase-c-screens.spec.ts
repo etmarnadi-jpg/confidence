@@ -10,7 +10,7 @@
 // The user it makes is deleted at the end.
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { deleteUser, email, quizToLink } from "./flow.ts";
+import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
 
 const OUT = "shots/phase-c/live";
 const WIDTHS = [320, 360, 390, 768, 1024, 1440, 1920];
@@ -54,8 +54,8 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
   try {
     const page = await ctx.newPage();
     watch(page, origin, problems);
-    const link = await quizToLink(page, "Leo", email("s"));
-    await page.goto(link);
+    const code = await quizToCode(page, "Leo", email("s"));
+    await enterCode(page, "#acc-code", code);
     await page.waitForURL(/\/app$/, { timeout: 180_000 });
     signedIn = true;
     await expect(page.locator(".td-plan table")).toBeVisible({ timeout: 60_000 });
@@ -291,10 +291,8 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/?signed_in=0&error=invalid_link");
-    await page.waitForURL(/\/signin$/);
-    await expect(page.locator(".note")).toHaveText("That link has expired. Send a new one.");
-    await shot(page, "signin-link-expired-390", problems);
+    // Part A: the magic link's "That link has expired" page is retired (the code screens
+    // are shot by part-a.spec.ts into shots/a).
     await page.goto("/start/1");
     await page.getByRole("radio", { name: "No" }).click();
     await expect(page.getByText("This app is for adults.")).toBeVisible();

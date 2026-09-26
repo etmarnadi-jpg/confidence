@@ -46,6 +46,8 @@ async function cleanup(env: Env, now: Date): Promise<Record<string, number>> {
   const keepFrom = addDays(iso.slice(0, 10), -USAGE_KEEP_DAYS);
   const steps: [string, D1PreparedStatement][] = [
     ["sessions_expired", env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(iso)],
+    ["sign_in_codes_old", env.DB.prepare("DELETE FROM sign_in_codes WHERE expires_at <= ?").bind(ago(86_400_000))],
+    // The magic link was retired in Part A (26 Sep 2026); this clears its last rows.
     ["magic_links_old", env.DB.prepare("DELETE FROM magic_links WHERE expires_at <= ?").bind(ago(86_400_000))],
     ["usage_counters_old", env.DB.prepare("DELETE FROM usage_counters WHERE date < ?").bind(keepFrom)],
     // 20 minutes: the per-email sign-in windows (BH-12) are 15 minutes long.

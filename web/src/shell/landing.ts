@@ -1,6 +1,8 @@
 // What `/` does with its query string (FULL-BUILD-SPEC §1.5):
 // - `/?signed_in=1`: the Landing screen (screens/Landing.tsx) runs "save the plan".
-// - `/?signed_in=0&error=<code>`: /signin with the note for that code.
+//   The code screen (components/CodeStep.tsx) goes there after the right code. (Part A,
+//   26 Sep 2026: the magic link and its `/?signed_in=0&error=` failure page are retired;
+//   attic/sign-in-link-2026-09-26/.)
 // - `/?invite=<CODE>`: kept as localStorage.pending_invite while the marketing page
 //   stays; when the visitor is signed in, POST /api/invite/redeem and the note
 //   "You and <username> are friends.", then pending_invite is cleared.
@@ -9,17 +11,11 @@ import { probeMe } from "../data/onboarding.ts";
 import { isMock } from "../data/mode.ts";
 import { readInvite, writeInvite } from "../quiz.ts";
 
-export type Landing = { signedIn: "1" | "0" | null; error: string | null; invite: string | null };
+export type Landing = { signedIn: "1" | null; invite: string | null };
 
 export function readLanding(search: string): Landing {
   const p = new URLSearchParams(search);
-  const s = p.get("signed_in");
-  return { signedIn: s === "1" || s === "0" ? s : null, error: p.get("error"), invite: p.get("invite") };
-}
-
-/** The note /signin shows after a failed link (`/?signed_in=0&error=<code>`). */
-export function linkErrorNote(_code: string | null): string {
-  return "That link has expired. Send a new one.";
+  return { signedIn: p.get("signed_in") === "1" ? "1" : null, invite: p.get("invite") };
 }
 
 /** Hands a note to the next screen (read once by /signin). */

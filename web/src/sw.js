@@ -2,7 +2,7 @@
 // placeholders below are replaced with this build's file list and its hash.
 // Rules:
 // - /api, /api/* and /status are never answered here, navigations included, so
-//   the sign-in link /api/auth/verify?token= always reaches the Worker.
+//   every API call and /status always reach the Worker.
 // - Other navigations: the network first, the cached shell when offline.
 // - Hashed JS/CSS, /fonts, the icons and the manifest: cache first.
 // - No cached data, no write queue.

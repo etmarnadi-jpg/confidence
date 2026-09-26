@@ -1,7 +1,8 @@
 // Phase C check (FULL-BUILD-SPEC §4 Phase C), end to end against the TEST Worker:
-// 1. A new email walks quiz → result → account; e2e/magic.ts catches the page's own
-//    sign-in link (the answers ride on it). The browser NAVIGATES to verify_url,
-//    lands on /?signed_in=1, and the next GET /api/auth/me carries the sid cookie.
+// 1. A new email walks quiz → result → account; e2e/code.ts catches the page's own
+//    sign-in code (the answers ride on it; Part A replaced the link). The code is typed
+//    on the code screen, the page goes to /?signed_in=1, and the next GET /api/auth/me
+//    carries the sid cookie.
 //    "Save the plan" runs; the page lands on /app with the Spark's plan and a username.
 // 2. Frozen day, through the browser context's own request API (same cookie): a task
 //    dated today − 2 is added and completed, POST /api/streak/freeze answers 200, and
@@ -9,14 +10,16 @@
 //    today is ticked: a freeze covers yesterday only when the last active day is
 //    today − 2 (a tick today would make it "nothing to freeze").
 // 3. Ticking a task on /app moves the summary strip, today's week bar and the XP line.
-// 4. The same flow with a second new email, its link opened in a second, fresh browser
-//    context (no local storage): the server-side answers path. The 18+ tick is local,
-//    so that browser shows /age first, then lands on /app.
+// 4. The same flow with a second new email up to the code; then a second, fresh browser
+//    context (no local storage) signs in with that email on /signin (a new code, which
+//    keeps the answers the first code carried): the server-side answers path. The 18+
+//    tick is local, so that browser shows /age first, then lands on /app.
 // Every user made here is deleted at the end (DELETE /api/account).
 import { expect, test, type BrowserContext } from "@playwright/test";
-import { addDays, dayLabel, deleteUser, email, quizToLink } from "./flow.ts";
+import { pageCode } from "./code.ts";
+import { addDays, dayLabel, deleteUser, email, enterCode, expectCodeInput, quizToCode } from "./flow.ts";
 
-test("Phase C: quiz → link → /app, frozen day, tick, second browser", async ({ browser }) => {
+test("Phase C: quiz → code → /app, frozen day, tick, second browser", async ({ browser }) => {
   // Contexts to clean up; `user` marks the ones that end up signed in as a new user.
   const made: Array<{ ctx: BrowserContext; user: boolean }> = [];
   const ctxA = await browser.newContext();
@@ -25,9 +28,9 @@ test("Phase C: quiz → link → /app, frozen day, tick, second browser", async 
     // ---------------------------------------------------------------- 1. new user A
     const page = await ctxA.newPage();
     const toA = email("a");
-    const link = await quizToLink(page, "Sam", toA);
+    const code = await quizToCode(page, "Sam", toA);
     const meReq = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/me" && r.method() === "GET");
-    await page.goto(link);
+    await enterCode(page, "#acc-code", code);
     const req = await meReq;
     expect(new URL(req.frame().url()).search).toContain("signed_in=1");
     const headers = await req.allHeaders();
@@ -76,11 +79,16 @@ test("Phase C: quiz → link → /app, frozen day, tick, second browser", async 
     // ---------------------------------------------------------------- 4. second browser
     const ctxC = await browser.newContext();
     made.push({ ctx: ctxC, user: false });
-    const link2 = await quizToLink(await ctxC.newPage(), "Maya", email("b"));
+    const toB = email("b");
+    await quizToCode(await ctxC.newPage(), "Maya", toB);
     const ctxB = await browser.newContext();
     made.push({ ctx: ctxB, user: true });
     const pageB = await ctxB.newPage();
-    await pageB.goto(link2);
+    await pageB.goto("/signin");
+    await pageB.locator("#si-email").fill(toB);
+    const codeB = await pageCode(pageB, () => pageB.getByRole("button", { name: "Send my code" }).click());
+    await expectCodeInput(pageB, "#si-code");
+    await enterCode(pageB, "#si-code", codeB);
     await pageB.waitForURL(/\/(age|app)$/, { timeout: 60_000 });
     expect(await pageB.evaluate(() => localStorage.getItem("pending_quiz"))).toBeNull();
     if (pageB.url().endsWith("/age")) {

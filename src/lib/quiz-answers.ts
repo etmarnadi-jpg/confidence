@@ -1,5 +1,5 @@
 // Quiz answers (§4.4): the per-step zod schemas, shared by PUT /api/quiz/answers
-// and POST /api/auth/magic-link { quiz_answers } (Phase A, R8), and the upsert.
+// and POST /api/auth/code { quiz_answers } (Phase A R8; Part A: the code replaced the link), and the upsert.
 import { z, type ZodTypeAny } from "zod";
 import type { Env } from "../env";
 import { nowIso, ulid } from "./ids";

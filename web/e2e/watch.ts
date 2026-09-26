@@ -1,7 +1,7 @@
 // Page checks shared by the Phase D specs: console output, page errors, requests
 // to another origin, sideways scroll, and full-page screenshots.
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { quizToLink } from "./flow.ts";
+import { enterCode, quizToCode } from "./flow.ts";
 
 export const WIDTHS = [320, 360, 390, 768, 1024, 1440, 1920];
 export const STATES = ["loading", "empty", "error", "limit", "offline", "coach"];
@@ -43,8 +43,8 @@ export async function newUser(browser: Browser, name: string, tag: string, email
   made?.push(ctx);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
-  const link = await quizToLink(page, name, email(tag));
-  await page.goto(link);
+  const code = await quizToCode(page, name, email(tag));
+  await enterCode(page, "#acc-code", code);
   await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
   if (page.url().endsWith("/age")) {
     await page.getByText("I am 18 or older.").click();

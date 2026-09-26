@@ -27,6 +27,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { domAudit, handlers, keyboard, reducedMotion, sheetKeys } from "./audit.ts";
+import { apiSignIn } from "./code.ts";
 import { deleteUser, email } from "./flow.ts";
 import { testD1 } from "./d1.ts";
 import { newUser, WIDTHS } from "./watch.ts";
@@ -550,10 +551,9 @@ async function seed(
   const bCtx = await browser.newContext();
   setB(bCtx);
   const bEmail = email("gb");
-  const ml = await bCtx.request.post("/api/auth/magic-link", { data: { email: bEmail }, headers: { "x-test-bypass": secret("test-magic-bypass") } });
-  expect(ml.status()).toBe(200);
   runEmails.push(bEmail);
-  expect((await bCtx.request.get((await ml.json()).verify_url, { headers: { accept: "text/html" }, maxRedirects: 0 })).status()).toBe(302);
+  // Part A: the sign-in code, through the API with the test bypass (read in the runner only).
+  expect((await apiSignIn(bCtx.request, bEmail)).email).toBe(bEmail);
   await ok(bCtx.request.post("/api/auth/confirm-age", { data: { confirmed: true } }), "B age");
   const uB = `priya_${String(Math.floor(1000 + Math.random() * 9000))}`;
   await ok(bCtx.request.patch("/api/profile", { data: { username: uB, name: "Priya" } }), "B username");

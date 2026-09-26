@@ -1,20 +1,22 @@
 // 10.2 Sign-up `/start/account`: one tile, H2 "Save your plan", the email input,
-// the 18+ checkbox "I am 18 or older." and Primary "Send my sign-in link". After:
-// the note "Link sent to <email>. It works for 15 minutes." and a Quiet "Use a
-// different email". It sends POST /api/auth/magic-link { email, invite_code?,
-// quiz_answers } so the answers travel with the link (§1.5, R8). The tick is kept
-// as localStorage.age_ticked = "1".
+// the 18+ checkbox "I am 18 or older." and Primary "Send my code". It sends
+// POST /api/auth/code { email, invite_code?, quiz_answers } so the answers travel with
+// the code (§1.5, R8). Part A (26 Sep 2026): then the code screen
+// (components/CodeStep.tsx) in the same tile; the right code goes to `/?signed_in=1`,
+// which saves the plan (shell/save.ts). The tick is kept as localStorage.age_ticked = "1".
 // Already signed in (GET /api/auth/me answers 200): the same tile without the email
 // field and Primary "Save my plan", which runs "save the plan" directly.
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
+import { CodeStep, sendOutcome } from "../components/CodeStep";
 import { Field, Input } from "../components/Field";
 import { Note } from "../components/Note";
 import { StateTile } from "../components/StateTile";
 import { forcedState, isMock } from "../data/mode";
-import { loadQuiz, probeMe, sendLink } from "../data/onboarding";
+import { loadQuiz, probeMe, sendCode, verifyCode, type CodeBody } from "../data/onboarding";
+import { forgetProfile } from "../data/profile";
 import type { Me } from "../data/types";
 import { quizAnswers } from "../mock";
 import { cleanAnswers, isComplete, readInvite, readPending, setAgeTicked } from "../quiz";
@@ -63,7 +65,7 @@ function EmailTile() {
   const [email, setEmail] = useState("");
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ body: CodeBody; wait: number; intro?: string } | null>(null);
   const [note, setNote] = useState("");
   const [fieldErr, setFieldErr] = useState<string | null>(null);
   // BH-16: a 429 rate_limited keeps Send off for its N seconds (the shared wait).
@@ -82,9 +84,16 @@ function EmailTile() {
       }
       setAgeTicked(true);
       const invite = readInvite();
-      await sendLink({ email: to, ...(invite ? { invite_code: invite } : {}), quiz_answers: cleanAnswers(steps, raw!) });
-      setSent(to);
-      setNote(`Link sent to ${to}. It works for 15 minutes.`);
+      const body: CodeBody = { email: to, ...(invite ? { invite_code: invite } : {}), quiz_answers: cleanAnswers(steps, raw!) };
+      try {
+        const r = await sendCode(body);
+        setSent({ body, wait: r.resend_after_seconds });
+      } catch (e) {
+        // A code went to this address a moment ago: that one is still good.
+        const o = sendOutcome(e);
+        if (!o) throw e;
+        setSent({ body, wait: o.wait, intro: o.text });
+      }
     } catch (e) {
       const ui = failureOf(e);
       if (ui.kind === "fields") setFieldErr(ui.fields.email ?? Object.values(ui.fields)[0] ?? "");
@@ -102,6 +111,28 @@ function EmailTile() {
     setEmail("");
   };
   const ready = !!email.trim() && ticked && !waiting;
+  if (sent) {
+    return (
+      <div class="tile ph acc">
+        <h1 class="h2">Save your plan</h1>
+        <CodeStep
+          id="acc"
+          email={sent.body.email}
+          wait={sent.wait}
+          intro={sent.intro}
+          submit="Save my plan"
+          resend={async () => (await sendCode(sent.body)).resend_after_seconds}
+          verify={(code) => verifyCode(sent.body.email, code)}
+          onDone={() => {
+            // BH-22: another account may have used this tab: its units and mute go.
+            forgetProfile();
+            navigate("/?signed_in=1", { replace: true });
+          }}
+          onChangeEmail={again}
+        />
+      </div>
+    );
+  }
   return (
     <div class="tile ph acc">
       <h1 class="h2">Save your plan</h1>
@@ -109,23 +140,17 @@ function EmailTile() {
         class="form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && !sent) void send();
+          if (ready) void send();
         }}
       >
         <Field label="Email" id="acc-email" error={fieldErr}>
-          <Input id="acc-email" type="email" autoComplete="email" inputMode="email" value={email} onValue={setEmail} disabled={!!sent} invalid={!!fieldErr} />
+          <Input id="acc-email" type="email" autoComplete="email" inputMode="email" value={email} onValue={setEmail} invalid={!!fieldErr} />
         </Field>
-        <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={!!sent} />
+        <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" />
         <div class="cta">
-          {sent ? (
-            <Button kind="q" onClick={again}>
-              Use a different email
-            </Button>
-          ) : (
-            <Button kind="p" type="submit" disabled={!ready} busy={busy ? "Sending" : null}>
-              Send my sign-in link
-            </Button>
-          )}
+          <Button kind="p" type="submit" disabled={!ready} busy={busy ? "Sending" : null}>
+            Send my code
+          </Button>
         </div>
       </form>
       <Note text={note} />

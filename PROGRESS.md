@@ -1,5 +1,58 @@
 # PROGRESS: the Confidence app
 
+## Part A: sign in with an emailed 6-digit code (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section A)
+
+**Done:** people sign in (and sign up) by typing their email, then the 6-digit code that arrives
+(subject `123456 is your Confidence code`), in the same tab. The magic link is retired.
+- `POST /api/auth/code { email, invite_code?, quiz_answers? }` → `{ sent: true, expires_in_seconds: 900,
+  resend_after_seconds: 60 }`, the same answer for a known or unknown address (users is never read).
+  `POST /api/auth/code/verify { email, code }` → `{ session_token, user }` + the `sid` cookie; a new address
+  gets an account with the quiz answers and the friend invite the code carried (as the link did).
+- Stored: only SHA-256 of code, email and the Worker secret `CODE_PEPPER`, in the new D1 table
+  `sign_in_codes` (migration 0012; one row per address, a new code replaces the old). 15 minutes; single use
+  (the row is deleted); 5 wrong tries kill it (`code_wrong` with `tries_left`, then `code_used_up`); 60 s
+  between two codes (429 `rate_limited`, reason `resend_wait`); BH-12 (3 emails per address in 15 min,
+  reason `email_limit`) and the `auth` bucket kept. The mail goes through `sendSignInCode` in
+  `src/lib/email.ts` (Resend today; part C adds the Gmail route there). Rules in `src/lib/signin-code.ts`.
+- Test Worker only: with `x-test-bypass` the code comes back in the body, and `x-test-code-ttl`,
+  `x-test-resend-after`, `x-test-count-email` change that one request's rules. `isTestRequest` is the one
+  place that decides; `test/unit/part-a.test.ts` runs the whole Worker on an in-memory D1 set up like the
+  live one (no `TEST_MAGIC_BYPASS`) and proves the code never comes back in a body or a log line and the
+  x-test-* headers are ignored.
+- Retired: `POST /api/auth/magic-link`, `GET /api/auth/verify`, the `/?signed_in=0` failure page, the
+  service-worker note and the link tests. Copies in `attic/sign-in-link-2026-09-26/` (NOTE.md). The
+  `magic_links` table stays (nothing writes it; the hourly cleanup clears its last rows). Password login unchanged.
+- Front end: `/start/account` and `/signin` are one email field ("Send my code"), then the code screen
+  (`web/src/components/CodeStep.tsx`): one input (`inputmode="numeric"`, `autocomplete="one-time-code"`),
+  "Send a new code in 0:59" counting down, "Use a different email", plain words for wrong (tries left),
+  expired, and too many tries (the field empties and turns off until a new code).
+- `CODE_PEPPER`: 32 random bytes in `~/ethan/secrets/confidence-code-pepper` (chmod 600, never printed), on
+  the TEST Worker only. The live Worker gets it at the live deploy (README "Sign-in codes", steps 1-4).
+  Migration 0012 applied to the TEST D1 only (`npm run migrate:test`: "No migrations to apply" on recheck).
+- Carry-overs from Part B: the two DELETE `?scope=` suite checks now use a daily task (passed on a
+  Saturday, 26 Sep); the manager's live D1 reading is under the Part B iPhone cause below.
+
+**Results (TEST Worker https://confidence-test.ethannikhil661.workers.dev, run and seen 26 Sep, Saturday UTC):**
+- `npm run typecheck` clean; web `npx tsc --noEmit` exit 0; `npm run test:unit` 83 tests, 82 pass, 0 fail,
+  1 skipped (the BACKEND-SPEC route check, skipped before too); web `npm test` 114 pass; `check-style` 0 hits;
+  `npm run build:web:test` built.
+- API suite (`--phase A --no-write`), two runs in a row: **762 passed, 0 failed, 3 skipped** (814 s) and
+  **762 passed, 0 failed, 3 skipped** (803 s). Skipped: the three owner-password checks (DASHBOARD_PASSWORD,
+  run by the manager). Part A checks in it: same answer known/unknown, right code signs in and sets `sid`,
+  new email makes a user with the quiz answers, wrong code, expired (a 1 s test code), 5 wrong tries kill
+  it, 60 s resend limit, BH-12, single use, no code in the body without (or with a wrong) bypass, the two
+  retired routes 404.
+- e2e, one at a time: `part-a.spec.ts` 3 passed (sign-up with a code + sign-in with a code in a fresh
+  browser; wrong code + 5 wrong tries; expired code), `part-b.spec.ts` 2 passed (no invite step at 390/360;
+  a friend's invite link makes friends), `phase-c.spec.ts` 1, `phase-c-screens.spec.ts` 1,
+  `fix-round.spec.ts` 1, `phase-f.spec.ts` 1, `walk.spec.ts` 1 passed.
+- Screenshots `web/shots/a/` (21): the email and code steps on `/start/account` and `/signin`, plus the
+  wrong, dead and expired states, at 390, 360 and 1440. Looked at: nothing wraps badly, nothing overlaps, no
+  sideways scroll; the spec checks the numeric and one-time-code attributes.
+- `npm run api:docs`: 136 routes (the two link routes out, the two code routes in), 0 hardening gaps.
+- Not done here (not in this part): the live deploy, the live secret, a real code by email (Resend reaches
+  only Ethan's inbox until part C).
+
 ## Part B: anyone can join (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section B)
 
 **Done:** the invite-only gate is gone everywhere (the D1/admin.json switch, `/start/invite`, the 403 for a
@@ -31,6 +84,10 @@ TEST Worker only; the live Worker was not deployed (it still has the gate until 
 - **The one step that proves it:** read `SELECT value, updated_at FROM settings WHERE key = 'invite_only'` in
   the live D1 (read only; not run here: builders may not touch the live D1). If `updated_at` is later than
   Ethan's try, this is the cause. Part B removes the step either way.
+- **Read by the manager (live D1, read only; added in Part A):** `settings.invite_only = "0"`,
+  `updated_at = 2026-09-24T23:41:29Z`. The gate was switched off at 24 Sep 23:41 UTC (16:41 in California).
+  So a try on 25 Sep after that time points to an old tab or home-screen app still on the invite step, not
+  the server.
 
 **Results (TEST Worker https://confidence-test.ethannikhil661.workers.dev, run and seen 26 Sep):**
 - `npm run typecheck` clean; web `npx tsc --noEmit` clean; `npm run test:unit` 68 pass, 0 fail, 1 skipped (the
