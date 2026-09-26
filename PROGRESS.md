@@ -1,5 +1,67 @@
 # PROGRESS: the Confidence app
 
+## Part C: codes go out through Ethan's Gmail script, Resend as the fallback (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section C)
+
+**Only Ethan's inbox gets codes until he puts up the script** (`FOR-ETHAN.md`, about five minutes on
+his Mac), and until the manager then puts its two secrets on the live Worker at an approved live deploy.
+
+**Done:**
+- `sendSignInCode` (`src/lib/email.ts`), ported from the Bible site (`auth-core.mjs` `sendViaGmailScript`):
+  when the Worker secrets `GMAIL_SCRIPT_URL` and `GMAIL_SCRIPT_SECRET` are **both** set (the Bible needs
+  only the URL; the spec says both), the code email is posted to Ethan's Apps Script (text/plain JSON,
+  follows Google's redirect, 8 s timeout `GMAIL_SCRIPT_TIMEOUT_MS`). Subject `123456 is your Confidence
+  code`, the plain-text body Part A wrote (no links).
+- **"Fails" means any failure, and then Resend is tried once with the same email:** no answer in 8 s, a
+  network error, a non-200, a reply that is not the script's JSON (a Google sign-in or error page), or
+  the script answering `ok: false`. Why: Resend still reaches Ethan's own inbox, so a Google outage never
+  leaves him worse off than before Part C, and for a stranger the fallback costs at most one extra
+  failed call. If both fail (or there is no Resend key), the route answers 503 `email_failed` and lifts
+  the 60 s wait, as in Part A. The one double-send case (Google slow but sends after 8 s, then Resend
+  also sends) can only reach Ethan's own inbox and carries the same code.
+- Logs: `via: gmail_script`, a reason word (`timeout`, `network`, `http_500`, `unreadable`, `refused`),
+  `fallback`, and the script's `left` (emails left today). Never the secret, the code, the address,
+  the script address or the script's own error words (they can name an address).
+- Only sign-in codes use the script; notifications and the admin test email stay on Resend (they would
+  spend the 100-a-day Gmail allowance that sign-ins need).
+- `tools/gmail-sender.gs`: the Bible's script changed for Confidence: name "Confidence", the secret read
+  from Script Properties (`CONFIDENCE_SECRET`, refused if missing or under 32 characters, compared
+  without stopping early), and it sends **only** a Confidence code (one address, subject exactly
+  `NNNNNN is your Confidence code`, body at most 1000 characters), so a leaked secret cannot send other
+  mail as Ethan.
+- The shared secret: 32 random bytes as 64 hex characters (no newline) in
+  `~/ethan/secrets/confidence-gmail-script-secret` (chmod 600, never printed). `grep -c` of its value
+  in `FOR-ETHAN.md`: 0; in every app file: none.
+- `FOR-ETHAN.md` (new; the Bible site and the Aivorlabs site have their own under `~/ethan/vpp/...`,
+  untouched): nine steps, the secret goes to his clipboard over ssh and into Script Properties without
+  being shown; step 8 saves the web app address to `~/ethan/secrets/confidence-gmail-script-url` from
+  his clipboard; step 9 is "tell the manager". The manager's part is at the bottom and in README
+  "Sign-in mail (Part C)".
+- `ops/gmail-script-check.mjs <address>`: sends one check email through the script from the Spark
+  (subject `000000 is your Confidence code`, body "only a check"), prints `works (N emails left today)`
+  or `does not work: <reason>`. Only its no-network paths were run (no URL file yet).
+- Suite: one new check, "test Worker has no GMAIL_SCRIPT_URL / GMAIL_SCRIPT_SECRET".
+- Nothing on the live Worker, live D1 or live secrets. API.md unchanged (no route changed:
+  `npm run api:docs` 136 routes, 0 hardening gaps, no diff).
+
+**Results (run and seen 26 Sep 2026):**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **94 tests, 93 pass, 0 fail,
+  1 skipped** (the same BACKEND-SPEC skip; 11 new in `test/unit/part-c.test.ts`: script set → script only;
+  not set, or only one of the two, or blank → Resend; script refuses / 500 / 403 / Google page / network
+  → Resend once with the same email; both fail → not sent; script fails with no Resend key → not sent,
+  not "skipped"; a hanging script given up on; a real sign-in waits about 8 s then Resend; the whole
+  Worker: code through the script then verified, both down → 503 and the wait lifted, the test-Worker
+  path unchanged (no fetch at all, the code in the body only with the bypass); `gmail-sender.gs` run
+  with Google's services faked). No log line in those tests holds the secret, code, address or URL.
+  `check-style` 0 hits.
+- `npm run deploy:test`: version 3d67999f-c00b-4a94-9657-86ad420ee1ba. TEST Worker secret names:
+  ADMIN_DASHBOARD_HASH, ADMIN_TOKEN, CODE_PEPPER, LLM_API_KEY, SESSION_SECRET, TEST_MAGIC_BYPASS,
+  VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY (no RESEND_API_KEY, no GMAIL_SCRIPT_*).
+- API suite (`--phase C --no-write`): **762 checks passed, 0 failed, 3 skipped** (775 s), then with the new
+  check **763 checks passed, 0 failed, 3 skipped** (762 s). Skipped: the three owner-password checks.
+- Not verified (cannot be from here): a real email through Google (no script exists until Ethan's
+  steps), Google's redirect answer from a Worker, the real Script Properties and permission screens as
+  FOR-ETHAN.md words them, and `ops/gmail-script-check.mjs` against a real script.
+
 ## Part A: sign in with an emailed 6-digit code (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section A)
 
 **Done:** people sign in (and sign up) by typing their email, then the 6-digit code that arrives

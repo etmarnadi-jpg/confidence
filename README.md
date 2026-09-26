@@ -13,7 +13,7 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | Token | `~/ethan/secrets/cloudflare-api-token` | `~/ethan/secrets/cloudflare-api-token-test` |
 | D1 | `confidence` (ed3bfadb-4c02-47ef-ba3e-74dc221510a4) | `confidence-test` (e3e81f6c-242c-4767-8888-d64338b3cb1e) |
 | Crons | `0 12 * * 1` weekly, `0 * * * *` hourly | `0 12 * * 1` only (the suite runs the hourly one on demand) |
-| Sends mail | yes (Resend) | never (no Resend key) |
+| Sends mail | yes: sign-in codes through Ethan's Gmail script once `GMAIL_SCRIPT_URL` + `GMAIL_SCRIPT_SECRET` are on (Part C, not yet), Resend as the fallback and for everything else | never (no Resend key, no `GMAIL_SCRIPT_*`) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
 | Sign-in code pepper | `CODE_PEPPER` (put on at the Part A live deploy, see "Sign-in codes") | `CODE_PEPPER` (on since 26 Sep 2026) |
 
@@ -175,8 +175,8 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
 ## Sign-in codes (Part A, 26 Sep 2026)
 
 - `POST /api/auth/code { email, invite_code?, quiz_answers? }` emails a 6-digit code
-  (`src/lib/email.ts` `sendSignInCode`, Resend today; part C adds the Gmail script route in
-  that one function). Always the same answer, known address or not:
+  (`src/lib/email.ts` `sendSignInCode`: Ethan's Gmail script when set, else Resend; see
+  "Sign-in mail (Part C)" below). Always the same answer, known address or not:
   `{ sent: true, expires_in_seconds: 900, resend_after_seconds: 60 }`.
   `POST /api/auth/code/verify { email, code }` signs in or makes the account (with the
   invite and quiz answers the code carried) and sets `sid`.
@@ -197,6 +197,43 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   3. `npm run deploy`
   4. `curl -s https://confidence.etmarnadi.workers.dev/api/health`, then one real code to
      Ethan's own address on the live site (the only inbox Resend delivers to before part C).
+
+## Sign-in mail (Part C, 26 Sep 2026)
+
+- Every sign-in code goes through `sendSignInCode` (`src/lib/email.ts`). When the two Worker
+  secrets `GMAIL_SCRIPT_URL` (the script's web app address, ending in `/exec`) and
+  `GMAIL_SCRIPT_SECRET` are **both** set, it posts the code email to Ethan's own Google Apps
+  Script (`tools/gmail-sender.gs`), which sends it from his Gmail: free, no domain, any inbox,
+  100 recipients a day. Subject `123456 is your Confidence code`, plain text, no links.
+- Fallback: if either secret is missing, Resend as before. If the script fails in any way
+  (no answer in 8 s, `GMAIL_SCRIPT_TIMEOUT_MS`; a network error; a non-200; a page that is
+  not the script's JSON; the script saying `ok: false`), the same email is tried once through
+  Resend. If that fails too (or there is no Resend key), `POST /api/auth/code` answers 503
+  `email_failed` and lifts the 60 s wait. Resend on `onboarding@resend.dev` reaches only
+  Ethan's own inbox, so **until the script is up only Ethan's inbox gets codes**.
+- Log lines say only `via: gmail_script`, the reason word, `fallback`, and the script's
+  `left` (emails left today); never the secret, the code, the address or the script's own
+  error text. Only sign-in codes use the script (notifications and the admin test email stay
+  on Resend), so its 100 a day are kept for sign-ins.
+- The script only sends a Confidence code: one address, a subject of that exact shape, a
+  short body; its secret is read from Script Properties (`CONFIDENCE_SECRET`), never written
+  in the file.
+- Secrets on the Spark: `~/ethan/secrets/confidence-gmail-script-secret` (made in Part C, 64
+  hex characters, no newline) and `~/ethan/secrets/confidence-gmail-script-url` (written by
+  Ethan's step 8 in `FOR-ETHAN.md`). Both chmod 600, never printed.
+- Putting it up: Ethan follows `FOR-ETHAN.md` (script.google.com, paste, Script Property,
+  deploy as a web app, "Execute as: Me", "Who has access: Anyone"). Then, on the Spark:
+  1. `node ops/gmail-script-check.mjs <Ethan's own address>` sends one check email through
+     the script and prints `works (N emails left today)` or `does not work: <reason>`.
+  2. With an approved live deploy only:
+     `node ops/wrangler.mjs secret put GMAIL_SCRIPT_URL < ~/ethan/secrets/confidence-gmail-script-url`
+     and `node ops/wrangler.mjs secret put GMAIL_SCRIPT_SECRET < ~/ethan/secrets/confidence-gmail-script-secret`
+     (each takes effect on the running live Worker at once).
+  3. One real code to an address that is not Ethan's on the live site proves it.
+- **Never on the TEST Worker**: it has no `RESEND_API_KEY` and no `GMAIL_SCRIPT_*`, so it sends
+  no mail at all (codes come back only with `x-test-bypass`). `test/unit/part-c.test.ts`
+  proves the choice (set / not set / fails / times out) with the network faked, the test path
+  unchanged, and runs `gmail-sender.gs` with Google's services faked.
 
 ## Free-plan budgets (Phase A)
 

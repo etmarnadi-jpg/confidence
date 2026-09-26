@@ -872,6 +872,8 @@ async function suite() {
       check("live Worker has no TEST_MAGIC_BYPASS secret", out.includes("SESSION_SECRET") && !out.includes("TEST_MAGIC_BYPASS"));
       const outT = wrangler(["secret", "list", "--env", "test"]);
       check("test Worker has no RESEND_API_KEY (cannot send mail)", outT.includes("TEST_MAGIC_BYPASS") && !outT.includes("RESEND_API_KEY"));
+      // Part C: nor Ethan's Gmail script (it would send real mail from his Gmail).
+      check("test Worker has no GMAIL_SCRIPT_URL / GMAIL_SCRIPT_SECRET (Part C: cannot send through Gmail)", outT.includes("TEST_MAGIC_BYPASS") && !outT.includes("GMAIL_SCRIPT"));
       check("both Workers have VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (Web Push)", [out, outT].every((o) => o.includes("VAPID_PUBLIC_KEY") && o.includes("VAPID_PRIVATE_KEY")));
     } catch (err) {
       check("wrangler secret list ran", false, String(err).slice(0, 200));

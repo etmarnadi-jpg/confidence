@@ -17,6 +17,12 @@ export interface Env {
   ADMIN_DASHBOARD_HASH?: string;
   /** Absent on the test Worker on purpose: it can never send real mail. */
   RESEND_API_KEY?: string;
+  /** Part C: Ethan's Google Apps Script (tools/gmail-sender.gs) web app address, ending in /exec.
+   * With GMAIL_SCRIPT_SECRET it sends every sign-in code from his Gmail; Resend is the fallback.
+   * Never set on the test Worker. */
+  GMAIL_SCRIPT_URL?: string;
+  /** Part C: the shared secret the script checks (its Script Properties hold the same value). */
+  GMAIL_SCRIPT_SECRET?: string;
   /** Test Worker only. Never set on the live Worker. With the matching `x-test-bypass`
    * header the sign-in code comes back in the body (src/lib/signin-code.ts isTestRequest). */
   TEST_MAGIC_BYPASS?: string;
