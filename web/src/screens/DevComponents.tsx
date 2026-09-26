@@ -46,6 +46,7 @@ import { forcedState, isMock, STATES } from "../data/mode";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
 import { marketing, samples } from "../mock";
+import { sampleWeek } from "../content";
 import { useTitle } from "../router";
 import { siteNav } from "../shell/site";
 import "./DevComponents.css";
@@ -296,7 +297,7 @@ export function DevComponents({ search }: { search: string }) {
           </div>
           <div class="tile pd dev-stack">
             <BigNumber label="Stat size" value="12,480" size="stat" unit="kg" />
-            <KeyValues items={marketing.weekKv} />
+            <KeyValues items={sampleWeek().kv} />
           </div>
         </div>
         <Facts>
@@ -376,7 +377,7 @@ export function DevComponents({ search }: { search: string }) {
         <div class="row split">
           <div class="tile chart">
             <p class="mono">This week, completion</p>
-            <WeekBars values={marketing.week.values} labels={marketing.week.labels} current={2} ariaLabel={marketing.week.aria} />
+            <WeekBars values={sampleWeek().values} labels={sampleWeek().labels} current={sampleWeek().today} ariaLabel={sampleWeek().aria} />
           </div>
           <div class="tile chart">
             <p class="mono">XP per week, 12 weeks</p>

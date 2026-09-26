@@ -206,11 +206,11 @@ const RANK_ROWS: Array<[string, number, string]> = [
   ["Silver", 1500, "Habits daily"],
   ["Gold", 3000, "Weeks of work"],
   ["Pro", 5000, "Discipline over mood"],
-  ["Elite", 8000, "Months strong"],
+  ["Elite", 8000, "Seven weeks strong"],
   ["Prime", 12000, "Built, not born"],
-  ["Titan", 15000, "Half-year consistency"],
-  ["Legendary", 25000, "Nine months unbroken"],
-  ["Mythic", 52000, "One-year consistency"],
+  ["Titan", 15000, "About three months"],
+  ["Legendary", 25000, "Five months unbroken"],
+  ["Mythic", 52000, "Eleven months unbroken"],
 ];
 
 /** GET /api/xp for a given total (Silver 2,340 in the look file). */

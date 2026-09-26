@@ -1,5 +1,142 @@
 # PROGRESS: the Confidence app
 
+## Part E: the landing page clean-up, every point of the outside review (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section E)
+
+**Done (TEST Worker only; the look kept: black, same type, same tiles):**
+1. **Example tag.** "Example: what your day looks like" (mono 11 px on `--t3`) at the top of the score card
+   (with the sample's date line, moved there from the headline tile) and above the sample task table. The
+   ranks table has no YOU badge and no highlighted row; the sample's XP line ("Silver · 2,340 XP") moved up
+   into the sample day, under the tag.
+2. **How it works** right under the top: heading "Quiz. Plan. Score.", three numbered steps on the black (a
+   green number, a heading, one line): take the quiz (20 questions, about three minutes), get a daily plan (3 to
+   6 tasks fitted to your minutes), watch your score change (rebuilt every Monday). No cards, no icons, no circles.
+3. **Menu, Menu sheet and footer:** "How it works / A sample day / Ranks / FAQ" → `#how`, `#day`, `#ranks`,
+   `#faq` (`shell/site.ts`; the legal, sign-in and 404 pages link to `/#…`). The FAQ section is new (there was
+   none to jump to): heading "Questions before you start" (not the bare word, looks-AI list), five answers, each
+   checked in the code (sign-in by code, what counts toward the score, XP never goes down and the weekly
+   freeze, home-screen app, Delete my account).
+4. **Fewer boxes:** the "120 / 66 / 7 / $0" row is gone from the home page (it stays on the sign-in page's side
+   tile, which uses it). The four weekly numbers are **one tile, one row** (a `<dl>`), at every width including
+   360: on phones the labels drop to 10 px and may wrap to two lines, the values sit on one baseline at the
+   bottom (22-24 px). Sections are 40-88 px apart (`main.mk > section + section`) instead of 6 px.
+5. **Captions directly under their headings** (landing only: `main.mk .sh` is a column; the app's own
+   section heads are unchanged).
+6. **Ranks:** columns 72 / 240 / 132 px, XP right-aligned, the motto left-aligned 28 px after it: at 1440 the
+   Titan motto starts **40 px** after "15,000" (measured). Under 560 px the motto column was hidden before;
+   now the motto shows under the rank name (38 px below its top), so phones see the time words too.
+7. **Grey text:** on the landing page table headers and the "Open" status use `--muted` instead of `--faint`;
+   the footer (`footer.ft`, shared with the legal, sign-in and 404 pages) is `--muted`. Measured table below.
+8. **Numbers:** the sample follows the visitor's calendar and every number is checked (table below;
+   `web/test/part-e.test.ts` checks them for all seven weekdays). The rank mottos changed in the server list
+   too (`src/lib/xp.ts` RANKS, shown in the app's Ranks screen and `GET /api/xp`), and in `mock.ts`, so the
+   app and the page say the same words.
+9. **Phones and the quiz:** the landing page and all 20 questions, the result, the email step and the code step
+   at 390 and 360: no sideways scroll, nothing past the edges (measured on every screen), looked at.
+   **One fault found and fixed:** at 390 with the Menu sheet open, "Close" (59.5 px) is 7.3 px wider than "Menu"
+   (52.2 px) and the bar had 5 px spare, so the wordmark's square wrapped to a second line (a Part D state no
+   test opened at 390). Up to 420 px the Menu button is now one width (60 px) for both words, paid for by the
+   bar's gaps (10 → 4 before the buttons, 6 → 5 between them). Measured: at 390, closed and open, wordmark
+   16..150 (20 px tall), Menu 159..219, Take the quiz 224..339, Aivorlabs symbol 344..374 (where Part D put it);
+   at 360 wordmark 16..150, Menu 164..224, Take the quiz 229..344, the mark in the Menu sheet; nothing moves
+   when the sheet opens. 421 px and up unchanged. The bar is otherwise unchanged (the new menu words are in the
+   wide segmented nav only: at 861 px nav 190..557, Take the quiz 589..716, mark 724..833; at 1440 nav
+   208..576, Take the quiz 1149..1276, mark 1284..1394).
+
+**The daily XP maximum (spec: "if 155 is not the real maximum, say what is"):** the code has **no daily XP
+cap**. Per day: plan tasks, 3 to 6, each 10-50 XP (library 10-50; model-written tasks clamped to 10-50; the
+evening review 20), so a plan day pays at most 270; user-made tasks pay for the first 5 a day; workouts 40
+each, 2 a day; breathing 10 each, 3 a day; streak-day 20 once a day; **focus sessions 30 XP each with no
+daily limit**, breaks 10; scans 15; quests 150; badges 50; challenges 100. So there is no single maximum to
+use. **155 XP is the sample's full day** (the sample table's total, every task done), and the page's times
+use it and say so: "The times assume a full sample day, 155 XP, every day."
+
+**Contrast, measured** (Chromium, computed colours of every visible text over the first solid background
+behind it, WCAG ratio; `e2e/part-e.spec.ts`, the same at 1440, 390 and 360; lowest first):
+
+| Text | Colour on background | Ratio |
+|---|---|---|
+| Mottos, task titles done, numbers, "Open" on the striped rows | #8b8b86 on #131412 | 5.39:1 |
+| Table headers (Task, Min, XP, Status, Lvl, Rank, XP needed, Motto) | #8b8b86 on #0c0d0c | 5.68:1 |
+| Mottos, numbers, group labels, chart letters, mono labels, lede, XP line on tiles | #8b8b86 on #0c0d0c | 5.68:1 |
+| Footer (© 2026, section links, Terms, Privacy, Sign in, Aivorlabs) | #8b8b86 on #000000 | 6.13:1 |
+| Captions, FAQ answers, step lines on the black | #8b8b86 on #000000 | 6.13:1 |
+| Summary strip XP | #3ce081 on #0f2117 | 9.73:1 |
+| Green on tiles ("Done", "measured", "+4 vs last week", today's letter) | #3ce081 on #131412 / #0c0d0c | 10.70 / 11.28:1 |
+| Buttons (black on green) | #000000 on #3ce081 | 12.17:1 |
+| Example tag | #f3f3f1 on #1c1d1b | 15.23:1 |
+| White text on tiles and the black | #f3f3f1 on #131412 / #0c0d0c / #000000 | 16.63 / 17.52 / 18.90:1 |
+
+Lowest on the page: **5.39:1**. Before: `--faint` #555550 (table headers, "Open", footer) was 2.80:1 on the
+black, 2.60:1 on #0c0d0c, 2.47:1 on #131412.
+
+**Every number on the page, checked** (as of Saturday; the week numbers move with the day):
+
+| Number | Check |
+|---|---|
+| Date line "Sat 26 Sep" | The browser's clock (BH-38 test). |
+| "Day 23 of 66" | The three programs are 66 days (`programs.days`, 0004_seed.sql); 23 matches the 23-day streak. |
+| Score 71 | round(0.35 × social 64 + 0.35 × fitness 78 + 0.30 × mindset 70) = round(70.7) = 71 (`scoreFromBars`). Looks 59 is shown, not weighted (as the code does). |
+| "+4 vs last week" | Possible: a weekly move is 0.3 × (completion − bar) per bar. Not checkable further (no last-week row in a sample). |
+| Pillars 78 / 70 / 64 / 59 | 0-100; the highest (Fitness) is the green one. |
+| "3-minute quiz", "Three minutes of questions" | 20 questions (`GET /api/quiz`), about 9 s each. The time itself is not measured with a person. |
+| "20 questions" (How it works) | `GET /api/quiz` on the TEST Worker: 20 steps. |
+| "Three to six small tasks a day" | `MIN_TASKS` 3, `MAX_TASKS` 6 (`src/lib/plan-shape.ts`, the evening review included). |
+| "Every Monday" | The weekly cron `0 12 * * 1` runs `recomputeConfidence`. |
+| Sample day: 6 tasks, "the most a plan gives" | Was 9 tasks ("Nine small tasks"), above `MAX_TASKS` 6. Now 6, the evening review last, each title, minutes and XP from `task_library`: Wake at the Same Time 1 min 15, Home Workout 20 min 40, Casual Conversation 10 min 30, Ask One Question 5 min 25, Core Circuit 10 min 25, Evening Review 5 min 20. Total 155 XP, 51 min. |
+| "4 of 6 done", "110 / 155 XP · 67%" | 15 + 40 + 30 + 25 = 110; the % is tasks done over tasks (`donePct`), 4/6 = 67 %. Before: "45%" was the XP share (70/155), which the app never shows (4 of 9 would be 44 %). |
+| Weekly chart | Today's bar is today's weekday (was always Wednesday while the date said Saturday); today's bar = 67 % = the strip; earlier days are finished sample days of 6 tasks (100, 83, 100, 67, 83, 50, 100 % Monday to Sunday); later days empty. |
+| "XP this week" | The finished days' task XP (155, 130, 155, 110, 135, 85, 155) plus today's 110: Mon 110 (≤ 155), Tue 265 (≤ 310), Wed 395 (≤ 465), Thu 550 (≤ 620), Fri 660 (≤ 775), **Sat 795 (≤ 930)**, Sun 880 (≤ 1,085). Before: 1,140 on a Wednesday, more than 3 × 155 = 465. |
+| "Workouts x of 4" | Monday, Thursday and Saturday's past days plus today's Home Workout: Mon 1, Tue 2, Wed 2, Thu 2, Fri 3, Sat 3, Sun 4 (never over the goal of 4, never more than the days so far). |
+| "Focus kept" | The days' focus minutes plus today's 25: Mon 25m, Tue 50m, Wed 1h 40m, Thu 1h 40m, Fri 2h 05m, Sat 2h 55m, Sun 3h 20m. |
+| "Streak 23 days" | Every day so far this week has tasks done, and Day 23 of 66. |
+| "Silver · 2,340 XP", bar 56 %, "660 to Gold" | floor((2,340 − 1,500) / 1,500 × 100) = 56; 3,000 − 2,340 = 660; 2,340 ≥ this week's most (880) and ≤ 23 × 155 = 3,565. |
+| Rank thresholds 0 … 52,000 | The same as `RANKS` in `src/lib/xp.ts` (the test compares every row). |
+| Rank times at 155 a day | Bronze 500 = 3 days ("Showing up"); Silver 1,500 = 10 days ("Habits daily"); Gold 3,000 = 19 days ("Weeks of work"); Pro 5,000 = 32 days; **Elite 8,000 = 52 days = 7.4 weeks: "Seven weeks strong"** (was "Months strong"); Prime 12,000 = 77 days; **Titan 15,000 = 97 days = 3.2 months: "About three months"** (was "Half-year consistency"); **Legendary 25,000 = 161 days = 5.3 months: "Five months unbroken"** (was "Nine months unbroken"); **Mythic 52,000 = 335 days = 11.0 months: "Eleven months unbroken"** (was "One-year consistency"). |
+| "XP only goes up", "one freeze a week" | Nothing removes an `xp_events` row; `freezeAvailable` is once per ISO week and is spent by the user (FAQ says "spend"). |
+| "Free. No card. No trial.", "$0" | No payment code anywhere in `src/`. |
+| "6-digit code" (FAQ) | Part A. |
+| "© 2026" | This year. |
+| Hero line | Was "Tasks, training, focus and scans count." Not true: the weekly score reads only plan tasks done, by pillar (`lastWeekStats`); scans, focus sessions and Train logs do not enter it. Now: "rebuilt every Monday from the tasks you actually did. Talk does not count." |
+
+**Deviations from the spec, and choices made alone:**
+- The sample day has 6 tasks, not 9 (the plan's real maximum), so the strip, the XP total and the caption changed.
+- The mottos changed in the server's rank list and `mock.ts` as well as on the page (one list for the app and
+  the page). The API suite checks only that a motto is there.
+- The date line moved from the headline tile into the example score card (it is the sample's date and program day).
+- The hero line changed (not a number, but it was not true; above).
+- The FAQ section is new (the menu names it). The ranks caption lost "One freeze a week protects the streak"
+  (it is in the FAQ now) and says what the times assume.
+- On phones the four weekly numbers stay in one row (the spec's ask): labels 10 px, may wrap to two lines,
+  values bottom-aligned at 22-24 px; measured at 360: one row, nothing past the edges.
+- The Menu button change above (a Part D fault, fixed because it broke the phone bar).
+- Footer grey changed for every page that uses the footer, not only the landing page (one component).
+- `e2e/fix-round.spec.ts`: the BH-38 date check now looks in the example card (where the date line moved).
+- Not run: `e2e/shots.spec.ts` (the Phase G 255-screenshot manifest, ~40 min, left out of `npm run e2e` by the
+  config): it deletes and rewrites `shots/g/` and its tracked MANIFEST.md, and drives the vision and text
+  models while the GPU was at 96 % with the Ethan's Game face job. Its landing and quiz screens are covered by
+  `e2e/part-e.spec.ts` here.
+
+**Results (TEST Worker https://confidence-test.ethannikhil661.workers.dev, run and seen 26 Sep 2026, a Saturday):**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **94 tests, 93 pass, 0 fail,
+  1 skipped** (the BACKEND-SPEC skip); web `npm test` **119 pass, 0 fail** (5 new in `test/part-e.test.ts`);
+  `check-style` **0 hits** (225 files).
+- `npm run deploy:test`: last version 564ff53e-416e-4e14-af28-ba953b551f75. No live deploy, no migration, no seed.
+- API suite (`--phase E --no-write`), first run: **Phase E: 763 checks passed, 0 failed, 3 skipped (779 s)**
+  (skipped: the owner-password checks, DASHBOARD_PASSWORD, run by the manager). The GPU was at 96 % with the
+  Ethan's Game face job during the run; the recipe and coach checks passed anyway.
+- e2e, one at a time: `part-e.spec.ts` **2 passed** (the landing page at 1440/390/360: menu, sheet and footer
+  words and targets, the two tags, no YOU, no facts row, weekly numbers one row, captions under headings,
+  Titan motto 40 px from its number, chart today = the date's weekday, every text ≥ 4.5:1 (lowest 5.39:1),
+  scrollWidth = clientWidth (1440/1440, 390/390, 360/360), nothing past the edges, audit 0 hits, the bar not
+  moving when the Menu opens; the whole quiz at 390 and 360 to the code step: no sideways scroll on any of the
+  23 screens). Also green after the change: `part-d` 2 passed, `part-b` 2, `part-a` 3, `phase-c` 1,
+  `phase-c-screens` 1, `fix-round` 1 (after the selector move), `phase-f` 1, `walk` 1.
+- Screenshots `web/shots/e/` (69, all looked at): the landing page top, how it works, sample day, ranks, FAQ,
+  footer and the full page at 1440, 390 and 360; the Menu sheet at 390 and 360; all 20 quiz questions, the
+  result, the email step and the code step at 390 and 360.
+- Not verified: a real iPhone or Safari (Chromium only); widths other than 360-1440 beyond the bar
+  measurements above; how long a person really takes over the quiz ("3 minutes").
+
 ## Part D: the Aivorlabs mark on the landing page, sign-in and Settings (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section D)
 
 **Done:**

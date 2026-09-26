@@ -52,7 +52,7 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
       const d = new Date();
       return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${d.getDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} · Day 23 of 66`;
     });
-    await expect(p0.locator(".hero-l > p.mono").first()).toHaveText(want);
+    await expect(p0.locator(".hero-r .ex-head > p.mono").first()).toHaveText(want);
     log(`BH-38 hero label "${want}"`);
     await both(p0, "marketing-hero", problems);
     // BH-39: /start/account with no quiz answers on this device goes to the quiz.

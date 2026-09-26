@@ -1,30 +1,44 @@
-// 10.1 Marketing `/`: exactly the look file, with design spec 10.1's three
-// changes: the footer "Looks 1 2 3..." links are gone; "Take the quiz" buttons
-// go to /start and the preview note script is gone; the footer has Terms,
-// Privacy and Sign in beside the section links. It reads nothing (static).
-// `?invite=<CODE>` is kept for the quiz and redeemed at once when the visitor is
-// signed in (shell/landing.ts); `?signed_in=` is handled by App.tsx.
-import { useEffect, useState } from "preact/hooks";
+// 10.1 Marketing `/`: the look file, with design spec 10.1's three changes: the footer
+// "Looks 1 2 3..." links are gone; "Take the quiz" buttons go to /start and the preview
+// note script is gone; the footer has Terms, Privacy and Sign in beside the section links.
+// It reads nothing (static). `?invite=<CODE>` is kept for the quiz and redeemed at once
+// when the visitor is signed in (shell/landing.ts); `?signed_in=` is handled by App.tsx.
+//
+// Part E (SIGNIN-CLEANUP-MARK-SPEC section E, the outside review, 26 Sep 2026):
+// - the sample score card and the sample day carry the tag "Example: what your day looks
+//   like"; the ranks table has no YOU badge and no highlighted row (the sample's XP line
+//   moved up into the sample day);
+// - "How it works" (three steps, a numbered list, no cards) right under the top, and a
+//   questions section before the closing tile; the menu and footer read "How it works /
+//   A sample day / Ranks / FAQ";
+// - the "120 / 66 / 7 / $0" row is gone; the four weekly numbers sit in one tile, one row;
+//   sections are spaced apart instead of boxed; each caption sits under its heading;
+// - the ranks table keeps the motto next to the XP number; grey text on this page is
+//   --muted (at least 4.5:1, measured in PROGRESS Part E);
+// - the sample week follows the visitor's calendar (content.ts sampleWeek).
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { BigNumber } from "../components/BigNumber";
-import { Fact, Facts } from "../components/Fact";
+import { Button } from "../components/Button";
 import { Footer } from "../components/Footer";
 import { Header } from "../components/Header";
-import { KeyValues } from "../components/KeyValues";
+import { Mono } from "../components/Mono";
 import { Note } from "../components/Note";
 import { Pillars } from "../components/Pillars";
 import { SectionHead } from "../components/SectionHead";
 import { statusClass } from "../components/Status";
 import { SummaryStrip } from "../components/SummaryStrip";
 import { Table } from "../components/Table";
-import { Tag } from "../components/Tag";
 import { WeekBars } from "../components/WeekBars";
 import { XpLine } from "../components/XpLine";
-import { Button } from "../components/Button";
-import { marketing as m } from "../content";
+import { marketing as m, sampleWeek } from "../content";
 import { useTitle } from "../router";
 import { onInvite, readLanding } from "../shell/landing";
 import { siteNav } from "../shell/site";
 import "./Marketing.css";
+
+function ExampleTag() {
+  return <p class="ex-tag">{m.exampleTag}</p>;
+}
 
 export function Marketing({ search }: { search: string }) {
   useTitle(null);
@@ -41,13 +55,14 @@ export function Marketing({ search }: { search: string }) {
     };
   }, [search]);
   const nav = siteNav(true);
+  const now = useMemo(() => new Date(), []);
+  const wk = useMemo(() => sampleWeek(now), [now]);
   return (
     <>
-      <Header home="#score" nav={nav} navLabel="Sections" spy menu brand action={<Button kind="p" href="/start">Take the quiz</Button>} />
-      <main>
-        <section id="score" class="row hero">
+      <Header home="#top" nav={nav} navLabel="Sections" spy menu brand action={<Button kind="p" href="/start">Take the quiz</Button>} />
+      <main class="mk">
+        <section id="top" class="row hero">
           <div class="tile hero-l">
-            <p class="mono">{m.dateLine()}</p>
             {/* BH-26: the note after an ?invite= redeem shows at the top, where it is seen. */}
             {note && <Note id="note" text={note} />}
             <h1 class="display">
@@ -56,31 +71,47 @@ export function Marketing({ search }: { search: string }) {
               <span>measured</span> daily.
             </h1>
             <p class="lede">
-              A score out of 100, rebuilt every week from <b>what you actually did</b>. Tasks, training, focus and scans count. Talk does not.
+              A score out of 100, rebuilt every Monday from <b>the tasks you actually did</b>. Talk does not count.
             </p>
             <div class="cta">
               <Button kind="p" href="/start">
                 Take the 3-minute quiz
               </Button>
-              <Button kind="s" href="#today">
-                See a day
+              <Button kind="s" href="#day">
+                See a sample day
               </Button>
             </div>
           </div>
-          <div class="tile hero-r">
+          <div class="tile hero-r" aria-label="Example score">
+            <div class="ex-head">
+              <ExampleTag />
+              <Mono>{m.dateLine(now)}</Mono>
+            </div>
             <BigNumber label="Confidence score" value={m.score} delta={m.delta} />
             <Pillars bars={m.bars} still />
           </div>
         </section>
 
-        <Facts>
-          {m.facts.map((f) => (
-            <Fact key={f.caption} value={f.value} caption={f.caption} />
-          ))}
-        </Facts>
+        <section id="how" class="how" aria-labelledby="how-h">
+          <SectionHead id="how-h" title="Quiz. Plan. Score." sub="How it works, from the first question to the first change in your score." />
+          <ol class="steps">
+            {m.how.map((s) => (
+              <li key={s.n}>
+                <span class="step-n" aria-hidden="true">
+                  {s.n}
+                </span>
+                <div>
+                  <h3 class="h3">{s.title}</h3>
+                  <p>{s.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
 
-        <section id="today">
-          <SectionHead title="Today, line by line" sub="Nine small tasks across the day. Each shows its time and its XP." />
+        <section id="day" aria-labelledby="day-h">
+          <SectionHead id="day-h" title="A sample day, line by line" sub="Six small tasks across the day, the most a plan gives. Each shows its minutes and its XP." />
+          <ExampleTag />
           <div class="row today">
             <div class="tile tw">
               <Table
@@ -99,38 +130,52 @@ export function Marketing({ search }: { search: string }) {
             <div class="week">
               <div class="tile chart">
                 <p class="mono">This week, completion</p>
-                <WeekBars values={m.week.values} labels={m.week.labels} current={m.week.today} ariaLabel={m.week.aria} still />
+                <WeekBars values={wk.values} labels={wk.labels} current={wk.today} ariaLabel={wk.aria} still />
               </div>
-              <KeyValues items={m.weekKv} />
+              <dl class="tile wk4">
+                {wk.kv.map((k) => (
+                  <div key={k.label}>
+                    <dt class="mono">{k.label}</dt>
+                    <dd>{k.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <XpLine rank={m.xpLine.rank} xp={m.xpLine.xp} pct={m.xpLine.pct} next={m.xpLine.next} still />
             </div>
           </div>
         </section>
 
-        <section id="ranks" class="ranks">
-          <SectionHead title="Ten ranks, public thresholds" sub="XP only goes up. One freeze a week protects the streak." />
+        <section id="ranks" class="ranks" aria-labelledby="ranks-h">
+          <SectionHead id="ranks-h" title="Ten ranks, public thresholds" sub="XP only goes up. The times assume a full sample day, 155 XP, every day." />
           <div class="tile tw">
             <Table
-              cols={[{ label: "Lvl", cls: "n" }, { label: "Rank", cls: "r" }, { label: "XP needed", cls: "n" }, { label: "Motto", cls: "mot", min: true }]}
+              cols={[{ label: "Lvl", cls: "n" }, { label: "Rank", cls: "r" }, { label: "XP needed", cls: "n xp" }, { label: "Motto", cls: "mot", min: true }]}
               rows={m.ranks.map((r) => ({
                 key: r.lvl,
-                cls: r.you ? "you" : undefined,
                 cells: [
                   r.lvl,
-                  r.you ? (
-                    <>
-                      {r.name}
-                      <Tag word="YOU" />
-                    </>
-                  ) : (
-                    r.name
-                  ),
+                  <>
+                    {r.name}
+                    <span class="mot-s">{r.motto}</span>
+                  </>,
                   r.xp,
                   r.motto,
                 ],
               }))}
             />
           </div>
-          <XpLine rank={m.xpLine.rank} xp={m.xpLine.xp} pct={m.xpLine.pct} next={m.xpLine.next} still />
+        </section>
+
+        <section id="faq" class="faq" aria-labelledby="faq-h">
+          <SectionHead id="faq-h" title="Questions before you start" sub="Short answers. The rest is in the terms and the privacy page." />
+          <dl class="qa">
+            {m.faq.map((f) => (
+              <div key={f.q}>
+                <dt class="h3">{f.q}</dt>
+                <dd>{f.a}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section id="start" class="tile start">

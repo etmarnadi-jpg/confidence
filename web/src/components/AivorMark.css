@@ -32,6 +32,16 @@
 @media (max-width: 389px) {
   .avm-bar { display: none; }
 }
+/* Part E (measured 26 Sep 2026): at 390 the open sheet's "Close" (59.5 px) is 7.3 px wider than
+   "Menu" (52.2), more than the 5 px spare, so the wordmark's square wrapped while the sheet was
+   open. Up to 420 px the Menu button keeps one width, 60 px, for both words (nothing moves when
+   it opens), paid for by the bar's gaps (10 → 4 before the buttons, 6 → 5 between them): the
+   bar's total stays 385 px at 390. */
+@media (max-width: 420px) {
+  header.hd.brand { gap: 4px; }
+  header.hd.brand .hr { gap: 5px; }
+  header.hd.brand .menu { width: 60px; justify-content: center; padding: 0; }
+}
 /* The Menu sheet's copy (MenuSheet.tsx): only where the bar has none. Undo the sheet's link tiles. */
 .sheet-mark { display: none; padding: 6px 2px 0; }
 @media (max-width: 389px) {

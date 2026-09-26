@@ -29,11 +29,11 @@ export const RANKS: Rank[] = [
   { level: 3, name: "Silver", min_xp: 1500, motto: "Habits daily" },
   { level: 4, name: "Gold", min_xp: 3000, motto: "Weeks of work" },
   { level: 5, name: "Pro", min_xp: 5000, motto: "Discipline over mood" },
-  { level: 6, name: "Elite", min_xp: 8000, motto: "Months strong" },
+  { level: 6, name: "Elite", min_xp: 8000, motto: "Seven weeks strong" },
   { level: 7, name: "Prime", min_xp: 12000, motto: "Built, not born" },
-  { level: 8, name: "Titan", min_xp: 15000, motto: "Half-year consistency" },
-  { level: 9, name: "Legendary", min_xp: 25000, motto: "Nine months unbroken" },
-  { level: 10, name: "Mythic", min_xp: 52000, motto: "One-year consistency" },
+  { level: 8, name: "Titan", min_xp: 15000, motto: "About three months" },
+  { level: 9, name: "Legendary", min_xp: 25000, motto: "Five months unbroken" },
+  { level: 10, name: "Mythic", min_xp: 52000, motto: "Eleven months unbroken" },
 ];
 
 export interface RankInfo {

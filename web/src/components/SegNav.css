@@ -5,3 +5,4 @@ nav.top a.on { color: var(--text); background: var(--t3); }
 @media (max-width: 860px) {
   nav.top { display: none; }
 }
+nav.top a { white-space: nowrap; }
