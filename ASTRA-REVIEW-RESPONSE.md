@@ -1,5 +1,8 @@
 # What was done with Astra's review (22 September 2026)
 
+> **RECORD, not instructions** (finished or superseded; kept as history). The current truth is in ~/ethan/TRUTH.md. <!-- TRUTH-CHECK: history file -->
+
+
 Astra (Codex, gpt-5.6-sol, high) reviewed FULL-BUILD-SPEC v1 and
 BACKEND-REST-SPEC v1: 3 blockers, 34 must-fixes, 10 should-fixes, 2 nits.
 Every item, and where the fix now lives. F = FULL-BUILD-SPEC v2,

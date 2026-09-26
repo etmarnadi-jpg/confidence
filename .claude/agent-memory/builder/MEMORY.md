@@ -1,1 +1,1 @@
-- [Confidence build phase facts](project_confidence_backend.md) — test Worker, /status streak, --phase, USER_TABLES, CPU, tail, assets, git author, Phase B web/ facts
+- [Confidence build phase facts](project_confidence_backend.md) — test Worker, /status streak, --phase, CPU, tail, assets, git author, Phase B–G web/ facts (push e2e, shots pitfalls, pkill)
