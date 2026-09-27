@@ -110,7 +110,10 @@ test("Part E: the landing page, every point, at 1440, 390 and 360", async ({ pag
 
   // Menu, Menu sheet and footer words, and where they go.
   await expect(page.locator("header.hd nav.top a")).toHaveText(MENU);
-  await expect(page.locator(".sheet > a")).toHaveText(MENU.map((w, i) => new RegExp(`^${w}\\s*0${i + 1}$`)));
+  // The four numbered section links; fix round 1 (R1-13) added "Sign in" (a.sheet-x) after them,
+  // checked in fix-round-1.spec.ts (Release 2's first run of this spec found the old count).
+  await expect(page.locator(".sheet > a:not(.sheet-x)")).toHaveText(MENU.map((w, i) => new RegExp(`^${w}\\s*0${i + 1}$`)));
+  await expect(page.locator(".sheet > a.sheet-x")).toHaveText("Sign in");
   await expect(page.locator("footer.ft nav[aria-label='Sections'] a")).toHaveText(MENU);
   for (const [i, id] of IDS.entries()) {
     await expect(page.locator("header.hd nav.top a").nth(i)).toHaveAttribute("href", `#${id}`);

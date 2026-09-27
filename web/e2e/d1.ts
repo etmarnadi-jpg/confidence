@@ -4,8 +4,15 @@
 // every `--env test` call secrets/cloudflare-api-token-test (read now, never printed).
 import { execFileSync } from "node:child_process";
 import { APP_DIR, WRANGLER_BIN, wranglerEnv } from "../../ops/wrangler.mjs";
+import { localD1 } from "../../ops/local.mjs";
+
+// Release 2 (27 Sep 2026): with E2E_LOCAL=1 (the local copy, `node ops/local.mjs start`,
+// E2E_BASE_URL=http://127.0.0.1:<port>) every query goes to the LOCAL test D1 instead,
+// through wrangler with no Cloudflare token (playwright.config.ts checks the pair).
+export const E2E_LOCAL = process.env.E2E_LOCAL === "1";
 
 export function testD1(sql: string): Array<Record<string, unknown>> {
+  if (E2E_LOCAL) return localD1(sql);
   const args = ["d1", "execute", "confidence-test", "--remote", "--env", "test", "--json", "--command", sql];
   const out = execFileSync(WRANGLER_BIN, args, {
     cwd: APP_DIR,

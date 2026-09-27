@@ -59,6 +59,12 @@ test("push: VAPID JWT is ES256, verified by node:crypto and by the Worker's own 
   assert.deepEqual(await verifyVapid(`vapid t=${forged}, k=${v.publicKey}`, v.publicKey, "https://fcm.googleapis.com", now), { ok: false, reason: "bad_signature" });
   assert.throws(() => checkVapid(`vapid t=${forged}, k=${v.publicKey}`, v.publicKey, "https://fcm.googleapis.com"));
   void c;
+  // Release 2: an http contact passes only when it is the sink's own origin (the local copy).
+  const local = "http://127.0.0.1:8799";
+  const jl = await vapidJwt(v.privateKey, v.publicKey, local, local, now + 3600);
+  assert.deepEqual(await verifyVapid(`vapid t=${jl}, k=${v.publicKey}`, v.publicKey, local, now), { ok: true, sub: local, exp: now + 3600 });
+  const jh = await vapidJwt(v.privateKey, v.publicKey, "https://fcm.googleapis.com", "http://confidence.example", now + 3600);
+  assert.deepEqual(await verifyVapid(`vapid t=${jh}, k=${v.publicKey}`, v.publicKey, "https://fcm.googleapis.com", now), { ok: false, reason: "bad_sub" });
 });
 
 test("push: buildPushRequest has the RFC 8030/8291/8292 headers and aud = the endpoint's origin", async () => {
@@ -82,6 +88,12 @@ test("push: only real push services (and the test Worker's own sink) may be subs
   assert.equal(allowedPushEndpoint("https://127.0.0.1/x"), false);
   assert.equal(allowedPushEndpoint("https://t.workers.dev/api/test/push-sink/x"), false);
   assert.ok(allowedPushEndpoint("https://t.workers.dev/api/test/push-sink/x", "https://t.workers.dev"));
+  // Release 2: the local copy's own sink (its APP_ORIGIN, exact match only).
+  assert.ok(allowedPushEndpoint("http://127.0.0.1:8799/api/test/push-sink/x", "http://127.0.0.1:8799"));
+  assert.equal(allowedPushEndpoint("http://127.0.0.1:8799/api/test/push-sink/x"), false, "no test origin: http refused");
+  assert.equal(allowedPushEndpoint("http://127.0.0.1:8798/x", "http://127.0.0.1:8799"), false, "another port");
+  assert.equal(allowedPushEndpoint("https://fcm.googleapis.com:8443/x", "http://127.0.0.1:8799"), false, "a port on a push host");
+  assert.equal(allowedPushEndpoint("http://u:p@127.0.0.1:8799/x", "http://127.0.0.1:8799"), false, "user info");
 });
 
 test("hourly: who is due this hour (local time, muted, streak-risk hour)", () => {

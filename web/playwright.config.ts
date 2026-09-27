@@ -10,6 +10,12 @@ if (LIVE.test(base)) throw new Error("e2e runs only against the test Worker");
 // The first test Worker (on the live account) is retired since 24 Sep 2026: the specs read
 // and change the TEST D1 on the test account, which is not that Worker's database.
 if (/\/\/confidence-test\.etmarnadi\.workers\.dev/i.test(base)) throw new Error("the old test Worker is retired: use https://confidence-test.ethannikhil661.workers.dev");
+// Release 2 (27 Sep 2026): the local copy on the Spark. E2E_LOCAL=1 sends the specs' D1 queries
+// (e2e/d1.ts) to the LOCAL test D1, so it goes only with a local address, and a local address
+// only with E2E_LOCAL=1 (else the specs would change the remote test D1 for a local Worker).
+const localHost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base);
+if (process.env.E2E_LOCAL === "1" && !localHost) throw new Error("E2E_LOCAL=1 runs only against http://127.0.0.1:<port>");
+if (localHost && process.env.E2E_LOCAL !== "1") throw new Error("a local E2E_BASE_URL needs E2E_LOCAL=1 (its D1 is the local one)");
 
 // The two 25-minute focus sessions (e2e/phase-d-focus.spec.ts, ~30 min) run only
 // when that file is named: `npx playwright test e2e/phase-d-focus.spec.ts` or

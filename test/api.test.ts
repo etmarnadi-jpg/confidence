@@ -20,6 +20,7 @@ import * as score from "../src/lib/score.ts";
 import * as voiceMetrics from "../src/lib/voice-metrics.ts";
 import { checkVapid, decryptPush, newBrowserKeys, type FakeBrowser } from "./push-client.ts";
 import { WRANGLER_BIN, wranglerEnv } from "../ops/wrangler.mjs";
+import { isLocalUrl, LOCAL_LOG, localD1 } from "../ops/local.mjs";
 
 // ------------------------------------------------------------------ config
 
@@ -62,7 +63,18 @@ const PHASE = (() => {
 })();
 // Fix round 1 (R1-12): the suite writes PROGRESS.md and the LIVE /status (a live D1 write)
 // only when asked with --write-live; by default (and always with --no-write) it writes nothing.
-const WRITE = process.argv.includes("--write-live") && !process.argv.includes("--no-write");
+// Release 2 (27 Sep 2026): --local runs against the local copy on the Spark (`node ops/local.mjs
+// start`: the test Worker under `wrangler dev --local`, http://127.0.0.1:<port>). Every TEST D1
+// query then goes to the LOCAL D1 (ops/local.mjs localD1, no Cloudflare token at all), the
+// request-log check reads log/local-worker.log instead of `wrangler tail`, and nothing is ever
+// written to a remote D1 (--write-live is refused). The read-only checks of the live Worker
+// (health, secret names, the live exercise count, no fake push service there) stay as they are.
+const LOCAL = process.argv.includes("--local");
+const WRITE = !LOCAL && process.argv.includes("--write-live") && !process.argv.includes("--no-write");
+if (LOCAL && process.argv.includes("--write-live")) {
+  console.error("--local never writes PROGRESS.md or the live /status: drop --write-live.");
+  process.exit(2);
+}
 if (!BASE) {
   console.error("usage: npm test -- --url https://confidence-test.ethannikhil661.workers.dev");
   process.exit(2);
@@ -74,6 +86,15 @@ if (new URL(BASE).host === new URL(LIVE_URL).host) {
 }
 if (new URL(BASE).host === new URL(OLD_TEST_URL).host) {
   console.error("The old test Worker (live account) is retired. Use https://confidence-test.ethannikhil661.workers.dev");
+  process.exit(2);
+}
+if (LOCAL && !isLocalUrl(BASE)) {
+  console.error("--local runs only against the local copy: --url http://127.0.0.1:<port>");
+  process.exit(2);
+}
+if (!LOCAL && isLocalUrl(BASE)) {
+  // Without --local the suite would read and change the REMOTE test D1 while the Worker under test is local.
+  console.error("A local Worker needs --local (its D1 is the local one).");
   process.exit(2);
 }
 
@@ -335,11 +356,15 @@ function wrangler(args: string[]): string {
 }
 
 function d1Query(db: string, sql: string, testEnv: boolean): any[] {
+  // --local: the TEST D1 is the local SQLite file (no token); a live query may only read.
+  const toLocal = LOCAL && testEnv && db === TEST_DB;
+  if (LOCAL && !toLocal && !/^\s*SELECT\b/i.test(sql)) throw new Error("--local: only a read may reach a remote D1");
   // Fix round: `wrangler d1 execute` itself fails now and then (seen twice in four runs on
   // 24 Sep, the command, not the check); it is tried up to 3 times, and each failure is
   // printed with the first line wrangler gave for it.
   for (let attempt = 1; ; attempt++) {
     try {
+      if (toLocal) return localD1(sql);
       const out = wrangler(["d1", "execute", db, "--remote", ...(testEnv ? ["--env", "test"] : []), "--json", "--command", sql]);
       const parsed = JSON.parse(out.slice(out.indexOf("[")));
       return parsed[0]?.results ?? [];
@@ -359,6 +384,7 @@ function d1Query(db: string, sql: string, testEnv: boolean): any[] {
  * log line for `route` shows up, and returns that line's `d1` (null if none came).
  */
 async function loggedD1Count(route: string, doRequest: () => Promise<unknown>, timeoutMs = 90_000): Promise<{ d1: number | null; seen: number }> {
+  if (LOCAL) return loggedD1CountLocal(route, doRequest, timeoutMs);
   const tailArgs = ["tail", "--env", "test", "--format", "json"];
   const child = spawn(WRANGLER_BIN, tailArgs, { cwd: APP_DIR, env: wranglerEnv(tailArgs), stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
@@ -394,6 +420,33 @@ async function loggedD1Count(route: string, doRequest: () => Promise<unknown>, t
     child.kill("SIGTERM");
   }
   return got;
+}
+
+/** --local: the same, from the local Worker's own output (log/local-worker.log, one JSON line per request). */
+async function loggedD1CountLocal(route: string, doRequest: () => Promise<unknown>, timeoutMs: number): Promise<{ d1: number | null; seen: number }> {
+  const from = existsSync(LOCAL_LOG) ? statSync(LOCAL_LOG).size : 0;
+  const until = Date.now() + timeoutMs;
+  let seen = 0;
+  while (Date.now() < until) {
+    await doRequest();
+    for (let i = 0; i < 10; i++) {
+      await sleep(500);
+      const text = readFileSync(LOCAL_LOG).subarray(from).toString("utf8");
+      seen = 0;
+      for (const l of text.split("\n")) {
+        if (!l.startsWith("{")) continue;
+        let line: any = null;
+        try {
+          line = JSON.parse(l);
+        } catch {
+          continue;
+        }
+        seen++;
+        if (line?.route === route && typeof line?.d1 === "number") return { d1: line.d1, seen };
+      }
+    }
+  }
+  return { d1: null, seen };
 }
 
 // ------------------------------------------------------------------ the suite
@@ -2630,7 +2683,8 @@ async function phase5(tokenA: string, cookieB: string, userA: any, userB: any) {
     check("GET /api/push/vapid-public-key → the Worker's VAPID public key (65-byte point)", r.status === 200 && r.json?.public_key === VAPID_PUBLIC && Buffer.from(VAPID_PUBLIC, "base64url").length === 65);
     const good = { endpoint: sinkUrl(sinkE), keys: { p256dh: keysE.p256dh, auth: keysE.auth } };
     const bads: [string, unknown][] = [
-      ["http endpoint", { ...good, endpoint: sinkUrl(sinkE).replace("https:", "http:") }],
+      // --local: the sink itself is http (the local copy's own origin, allowed), so an http push host stands in.
+      ["http endpoint", { ...good, endpoint: LOCAL ? `http://fcm.googleapis.com/fcm/send/${sinkE}` : sinkUrl(sinkE).replace("https:", "http:") }],
       ["not a push service", { ...good, endpoint: "https://example.com/push/abc" }],
       ["look-alike host", { ...good, endpoint: "https://fcm.googleapis.com.example.com/x" }],
       ["short p256dh", { ...good, keys: { ...good.keys, p256dh: keysE.p256dh.slice(0, 40) } }],
@@ -3508,10 +3562,17 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     const pg = await call("GET", "/", { headers: { accept: "text/html" } });
     check("R1-28: the page (a static asset, _headers) → X-Frame-Options DENY, CSP frame-ancestors 'none'", pg.headers.get("x-frame-options") === "DENY" && /frame-ancestors 'none'/.test(pg.headers.get("content-security-policy") ?? ""), Object.fromEntries(pg.headers));
 
-    // R1-14: the invite link names its owner, with no session.
+    // R1-14: the invite link names its owner, with no session. X has no first name and no
+    // username yet (Release 2's first run found the check assumed one): valid, no name; the
+    // landing page then shows no line. Then X picks a username, and the answer names it.
     const inv = await call("GET", "/api/invite", X);
-    const prof = (await call("GET", "/api/profile", X)).json?.profile;
-    r = await call("GET", `/api/auth/invite?code=${encodeURIComponent(String(inv.json?.code ?? "").toLowerCase())}`);
+    const invCode = encodeURIComponent(String(inv.json?.code ?? "").toLowerCase());
+    let prof = (await call("GET", "/api/profile", X)).json?.profile;
+    r = await call("GET", `/api/auth/invite?code=${invCode}`);
+    check("R1-14: an owner with no first name or username yet → valid, name null, no email", r.status === 200 && r.json?.valid === true && r.json?.name === null && !prof?.name && !prof?.username && !r.text.includes("@"), { json: r.json, name: prof?.name, username: prof?.username });
+    r = await call("PATCH", "/api/profile", { ...X, body: { username: `x_${RUN}`.slice(0, 20) } });
+    prof = (await call("GET", "/api/profile", X)).json?.profile;
+    r = await call("GET", `/api/auth/invite?code=${invCode}`);
     check("R1-14: GET /api/auth/invite?code= (no session) → valid, the owner's name or username, no email", r.status === 200 && r.json?.valid === true && typeof r.json?.name === "string" && [prof?.name, prof?.username].includes(r.json?.name) && !r.text.includes("@") && Object.keys(r.json ?? {}).join() === "valid,name", r.json);
     r = await call("GET", `/api/auth/invite?code=NOPE${RUN.slice(0, 4).toUpperCase()}`);
     check("R1-14: an unknown code → { valid: false, name: null }", r.status === 200 && r.json?.valid === false && r.json?.name === null, r.json);

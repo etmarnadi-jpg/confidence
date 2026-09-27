@@ -149,7 +149,10 @@ export async function verifyVapid(authorization: string, expectedKey: string, ex
   if (!good) return { ok: false, reason: "bad_signature" };
   if (claims.aud !== expectedAud) return { ok: false, reason: "wrong_aud" };
   if (typeof claims.exp !== "number" || claims.exp <= nowSeconds || claims.exp > nowSeconds + 86_400) return { ok: false, reason: "bad_exp" };
-  if (typeof claims.sub !== "string" || !/^(mailto:|https:)/.test(claims.sub)) return { ok: false, reason: "bad_sub" };
+  // The contact must be mailto: or https:, as real push services ask; the one exception is the
+  // sink's own origin, so the local copy (http://127.0.0.1:<port>, Release 2), whose VAPID
+  // subject is its APP_ORIGIN, can use its own fake push service.
+  if (typeof claims.sub !== "string" || !(/^(mailto:|https:)/.test(claims.sub) || claims.sub === expectedAud)) return { ok: false, reason: "bad_sub" };
   return { ok: true, sub: claims.sub, exp: claims.exp };
 }
 
@@ -211,7 +214,11 @@ export function allowedPushEndpoint(endpoint: string, extraOrigin?: string): boo
   } catch {
     return false;
   }
-  if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+  if (u.username || u.password) return false;
+  // `extraOrigin` is the test Worker's own APP_ORIGIN (its fake push service; never set on the
+  // live Worker, notify.ts testPushOrigin). Matched exactly, scheme and port included, so the
+  // local copy on the Spark (http://127.0.0.1:<port>, Release 2) can use its own sink too.
   if (extraOrigin && u.origin === extraOrigin) return true;
+  if (u.protocol !== "https:" || u.port) return false;
   return PUSH_HOSTS.some((re) => re.test(u.hostname));
 }

@@ -13,7 +13,8 @@ test("R1-12: npm run test:api never writes the live D1 by default", () => {
   const pkg = JSON.parse(readFileSync(join(APP_DIR, "package.json"), "utf8"));
   assert.match(pkg.scripts["test:api"], /--no-write\b/);
   const src = readFileSync(join(APP_DIR, "test", "api.test.ts"), "utf8");
-  assert.match(src, /const WRITE = process\.argv\.includes\("--write-live"\) && !process\.argv\.includes\("--no-write"\);/);
+  // Release 2: `!LOCAL && ` in front (the local copy never writes; test/unit/local-mode.test.ts).
+  assert.match(src, /const WRITE = (!LOCAL && )?process\.argv\.includes\("--write-live"\) && !process\.argv\.includes\("--no-write"\);/);
   assert.doesNotMatch(src, /VALUES \('status_line', '\$\{statusLine\}'/, "the status line is never pasted into SQL unescaped");
 });
 
