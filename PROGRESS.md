@@ -1,5 +1,91 @@
 # PROGRESS: the Confidence app
 
+## Release 2 (local test run): the calendar and fix round 1 (LIVE, 27 September 2026, builder)
+
+**Result: live.** The full run was green on a local copy on the Spark, the three new specs were green on
+the Cloudflare test site, then the live deploy: version **9c698883-98b2-41b3-87ee-7f44b88cc28d** (18:35 UTC),
+health ok with both models online on the first check. Rollback kept: `node ops/wrangler.mjs rollback
+7931aa83-dc8b-45b5-b951-584d7e473eaa` (Release 1; not needed).
+
+**Step 1, the local copy (commit 1fd274a, `Tests: a local mode against a local D1 on the Spark`):**
+`ops/local.mjs` (`setup` / `start` / `stop` / `sql`): the `[env.test]` Worker under `wrangler dev --local` on
+http://localhost:8799 (listening on 127.0.0.1 only, 8 GB scope cap), a local D1 (`.wrangler/local-test`, every
+migration 0001-0012 and `test/seed-test.sql`, `llm_base_url` = the gateway on 127.0.0.1:8084), `.dev.vars` from
+`~/ethan/secrets` (the TEST Worker's secret names; chmod 600; never printed; no mail key), wrangler always run
+with no Cloudflare token. The API suite's `--local` and the e2e's `E2E_LOCAL=1` send every TEST D1 query to the
+local D1; the defaults are unchanged. README "The local copy on the Spark" has the commands.
+
+Deviations, each needed for the local copy (all in 1fd274a):
+- **`localhost`, not `127.0.0.1`:** in the first local e2e 12 of 21 failed; 11 passed once the address was `localhost` (the 12th was part-e, below): the `sid` cookie is Secure,
+  and Playwright's API requests do not send a Secure cookie over http to `127.0.0.1` (a probe: 401), but do to
+  `localhost` (200); the browser itself sends it to both.
+- **`src/lib/push.ts`, test path only:** the test Worker's own sink origin now matches exactly with its scheme and
+  port, and the sink's VAPID check accepts a subject equal to its own origin, so the local copy's http sink works
+  (the first local suite had 13 push checks fail on `http:` and `bad_sub`). The live Worker has no
+  `TEST_MAGIC_BYPASS`, so neither path exists there; the TEST Worker's origin is https with no port, so it behaves
+  as before. Unit tests added (`phase5.test.ts`).
+- **Owner dashboard:** the TEST Worker's `ADMIN_DASHBOARD_HASH` has no file on the Spark, so `.dev.vars` gets the
+  hash of a random password nobody knows (same "wrong password" answers; the right-password checks stay skipped,
+  as on the TEST Worker).
+- **The request-log check** (`d1` for `GET /api/plan/today`) reads `log/local-worker.log` under `--local`
+  instead of `wrangler tail`.
+- The suite's read-only looks at live (health, secret names, the live exercise count, the live push-sink 404) still
+  ran from the local runs; nothing wrote to the live or the test D1.
+
+**Test-only failures found and fixed (all in 1fd274a; the calendar and fix-round-1 specs had never run before):**
+- `web/e2e/calendar.spec.ts` counted every tap row on Today, the quests table's too (3 tasks + 3 quests = 6):
+  now only the day's own table.
+- `web/e2e/part-e.spec.ts` expected four links in the Menu sheet; fix round 1 (R1-13) added "Sign in":
+  now the four numbered links, and "Sign in" checked on its own.
+- API suite R1-14 assumed the invite's owner had a name or username; user X has neither: the check now
+  proves "valid, name null" first, then gives X a username and checks the name (one check more).
+- API suite "http endpoint → 400" under `--local`: the sink itself is http there, so an http push host
+  (`http://fcm.googleapis.com/...`) stands in.
+No product failure was found.
+
+**Step 2, the full run on the local copy (all on 1fd274a, `git status` clean, fresh local D1):**
+1. `git log --oneline -12`: 1fd274a Tests: local mode, d96504e, f6749fd, 1964cb2, 3104316, b837a5f, e702d7c,
+   e35c356 (fix round 1), 87486c1 (calendar merge), 6134a76 (Release), a6e11e2, c29b93a.
+2. `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **142 tests, 141 pass, 0 fail,
+   1 skipped** (the BACKEND-SPEC skip); web `npm test` **132 pass, 0 fail**; `check-style` **0 hits** (232 files).
+3. API suite, three runs in a row (`--local --url http://localhost:8799 --no-write --phase R2-local`):
+   - `Phase R2-local: 799 checks passed, 0 failed, 3 skipped   (518 s)` (17:31-17:40 UTC)
+   - `Phase R2-local: 799 checks passed, 0 failed, 3 skipped   (601 s)` (17:40-17:50)
+   - `Phase R2-local: 799 checks passed, 0 failed, 3 skipped   (720 s)` (17:50-18:02)
+   Skipped: the three owner-password checks (DASHBOARD_PASSWORD not set).
+4. `npm run e2e` (`E2E_LOCAL=1 E2E_BASE_URL=http://localhost:8799`, Playwright in an 8 GB scope):
+   **`21 passed (30.6m)`** (18:02-18:33 UTC), calendar, calendar-landing and fix-round-1 included; "test D1 users
+   left from this run: 0". Logs: `log/r2-local-*.log`.
+
+**Step 3, the Cloudflare test site:** `npm run deploy:test` → version **adfd697a-9910-49b6-b79f-2ca83b18988b**;
+`/api/health` `{"ok":true,...,"db":"ok","text_model":"online","vision_model":"online"}`. Then
+`calendar.spec.ts`, `calendar-landing.spec.ts`, `fix-round-1.spec.ts` against
+https://confidence-test.ethannikhil661.workers.dev: **`4 passed (1.7m)`**, no allowance errors. The page there
+answers `X-Frame-Options: DENY` and `frame-ancestors 'none'` (R1-28's `_headers`, first seen on Cloudflare).
+
+**Step 4, live:**
+1. `d1 migrations list confidence --remote`: "No migrations to apply!" (0001-0012 applied; none new since 6134a76).
+2. Running before: **7931aa83-dc8b-45b5-b951-584d7e473eaa** (100%). `npm run deploy` → **9c698883-98b2-41b3-87ee-7f44b88cc28d**.
+3. `/api/health` at 18:35:29 UTC, first try: `{"ok":true,"version":"0.7.0","db":"ok","r2":"not_used","text_model":"online","vision_model":"online"}`.
+4. Read only (`node web/scripts/live2-check.mjs`; any non-GET to `/api` would have been stopped; the pages made
+   only `GET /api/quiz`): Terms (updated 2026-09-27) has no "invite only"; Privacy (2026-09-27) names Google Apps
+   Script; the landing page at 390 and 1440 shows the sample day row (7 days, "Sunday 27 September, today, 4 of 6
+   done", "4 of 6 done · 67%", 110 / 155 XP), no sideways scroll; the page answers `X-Frame-Options: DENY`;
+   `/start` → `/start/1`, "Question 1 of 20", "Are you 18 or older?". Screenshots `web/shots/live2/`
+   (`landing-390.png`, `landing-1440.png`, `landing-day-390.png`, `landing-day-1440.png`, `start-390.png`), looked
+   at. (In `landing-day-390.png` the sticky top bar covers the week label: the crop scrolled under the bar; the
+   page itself is right.) No sign-up, sign-in or code request on live; no suite or e2e against live.
+
+**Clean-up:** the local Worker stopped by its PID (3106238 and the 5 processes it started; port 8799 free);
+`.dev.vars` moved to `attic/release2-local-2026-09-27/` (git-ignored, chmod 600); the trial local D1 moved to
+`log/local-d1-trials-2026-09-27/`, the final one left in `.wrangler/local-test` (both git-ignored);
+`log/phase.json` set back to F. `API.md` regenerated from the last local run (138 routes, 0 gaps; its examples
+are from the local copy).
+
+**Not verified:** a real phone; real mail (nothing was sent); that the local copy equals Cloudflare in every way
+(the three specs on the test site and the live look above are the Cloudflare proof); the whole suite and e2e on
+the TEST Worker itself (not run: its D1 allowance).
+
 ## Fix round 1: calendar merged, bug hunt round 1 fixed (27 September 2026, builder; BUGHUNT-2026-09-26-round-1.md)
 
 **Result: done in code and tests; nothing deployed.** The calendar branch is merged into `master`

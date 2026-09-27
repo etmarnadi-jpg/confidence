@@ -16,7 +16,7 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | Sends mail | yes: sign-in codes through Ethan's Gmail script (`GMAIL_SCRIPT_URL` + `GMAIL_SCRIPT_SECRET` on since 27 Sep 2026 02:46 UTC), Resend as the fallback and for everything else | never (no Resend key, no `GMAIL_SCRIPT_*`) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
 | Sign-in code pepper | `CODE_PEPPER` (on since 27 Sep 2026 02:43 UTC, the release) | `CODE_PEPPER` (on since 26 Sep 2026) |
-| Live code | Parts A-E + Fix 3, commit a6e11e2, deployed 27 Sep 2026 02:43 UTC (version d121c4f1-2059-4b08-b474-b4957b72c6cb; the two Gmail `secret put`s then made 032f6d65… and 7931aa83-dc8b-45b5-b951-584d7e473eaa, same code). Migration 0012 applied to the live D1. Rollback to the old code: `node ops/wrangler.mjs rollback 147ec444-7e3e-43c6-ae24-90c269e09495` (see PROGRESS "Release") | Parts A-E + Fix 3 (a6e11e2, version 06ac8b54…, 27 Sep 2026) |
+| Live code | **Release 2** (the calendar + fix round 1 + the local-mode commit), commit 1fd274a, deployed 27 Sep 2026 18:35 UTC, version 9c698883-98b2-41b3-87ee-7f44b88cc28d (checked first on the local copy, then on the test Worker; PROGRESS "Release 2"). No new migration (the live D1 has 0001-0012). Rollback to Release 1: `node ops/wrangler.mjs rollback 7931aa83-dc8b-45b5-b951-584d7e473eaa` (Parts A-E + Fix 3, a6e11e2, with the Gmail secrets) | Release 2 (1fd274a, version adfd697a-9910-49b6-b79f-2ca83b18988b, 27 Sep 2026 18:33 UTC) |
 
 - Status: https://confidence.etmarnadi.workers.dev/status (plain text, the last test run)
 - Health: https://confidence.etmarnadi.workers.dev/api/health
@@ -37,7 +37,8 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 - No framing (fix round 1, R1-28): every Worker answer carries `X-Frame-Options: DENY` and
   `Content-Security-Policy: frame-ancestors 'none'` (`src/app.ts`); the pages get the same two
   from `web/public/_headers`, which Workers Static Assets reads (it is never served, and the
-  service worker never precaches it). Not yet seen on Cloudflare (first release after 27 Sep).
+  service worker never precaches it). Seen on Cloudflare since Release 2 (27 Sep 2026): the page
+  answers `X-Frame-Options: DENY` on the test and the live Worker.
 
 ## Before any command
 
@@ -85,7 +86,7 @@ and never go into the repo, a log or a message.
 |---|---|---|
 | **deploy** | `npm run deploy` | `npm run deploy:test` |
 | **migrate** | `npm run migrate` | `npm run migrate:test` |
-| **test** | — (the suite refuses the live URL: it would send real mail) | `npm test -- --url https://confidence-test.ethannikhil661.workers.dev` |
+| **test** | — (the suite refuses the live URL: it would send real mail) | `npm test -- --url https://confidence-test.ethannikhil661.workers.dev` (or the local copy, see "The local copy on the Spark") |
 | **logs** | `npm run logs` | `npm run logs:test` |
 | **seed** | `npm run seed` | `npm run seed:test` (+ `npm run test:seed` for the test invite codes: dead codes the suite checks never block sign-up) |
 
@@ -283,11 +284,11 @@ colour around it; Vite gives it a hashed name, so the service worker precaches e
 top bar: symbol and word from 561 px, the symbol alone from 390 to 560 px, and under 390 px the mark
 moves to the end of the Menu sheet (the bar has no room; widths in `AivorMark.css`).
 
-## The calendar: the day row (K, 26-27 Sep 2026, not live yet)
+## The calendar: the day row (K, 26-27 Sep 2026, live since Release 2, 27 Sep 2026 18:35 UTC)
 
 Spec: `../CALENDAR-SPEC-2026-09-26.md`. Built in the worktree `~/ethan/critique-clone/app-calendar`
-(branch `calendar`) while the sign-in release used `app/`; step K1 checked it without the Worker,
-step K2 runs the suite and e2e on the TEST Worker. Not deployed anywhere yet.
+(branch `calendar`, merged into `master` as 87486c1); checked by the full suite and e2e on the local
+copy and by its e2e specs on the TEST Worker (PROGRESS "Release 2").
 
 - **Today** (`/app`): seven days, Monday to Sunday, at the top of the task tile
   (`web/src/components/DayRow.tsx`, a tab list: "Tuesday 22 September, 3 of 6 done"; arrow keys,
@@ -314,6 +315,42 @@ step K2 runs the suite and e2e on the TEST Worker. Not deployed anywhere yet.
   the API suite's "calendar K" sections, `web/e2e/calendar.spec.ts` and `calendar-landing.spec.ts`
   (in `npm run e2e`), and `node web/scripts/k-shots.mjs <preview url> web/shots/k` (sample-mode
   screenshots and the phone measurements from a local `vite preview` of `web/dist-test`).
+
+## The local copy on the Spark (Release 2, 27 Sep 2026)
+
+The whole test run without spending the TEST account's D1 allowance (one API suite writes about
+20,000 of its 100,000 rows a day, one e2e about 5,400): the test Worker (`[env.test]`, the test
+build `web/dist-test`) under `wrangler dev --local`, with a **local D1** (a SQLite file in
+`.wrangler/local-test`) and the models straight from the gateway on 127.0.0.1:8084 (no tunnel).
+No mail can leave (no Resend key, no `GMAIL_SCRIPT_*`). `ops/local.mjs` does it all and runs
+wrangler **with no Cloudflare token**, so nothing it does can reach the test or the live D1.
+
+```sh
+cd ~/ethan/critique-clone/app && export PATH="$HOME/.local/bin:$PATH"
+node ops/local.mjs setup        # .dev.vars from ~/ethan/secrets (chmod 600, git-ignored), every migration
+                                #   + test/seed-test.sql into the local D1, llm_base_url = the gateway
+node ops/local.mjs start        # builds web/dist-test, starts the Worker on http://localhost:8799
+                                #   (listens on 127.0.0.1 only; 8 GB cap; log/local-worker.log; PID file)
+node test/api.test.ts --local --url http://localhost:8799 --no-write     # the API suite (~9-12 min)
+(cd web && E2E_LOCAL=1 E2E_BASE_URL=http://localhost:8799 npm run e2e)  # every spec (~31 min)
+node ops/local.mjs sql "SELECT COUNT(*) AS n FROM users"                  # look into the local D1
+node ops/local.mjs stop         # stops that Worker by its exact PID (and the workerd it started)
+```
+
+- **Why `localhost`, not `127.0.0.1`:** the `sid` cookie is Secure; the browser sends it over plain
+  http to both, but Playwright's API requests (`ctx.request`) only to `localhost` (measured).
+- **Guards:** `--local` refuses a remote URL and `--write-live`; a local URL without `--local` is
+  refused (its D1 is the local one). `E2E_LOCAL=1` goes only with a local `E2E_BASE_URL`, and a
+  local address only with `E2E_LOCAL=1`. Without the switches everything is as before.
+  `test/unit/local-mode.test.ts` checks these.
+- **What differs from the TEST Worker:** the request-log check (`d1` per request) reads
+  `log/local-worker.log` instead of `wrangler tail`; the owner dashboard's hash is of a random
+  password (the TEST Worker's hash has no file here; the right-password checks stay skipped as
+  there); the fake push service lives on `http://localhost:8799` (the test Worker's own origin is
+  allowed with its scheme and port, `src/lib/push.ts`; the live Worker has no such path). The
+  suite's read-only looks at the live Worker (health, secret names, the exercise count, no fake
+  push service there) still run.
+- Put `.dev.vars` away after a run (Release 2 moved it to `attic/release2-local-2026-09-27/`).
 
 ## Free-plan budgets (Phase A)
 
