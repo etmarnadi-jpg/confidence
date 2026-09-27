@@ -1,6 +1,6 @@
 // Part C, 26 Sep 2026 (SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 section C): sign-in codes go out
 // through Ethan's Gmail script when GMAIL_SCRIPT_URL and GMAIL_SCRIPT_SECRET are both set;
-// Resend is the fallback (not set, or the script fails or times out). The network is faked
+// Resend is the fallback (not set, or the script clearly fails; since Fix 3 a time-out counts as sent). The network is faked
 // here: every fetch is caught below, nothing leaves the machine. Also: the test-Worker path
 // is unchanged (no mail sent, the code only in the body with the bypass header), and
 // tools/gmail-sender.gs itself is run with Google's services faked.
@@ -18,7 +18,7 @@ const outfile = join(APP_DIR, "log", "part-c.bundle.mjs");
 await build({
   stdin: {
     contents: `export { app } from "./src/app.ts";
-      export { sendSignInCode, sendViaGmailScript, gmailScriptReady, GMAIL_SCRIPT_TIMEOUT_MS } from "./src/lib/email.ts";`,
+      export { sendSignInCode, sendViaGmailScript, gmailScriptReady, scriptClearlyFailed, GMAIL_SCRIPT_TIMEOUT_MS } from "./src/lib/email.ts";`,
     resolveDir: APP_DIR,
     loader: "ts",
   },
@@ -40,8 +40,17 @@ const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefine
 
 type Call = { url: string; body: any; headers: Record<string, string>; redirect?: string };
 const calls: Call[] = [];
-/** What the fake Google script does next: answer with JSON, a status, an HTML page, throw, or hang until the timeout. */
-let script: { kind: "ok" } | { kind: "refuse" } | { kind: "status"; status: number } | { kind: "html" } | { kind: "throw" } | { kind: "hang" } = { kind: "ok" };
+/** What the fake Google script does next: answer with JSON, a status, an HTML page, throw, hang
+ * until the timeout, answer 200 and then hang in the body, or answer 200 and cut the body off. */
+let script:
+  | { kind: "ok" }
+  | { kind: "refuse" }
+  | { kind: "status"; status: number }
+  | { kind: "html" }
+  | { kind: "throw" }
+  | { kind: "hang" }
+  | { kind: "slow-body" }
+  | { kind: "cut-body" } = { kind: "ok" };
 let resendStatus = 200;
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -71,6 +80,28 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
             reject(s.reason);
           });
         });
+      case "slow-body":
+      case "cut-body": {
+        // Google answered 200 (the script has run); the body then never finishes (and errors
+        // with the timeout, as a real fetch body does) or breaks off.
+        const s = init?.signal;
+        const cut = script.kind === "cut-body";
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"ok":tr'));
+            if (cut) {
+              setTimeout(() => c.error(new TypeError("terminated")), 5);
+              return;
+            }
+            const hold = setTimeout(() => c.error(new Error("fake Google body hung past 30 s")), 30_000);
+            s?.addEventListener("abort", () => {
+              clearTimeout(hold);
+              c.error(s.reason);
+            });
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+      }
     }
   }
   if (url === RESEND) {
@@ -187,19 +218,59 @@ test("Part C: a script that never answers is given up on (timeout), without wait
   assert.ok(Date.now() - t0 < 2000, `gave up quickly: ${Date.now() - t0} ms`);
 });
 
-test("Part C: the script times out on a real sign-in → Resend within the 8 s limit", async () => {
+// ---------------------------------------------------------------- Fix 3: a slow script counts as sent
+
+test("Fix 3: the Worker waits 20 s for the script; only a time-out or a cut-off reply counts as sent", () => {
+  assert.equal(m.GMAIL_SCRIPT_TIMEOUT_MS, 20_000);
+  for (const e of ["timeout", "cut_off"]) assert.equal(m.scriptClearlyFailed(e), false, e);
+  for (const e of ["network", "http_500", "http_403", "unreadable", "refused"]) assert.equal(m.scriptClearlyFailed(e), true, e);
+});
+
+test("Fix 3: the script times out → answered as sent, logged gmail_timeout, Resend not tried", async () => {
+  for (const env of [{ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, { ...base, ...withScript }]) {
+    reset();
+    script = { kind: "hang" };
+    const from = logs.length;
+    const r = await m.sendSignInCode(env, TO, CODE, 60);
+    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL], "no Resend");
+    const line = logs.slice(from).find((l) => l.includes('"email":"gmail_timeout"'));
+    assert.ok(line, "a gmail_timeout line");
+    assert.match(line!, /"counted_as":"sent".*"fallback":"none"/);
+    assertCleanLogs(from);
+  }
+});
+
+test("Fix 3: Google answers 200 and the reply then times out or is cut off → sent, no Resend", async () => {
+  for (const [kind, word] of [["slow-body", "timeout"], ["cut-body", "cut_off"]] as const) {
+    reset();
+    script = { kind };
+    assert.deepEqual(await m.sendViaGmailScript(withScript, TO, "012345 is your Confidence code", "x", 60), { ok: false, error: word });
+    reset();
+    script = { kind };
+    const from = logs.length;
+    const r = await m.sendSignInCode({ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, TO, CODE, 60);
+    assert.deepEqual(r, { ok: true }, kind);
+    assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL], `${kind}: no Resend`);
+    assert.ok(logs.slice(from).some((l) => l.includes(`"email":"gmail_${word}"`)), kind);
+    assertCleanLogs(from);
+  }
+});
+
+test("Fix 3: a script that answers inside the wait is not cut short (a slow Google, 150 ms of a 2 s wait)", async () => {
   reset();
-  script = { kind: "hang" };
-  assert.equal(m.GMAIL_SCRIPT_TIMEOUT_MS, 8000);
-  const from = logs.length;
-  const t0 = Date.now();
-  const r = await m.sendSignInCode({ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, TO, CODE);
-  const ms = Date.now() - t0;
-  assert.equal(r.ok, true);
-  assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL, RESEND]);
-  assert.ok(ms >= 7900 && ms < 9500, `waited about 8 s for Google: ${ms} ms`);
-  assert.ok(logs.slice(from).some((l) => l.includes('"reason":"timeout"') && l.includes('"fallback":"resend"')));
-  assertCleanLogs(from);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    await new Promise((r) => setTimeout(r, 150));
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const r = await m.sendSignInCode({ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, TO, CODE, 2000);
+    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 // ---------------------------------------------------------------- through the whole Worker
@@ -239,6 +310,22 @@ test("Part C: live-style Worker with the script → POST /api/auth/code mails th
   const v = await req(env, "/api/auth/code/verify", { email: to, code });
   assert.equal(v.status, 200, v.text);
   assert.equal(v.json.user.email, to);
+});
+
+test("Fix 3: live-style Worker, the script never answers → POST /api/auth/code says sent after the full 20 s wait, no Resend", async () => {
+  reset();
+  script = { kind: "hang" };
+  const { d1 } = fakeD1(APP_DIR);
+  const env = { DB: d1, ...base, ...withScript, RESEND_API_KEY: "re_unit" };
+  const from = logs.length;
+  const t0 = Date.now();
+  const r = await req(env, "/api/auth/code", { email: "slow-google@example.test" });
+  const ms = Date.now() - t0;
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { sent: true, expires_in_seconds: 900, resend_after_seconds: 60 });
+  assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL], "no Resend");
+  assert.ok(ms >= 19_900 && ms < 22_000, `waited about 20 s for Google: ${ms} ms`);
+  assert.ok(logs.slice(from).some((l) => l.includes('"email":"gmail_timeout"')));
 });
 
 test("Part C: live-style Worker, script and Resend both fail → 503 email_failed, the 60 s wait lifted", async () => {

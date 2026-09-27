@@ -6,7 +6,9 @@
 //
 //   node ops/gmail-script-check.mjs <address>
 //
-// Prints one line: "works (N emails left today)" or "does not work: <reason>".
+// Prints one line: "works in N.N s (N emails left today)" or "does not work: <reason>".
+// Fix 3 (27 Sep 2026): it waits 20 s, as the Worker does; a time-out there counts as sent,
+// so here it says "no answer in 20 s" and asks to look in the inbox.
 // Free (Ethan's own Gmail allowance: 1 of 100 a day). Never run it in a loop.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -32,6 +34,8 @@ if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
   process.exit(1);
 }
 
+const began = Date.now();
+const took = () => `${((Date.now() - began) / 1000).toFixed(1)} s`;
 let res;
 try {
   res = await fetch(url, {
@@ -48,10 +52,20 @@ try {
     signal: AbortSignal.timeout(20_000),
   });
 } catch (err) {
-  console.log(`does not work: no answer from Google (${err?.name ?? "error"})`);
+  if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+    console.log("not proven: no answer from Google in 20 s (it may still have sent; the Worker counts this as sent). Look in the inbox.");
+  } else {
+    console.log(`does not work: no answer from Google (${err?.name ?? "error"})`);
+  }
   process.exit(1);
 }
-const text = await res.text();
+let text;
+try {
+  text = await res.text();
+} catch (err) {
+  console.log(`not proven: Google answered ${res.status} and the reply was cut off after ${took()} (${err?.name ?? "error"}). Look in the inbox.`);
+  process.exit(1);
+}
 let said = null;
 try {
   said = JSON.parse(text);
@@ -67,4 +81,4 @@ if (said.ok !== true) {
   console.log(`does not work: the script said "${String(said.error ?? "").split(to).join("<address>").slice(0, 200)}"`);
   process.exit(1);
 }
-console.log(`works (${said.left ?? "?"} emails left today)`);
+console.log(`works in ${took()} (${said.left ?? "?"} emails left today)`);

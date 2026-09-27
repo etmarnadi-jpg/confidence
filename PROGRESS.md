@@ -1,5 +1,29 @@
 # PROGRESS: the Confidence app
 
+## Fix 3: a slow Gmail script counts as sent, Resend only when it clearly failed (27 September 2026, builder)
+
+**Result: done in code and unit tests; not deployed** (no deploy was allowed; the live Worker runs the old code until
+the next approved live deploy).
+
+- **Why:** Ethan's Gmail script is up and proven (two check emails, 26 Sep 20:31-20:32 UTC). Google's reply takes
+  4.9 s to over 20 s (the script itself under 2 s). At 8 s the Worker gave up and tried Resend, which reaches only
+  Ethan: a stranger could get the code and still read "could not send".
+- **Changed, `src/lib/email.ts`:** `GMAIL_SCRIPT_TIMEOUT_MS` 8 s → 20 s. `sendViaGmailScript` now also tells a reply
+  that timed out or broke off after Google's 200 (`timeout`, `cut_off`) from the rest. `sendSignInCode`: on
+  `timeout`/`cut_off` it answers sent and logs `{"email":"gmail_timeout","via":"gmail_script","counted_as":"sent",
+  "fallback":"none"}` (or `gmail_cut_off`), with no Resend, with or without a Resend key; Resend is tried once only
+  on `network` (no answer at all), `http_<non-2xx>`, `unreadable` (a Google page, not the script's JSON) or
+  `refused` (`ok: false`). `scriptClearlyFailed()` holds that rule.
+- **Tests, `test/unit/part-c.test.ts`** (15, network faked, no mail): the 8 s test replaced; new: the 20 s constant
+  and the rule; a time-out → sent, `gmail_timeout`, no Resend (with and without a Resend key); a 200 whose body then
+  times out or is cut off → sent, no Resend; a slow answer inside the wait is not cut short; the whole Worker's
+  `POST /api/auth/code` with a script that never answers → 200 `sent: true` after 20.0 s, no Resend. The old cases
+  (refused, 500, 403, a Google page, network → Resend once) still pass. A mutation (every failure to Resend) fails 4
+  of the new tests.
+- **`ops/gmail-script-check.mjs`:** prints how long Google took; a time-out or cut-off says "not proven, look in the
+  inbox". Not run (it sends real mail).
+- No `GMAIL_SCRIPT_*` secret was put on either Worker.
+
 ## Fix 2: the tunnel heals itself (27 September 2026, builder)
 
 **Result: done.** The heal timer is on; one fault test passed: the test and live Workers said both models online

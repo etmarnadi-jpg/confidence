@@ -207,9 +207,14 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   `GMAIL_SCRIPT_SECRET` are **both** set, it posts the code email to Ethan's own Google Apps
   Script (`tools/gmail-sender.gs`), which sends it from his Gmail: free, no domain, any inbox,
   100 recipients a day. Subject `123456 is your Confidence code`, plain text, no links.
-- Fallback: if either secret is missing, Resend as before. If the script fails in any way
-  (no answer in 8 s, `GMAIL_SCRIPT_TIMEOUT_MS`; a network error; a non-200; a page that is
-  not the script's JSON; the script saying `ok: false`), the same email is tried once through
+- **A slow script counts as sent (Fix 3, 27 Sep 2026):** the Worker waits up to **20 s**
+  (`GMAIL_SCRIPT_TIMEOUT_MS`; Google's reply time was measured from 4.9 s to over 20 s, the script
+  itself under 2 s). No answer in time, or a reply cut off after Google's 200, is answered as sent
+  and logged `gmail_timeout` (or `gmail_cut_off`), with **no** Resend: the script has most likely
+  sent it, and Resend would only tell a stranger "could not send".
+- Fallback: if either secret is missing, Resend as before. Only when the script **clearly did not
+  send** (no answer at all: a network error before any reply; a non-2xx; a page that is not the
+  script's JSON; the script saying `ok: false`) is the same email tried once through
   Resend. If that fails too (or there is no Resend key), `POST /api/auth/code` answers 503
   `email_failed` and lifts the 60 s wait. Resend on `onboarding@resend.dev` reaches only
   Ethan's own inbox, so **until the script is up only Ethan's inbox gets codes**.

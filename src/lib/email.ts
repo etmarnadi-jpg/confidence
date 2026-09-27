@@ -40,17 +40,38 @@ export async function sendEmail(env: Env, to: string, subject: string, text: str
   }
 }
 
-/** Part C: how long the Worker waits for Ethan's Gmail script before giving up on it
- * and trying Resend. Google's script service usually answers in 1-3 s (a cold start a
- * few more); 8 s keeps a slow Google from holding the sign-in page. */
-export const GMAIL_SCRIPT_TIMEOUT_MS = 8_000;
+/** How long the Worker waits for Ethan's Gmail script. Part C had 8 s; Fix 3 (27 Sep 2026)
+ * made it 20 s: Google's reply time was measured from 4.9 s to over 20 s while the script
+ * itself runs in under 2 s, so at 8 s a stranger could get the code and still be told
+ * "could not send". A time-out now counts as sent (see sendSignInCode). */
+export const GMAIL_SCRIPT_TIMEOUT_MS = 20_000;
 
 /** Part C: the Gmail route is used only when both secrets are set (URL and shared secret). */
 export function gmailScriptReady(env: Pick<Env, "GMAIL_SCRIPT_URL" | "GMAIL_SCRIPT_SECRET">): boolean {
   return Boolean(env.GMAIL_SCRIPT_URL?.trim() && env.GMAIL_SCRIPT_SECRET?.trim());
 }
 
-export type ScriptResult = { ok: true; left?: number } | { ok: false; error: string };
+/**
+ * Why the script call did not come back with `ok: true`:
+ * - `network`: no answer at all (the request never got through), `http_<status>`: a non-2xx,
+ *   `unreadable`: a 200 that is a Google page, not the script's JSON (the script never ran),
+ *   `refused`: the script said `ok: false`. Each of these clearly did not send.
+ * - `timeout`: no full answer inside the wait; `cut_off`: Google answered 200 and the reply was
+ *   then cut off. Google may well have sent (the script runs before Google answers), so these
+ *   are counted as sent.
+ */
+export type ScriptError = "network" | `http_${number}` | "unreadable" | "refused" | "timeout" | "cut_off";
+export type ScriptResult = { ok: true; left?: number } | { ok: false; error: ScriptError };
+
+/** Fix 3: only these mean the script clearly did not send, so only these go on to Resend. */
+export function scriptClearlyFailed(error: ScriptError): boolean {
+  return error !== "timeout" && error !== "cut_off";
+}
+
+const isTimeout = (err: unknown) => {
+  const name = err instanceof Error || (typeof DOMException !== "undefined" && err instanceof DOMException) ? (err as Error).name : "";
+  return name === "TimeoutError" || name === "AbortError";
+};
 
 /**
  * Part C (ported from the Bible site's sendViaGmailScript, auth-core.mjs): one email
@@ -81,16 +102,22 @@ export async function sendViaGmailScript(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    const name = err instanceof Error ? err.name : "";
-    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "timeout" : "network" };
+    return { ok: false, error: isTimeout(err) ? "timeout" : "network" };
   }
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     return { ok: false, error: `http_${res.status}` };
   }
+  let raw: string;
+  try {
+    raw = await res.text();
+  } catch (err) {
+    // Google answered 200 (the script has run by then), and the reply did not finish.
+    return { ok: false, error: isTimeout(err) ? "timeout" : "cut_off" };
+  }
   let said: { ok?: unknown; left?: unknown };
   try {
-    said = JSON.parse((await res.text()).slice(0, 2000));
+    said = JSON.parse(raw.slice(0, 2000));
   } catch {
     // A Google sign-in page or an error page, not the script's JSON.
     return { ok: false, error: "unreadable" };
@@ -104,20 +131,29 @@ export async function sendViaGmailScript(
  * first). The one function every sign-in code goes through.
  *
  * Part C: when GMAIL_SCRIPT_URL and GMAIL_SCRIPT_SECRET are both set, the code goes out
- * through Ethan's Gmail script first. If that fails for any reason (no answer in 8 s,
- * network, an error page, the script refusing), the same email is tried once through
- * Resend, so nobody is worse off than before part C (Resend on onboarding@resend.dev
- * reaches only Ethan's own inbox). Without the two secrets: Resend only, as before.
+ * through Ethan's Gmail script first. Without the two secrets: Resend only, as before.
  * On the test Worker none of these secrets exist, so nothing is sent (skipped).
  * Only sign-in codes use the script: its 100-a-day allowance is kept for them.
+ *
+ * Fix 3 (27 Sep 2026): the Worker waits up to 20 s for the script. When the answer does
+ * not come in time (or is cut off after Google's 200), the code is counted as SENT and
+ * the log says `gmail_timeout` (or `gmail_cut_off`); Resend is not tried, because the script
+ * has most likely sent it already, and Resend on onboarding@resend.dev reaches only Ethan,
+ * so a stranger would get the code and still read "could not send". Resend is tried once
+ * only when the script clearly did not send: no answer at all (network), a non-2xx, a
+ * Google page instead of the script's JSON, or the script saying `ok: false`.
  */
-export async function sendSignInCode(env: Env, to: string, code: string): Promise<EmailResult> {
+export async function sendSignInCode(env: Env, to: string, code: string, scriptTimeoutMs: number = GMAIL_SCRIPT_TIMEOUT_MS): Promise<EmailResult> {
   const subject = codeSubject(code);
   const text = codeText(code);
   if (gmailScriptReady(env)) {
-    const viaScript = await sendViaGmailScript(env, to, subject, text);
+    const viaScript = await sendViaGmailScript(env, to, subject, text, scriptTimeoutMs);
     if (viaScript.ok) {
       console.log(JSON.stringify({ email: "sent", via: "gmail_script", subject: "sign-in code", left: viaScript.left ?? null }));
+      return { ok: true };
+    }
+    if (!scriptClearlyFailed(viaScript.error)) {
+      console.log(JSON.stringify({ email: `gmail_${viaScript.error}`, via: "gmail_script", counted_as: "sent", subject: "sign-in code", fallback: "none" }));
       return { ok: true };
     }
     console.log(JSON.stringify({ email: "failed", via: "gmail_script", reason: viaScript.error, subject: "sign-in code", fallback: env.RESEND_API_KEY ? "resend" : "none" }));
