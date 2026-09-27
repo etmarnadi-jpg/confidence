@@ -64,19 +64,29 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     // View → edit: the first task of the first slot with two or more tasks.
     let p = await plan(page);
     // (A breathing task's title opens /app/breathe since Phase D, not the sheet.)
-    const firstOf = (s: string) => [...(p.slots[s] ?? [])].sort((a, b) => a.position - b.position)[0];
-    const slot = ["morning", "afternoon", "evening"].find((s) => (p.slots[s] ?? []).length >= 2 && firstOf(s)!.kind !== "breathing")!;
-    const first = [...p.slots[slot]!].sort((a, b) => a.position - b.position)[0]!;
+    // Release 3 check (27 Sep 2026): the model's plan does not always put a non-breathing task
+    // first in a slot, so take the first non-breathing task that is not last in its slot.
+    const sorted = (s: string) => [...(p.slots[s] ?? [])].sort((a, b) => a.position - b.position);
+    let slot = "";
+    let idx = -1;
+    for (const s of ["morning", "afternoon", "evening"]) {
+      const i = sorted(s).findIndex((t, j, arr) => j < arr.length - 1 && t.kind !== "breathing");
+      if (i >= 0) { slot = s; idx = i; break; }
+    }
+    const shape = ["morning", "afternoon", "evening"].map((s) => `${s}: ${sorted(s).map((t) => t.kind).join(",")}`).join("; ");
+    expect(idx, `a non-breathing task that can move down (${shape})`).toBeGreaterThanOrEqual(0);
+    const first = sorted(slot)[idx]!;
     await page.locator(".td-plan button.tt", { hasText: first.title }).first().click();
     await expect(dlg.getByRole("heading", { name: first.title })).toBeVisible();
     await shot(page, "sheet-view-390", problems);
     await dlg.getByRole("button", { name: "Edit" }).click();
-    await expect(dlg.getByRole("button", { name: "Move up" })).toBeDisabled();
+    if (idx === 0) await expect(dlg.getByRole("button", { name: "Move up" })).toBeDisabled();
+    else await expect(dlg.getByRole("button", { name: "Move up" })).toBeEnabled();
     await shot(page, "sheet-edit-390", problems);
     await dlg.getByRole("button", { name: "Move down" }).click();
     await expect(dlg.getByRole("button", { name: "Move up" })).toBeEnabled();
     p = await plan(page);
-    expect([...p.slots[slot]!].sort((a, b) => a.position - b.position)[1]!.id).toBe(first.id);
+    expect(sorted(slot)[idx + 1]!.id).toBe(first.id);
     await dlg.locator("#ts-title").fill("Renamed in the sheet");
     await dlg.getByRole("button", { name: "Save" }).click();
     await expect(dlg.getByRole("heading", { name: "Renamed in the sheet" })).toBeVisible();
@@ -294,9 +304,10 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     // Part A: the magic link's "That link has expired" page is retired (the code screens
     // are shot by part-a.spec.ts into shots/a).
     await page.goto("/start/1");
-    await page.getByRole("radio", { name: "No" }).click();
-    await expect(page.getByText("This app is for adults.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
+    // Final fixes 2/5: question 1 is "How old are you?"; "Under 13" shows the note (Next then
+    // leads to the kind stop screen, tested in final-fixes-2.spec.ts).
+    await page.getByRole("radio", { name: /^Under 13/ }).click({ timeout: 20_000 });
+    await expect(page.getByText("Confidence is for ages 13 and up.")).toBeVisible();
     await shot(page, "quiz-1-no-390", problems);
   } finally {
     await out.close();

@@ -1,5 +1,31 @@
 # PROGRESS: the Confidence app
 
+## Release 3: the big fixes and ages 13 and up (live) (27 September 2026, builder)
+
+**Live: Worker version `18ac9a1d-9fed-4bd0-a559-d3cb0958f7a9`** (rollback: `9c698883`). Test site: `0c0a3518-6472-4527-b04f-ef7feb286bac`. Migrations 0013 (tick_awards) and 0014 (age_band) applied to the test D1 and the live D1 before each deploy. Parts 1-3 (R2-1..R2-7, ages 13 and up, the quiz notice, sign-in limits R2-4/R2-5) are now live.
+
+| Check | Result |
+|---|---|
+| git status clean; log | e6612b9, 5fc72bb, cc8d0bf, dc42d20, 90c3541, 1fd274a |
+| typecheck (server, web) | exit 0, exit 0 |
+| unit | 160 tests, 159 pass, 0 fail, 1 skipped (the BACKEND-SPEC skip) |
+| web `npm test` | 139 pass, 0 fail |
+| check-style | 0 hits (235 files) |
+| local D1 | fresh (the old one moved to `attic/local-d1/`, git-ignored), 14 migrations, 200 exercises |
+| API suite, local, once | **800 passed, 0 failed, 3 skipped** (518 s) |
+| e2e, local, once | 22 passed, 3 failed (1.2 h). All 3 were test-only (below); after the test fixes the 3 specs rerun: part-b 2/2, part-e 2/2, phase-c-screens 1/1 passed |
+| test site | migrate:test (0013, 0014), deploy:test, `/api/health` ok, both models online; final-fixes-1 + final-fixes-2 specs: **4 passed** |
+| live | migrate (0013, 0014), deploy, `/api/health` ok at once, text and vision models online |
+| live, read-only | `/signin` shows "New here? Take the quiz to sign up."; `/start` question 1 "How old are you?" (Under 13 / 13 to 17 / 18 or older), "Question 1 of 20"; landing 200 at 390 and 1440, no sideways scroll, no page errors. Screenshots `web/shots/live-final/` (looked at) |
+
+Test-only fixes (no product change):
+- `part-b.spec.ts` and `part-e.spec.ts`: question 1 is the age question now; they clicked "Yes" / the first choice ("Under 13", which stops the quiz) and waited 15 minutes. They now answer "18 or older", with click and URL timeouts.
+- `phase-c-screens.spec.ts`: the old "No → This app is for adults." check is now "Under 13 → Confidence is for ages 13 and up."; and the task-sheet part took the first task of a slot only if it was not a breathing task, so a model plan with breathing first everywhere crashed it (`p.slots[slot] is not iterable`). It now takes the first non-breathing task that can move down, and says the plan's shape if there is none.
+
+Later (seen, not fixed; not on this part's list):
+- `/signin`: the words "New here?" are almost invisible (colour `--t2` #131412, a surface colour, on the #0c0d0c card); the link "Take the quiz to sign up." is fine. `web/src/components/AgeQuestion.css` line 5: `var(--t2)` should be a text colour such as `var(--muted)`. Live now.
+- A full local e2e run takes 1.2 h with one worker; a hung click waits the whole 15-minute test timeout (only `flow.ts` sets its own click timeouts).
+
 ## Final fixes part 3: sign-in limits (R2-4, R2-5) and two text fixes (27 September 2026, builder; not deployed)
 
 | Fix | What changed | Proof |

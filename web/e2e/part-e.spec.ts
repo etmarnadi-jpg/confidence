@@ -286,7 +286,9 @@ test("Part E: the whole quiz at 390 and 360, to the email and code steps", async
       const tile = page.locator(".qz-q");
       await check(w, String(s.step).padStart(2, "0"));
       let next = true;
-      if (s.type === "boolean") await tile.getByRole("radio", { name: "Yes" }).click();
+      // Final fixes 2/5: question 1 is "How old are you?" (the first choice, "Under 13", stops the quiz).
+      if (s.key === "age_band") await tile.getByRole("radio", { name: /^18 or older/ }).click({ timeout: 20_000 });
+      else if (s.type === "boolean") await tile.getByRole("radio", { name: "Yes" }).click();
       else if (s.type === "multi" || s.type === "single") await tile.locator(".ch").first().click();
       else if (s.type === "scale") await tile.getByRole("radio", { name: "6", exact: true }).click();
       else if (s.type === "text" && s.key === "name") await page.locator("#q-name").fill("Sam");

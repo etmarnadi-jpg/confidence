@@ -41,9 +41,10 @@ test("Part B: /start has no invite step (390, 360), old invite-step link → que
       const sw1 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(sw1, `sideways scroll on question 1 at ${w}`).toBeLessThanOrEqual(0);
       await page.screenshot({ path: join(OUT, `start-1-${w}.png`) });
-      await tile.getByRole("radio", { name: "Yes" }).click();
-      await tile.getByRole("button", { name: "Next" }).click();
-      await page.waitForURL(/\/start\/2$/);
+      // Final fixes 2/5: question 1 is "How old are you?".
+      await tile.getByRole("radio", { name: /^18 or older/ }).click({ timeout: 20_000 });
+      await tile.getByRole("button", { name: "Next" }).click({ timeout: 20_000 });
+      await page.waitForURL(/\/start\/2$/, { timeout: 60_000 });
       await expect(page.locator(".qz-prog .mono")).toHaveText(/^Question 2 of 20$/);
       await expect(page.getByText(/invite/i)).toHaveCount(0);
       await page.waitForTimeout(400);
