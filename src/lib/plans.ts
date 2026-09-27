@@ -19,6 +19,7 @@ import { PREFILL } from "../prompts/common";
 import { mergePlanParts, PLAN_MAX_TOKENS, PLAN_PARTS, PLAN_SYSTEM, planJsonSchema, planUserMessage, validatePlan, type PlanContext } from "../prompts/plan";
 import { DEFAULT_TIMEZONE } from "./users";
 import { barForGoal, weeklyBars, weeklyLooks, scoreFromBars, type Bars } from "./score";
+import { joinedOn } from "./calendar";
 
 export interface UserCtx {
   id: string;
@@ -60,6 +61,13 @@ export async function userCtx(env: Env, userId: string): Promise<UserCtx> {
 }
 
 export const todayFor = (u: UserCtx) => localDate(u.timezone);
+
+/**
+ * Fix round 1, R1-1: the first day that counts for this person (the day the account was
+ * made, in their time zone). Days before it are never planned, never scored and never
+ * counted in Stats. null when unknown (then every day counts, as before).
+ */
+export const firstDayFor = (u: UserCtx): string | null => joinedOn(u.created_at, u.timezone);
 
 export interface PlanRecord {
   id: string;
@@ -110,14 +118,20 @@ interface LastWeek {
   note: string | null;
 }
 
-async function lastWeekStats(env: Env, userId: string, weekStart: string): Promise<LastWeek> {
+/**
+ * Last week's completion, per bar. R1-1: only days on or after `firstDay` (the join day)
+ * count, so a person who joined on a Sunday is scored on Sunday alone, not marked down for
+ * the six days before the account existed (older plans may still hold rows for them).
+ */
+async function lastWeekStats(env: Env, userId: string, weekStart: string, firstDay: string | null): Promise<LastWeek> {
   const prev = addDays(weekStart, -7);
+  const from = firstDay && firstDay > prev ? firstDay : prev;
   const [tasks, plan] = await env.DB.batch([
     env.DB.prepare(
       `SELECT pt.title, pt.goal, tc.status FROM plan_tasks pt
          LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
         WHERE pt.user_id = ? AND pt.date BETWEEN ? AND ?`,
-    ).bind(userId, prev, addDays(prev, 6)),
+    ).bind(userId, from, addDays(prev, 6)),
     env.DB.prepare("SELECT note FROM plans WHERE user_id = ? AND week_start = ?").bind(userId, prev),
   ]);
   const rows = (tasks?.results ?? []) as { title: string; goal: string | null; status: string | null }[];
@@ -194,7 +208,9 @@ export interface GenerateResult {
  */
 export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts: { mode: PlanMode; note?: string | null }): Promise<GenerateResult> {
   const today = todayFor(u);
-  const dates = weekDates(weekStart);
+  // R1-1: no plan rows for days before the account was made (the join week starts on the join day).
+  const firstDay = firstDayFor(u);
+  const dates = weekDates(weekStart).filter((d) => !firstDay || d >= firstDay);
   const existing = await getPlan(env, u.id, weekStart);
   const kept: ExistingTask[] = existing
     ? (
@@ -208,13 +224,13 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
           .all<ExistingTask>()
       ).results.filter((t) => t.custom === 1 || t.done === 1 || t.date < today)
     : [];
-  const carried = existing ? [] : await carriedCustoms(env, u.id, weekStart);
+  const carried = existing ? [] : (await carriedCustoms(env, u.id, weekStart)).filter((t) => dates.includes(t.date));
 
   const customs = [...kept.filter((t) => t.custom === 1), ...carried.map((t) => ({ ...t, custom: 1, done: 0, id: "" }))];
   const fixedMinutes: Record<string, number> = {};
   for (const t of customs) fixedMinutes[t.date] = (fixedMinutes[t.date] ?? 0) + (t.minutes ?? 0);
 
-  const last = await lastWeekStats(env, u.id, weekStart);
+  const last = await lastWeekStats(env, u.id, weekStart, firstDayFor(u));
   const note = opts.note !== undefined ? opts.note : (existing?.note ?? last.note ?? null);
 
   let rows: PlanRow[] = [];
@@ -226,7 +242,8 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
   let model_error: string | null = null;
   let repairs: string[] = [];
 
-  if (opts.mode === "model" || opts.mode === "auto") {
+  // A week that lies wholly before the join day has no days to plan: no model call.
+  if ((opts.mode === "model" || opts.mode === "auto") && dates.length > 0) {
     try {
       const quiz = await quizAnswers(env, u.id);
       const ctx: PlanContext = {
@@ -242,9 +259,10 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
       };
       // Two calls at once (days 1-4, 5-7), each with the whole context: see PLAN_PARTS.
       const keys = LIBRARY.map((t) => t.key);
+      const week = weekDates(weekStart);
+      const partDates = PLAN_PARTS.map(([from, to]) => week.slice(from, to).filter((d) => dates.includes(d))).filter((ds) => ds.length > 0);
       const parts = await Promise.all(
-        PLAN_PARTS.map(([from, to]) => {
-          const ds = dates.slice(from, to);
+        partDates.map((ds) => {
           const part: PlanContext = {
             ...ctx,
             dates: ds,
@@ -481,7 +499,7 @@ export async function recomputeConfidence(env: Env, u: UserCtx, weekStart: strin
     .bind(u.id)
     .first<{ week_start: string; score: number; social: number; fitness: number; mindset: number; looks: number | null }>();
   if (!prevRow || prevRow.week_start >= weekStart) return null;
-  const last = await lastWeekStats(env, u.id, weekStart);
+  const last = await lastWeekStats(env, u.id, weekStart, firstDayFor(u));
   const bars = weeklyBars({ social: prevRow.social, fitness: prevRow.fitness, mindset: prevRow.mindset }, last.byBar);
   const looks = weeklyLooks(prevRow.looks, last.looksPct, prevRow.looks === null ? await quizAnswers(env, u.id) : {});
   const score = scoreFromBars(bars);

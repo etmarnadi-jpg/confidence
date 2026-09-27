@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
 import { addDays, localMidnightUtc, mondayOf } from "../lib/dates";
-import { todayFor, userCtx } from "../lib/plans";
+import { firstDayFor, todayFor, userCtx } from "../lib/plans";
 import { fourBars } from "../lib/score";
 
 export const stats = new Hono<AppEnv>();
@@ -23,6 +23,9 @@ stats.get("/api/stats/overview", async (c) => {
   const first = weeks[0]!;
   const lastDay = addDays(thisWeek, 6);
   const dayFrom = addDays(today, -(DAYS - 1));
+  // R1-1: task completion counts only days on or after the join day.
+  const joined = firstDayFor(u);
+  const taskFrom = joined && joined > first ? joined : first;
   // Each week's [start, end) as UTC instants of local midnight, for the XP rows (stored in UTC).
   const bounds = weeks.map((w) => [localMidnightUtc(u.timezone, w), localMidnightUtc(u.timezone, addDays(w, 7))]);
   const scanFrom = new Date(Date.parse(localMidnightUtc(u.timezone, dayFrom))).toISOString();
@@ -33,7 +36,7 @@ stats.get("/api/stats/overview", async (c) => {
       `SELECT pt.date, COUNT(*) AS n, SUM(CASE WHEN tc.status = 'done' THEN 1 ELSE 0 END) AS done
          FROM plan_tasks pt LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
         WHERE pt.user_id = ? AND pt.date BETWEEN ? AND ? GROUP BY pt.date`,
-    ).bind(u.id, first, today),
+    ).bind(u.id, taskFrom, today),
     env.DB.prepare(
       `SELECT CAST(b.key AS INTEGER) AS i, COALESCE(SUM(e.amount), 0) AS xp
          FROM json_each(?2) b JOIN xp_events e ON e.user_id = ?1 AND e.created_at >= json_extract(b.value, '$[0]') AND e.created_at < json_extract(b.value, '$[1]')
@@ -72,7 +75,7 @@ stats.get("/api/stats/overview", async (c) => {
       score: r.score,
       bars: fourBars(r, r.looks),
     })),
-    // Tasks up to today only; a week with no tasks is null (no plan), not 0.
+    // Tasks up to today only, from the join day on (R1-1); a week with no tasks is null (no plan), not 0.
     completion_pct: weeks.map((w) => {
       const x = compW.get(w)!;
       return { week_start: w, pct: x.n ? Math.round((x.done / x.n) * 100) : null, done: x.done, tasks: x.n };

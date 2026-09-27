@@ -10,6 +10,7 @@ import { body, q, query } from "../lib/validate";
 import {
   donePct,
   ensurePlan,
+  firstDayFor,
   generatePlan,
   getPlan,
   groupSlots,
@@ -37,7 +38,10 @@ const dateStr = z.string().refine(isDate, "Use a date like 2026-09-21.");
 
 async function weekView(c: { env: AppEnv["Bindings"] }, u: UserCtx, weekStart: string, create: boolean) {
   const plan = create ? await ensurePlan(c.env, u, weekStart) : await getPlan(c.env, u.id, weekStart);
-  const tasks = plan ? await tasksBetween(c.env, u.id, weekStart, addDays(weekStart, 6)) : [];
+  // R1-1: days before the join day hold no tasks here (older plans may still have rows for
+  // them; they are never shown in the week, scored or counted).
+  const firstDay = firstDayFor(u);
+  const tasks = plan ? (await tasksBetween(c.env, u.id, weekStart, addDays(weekStart, 6))).filter((t) => !firstDay || t.date >= firstDay) : [];
   const days = weekDates(weekStart).map((date) => {
     const t = tasks.filter((x) => x.date === date);
     return { date, done_pct: donePct(t), tasks: t.map(taskOut) };

@@ -986,8 +986,18 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     for (const d of days) console.log(`    ${d.date}  ${d.tasks.map((t: any) => `[${t.slot}] ${t.title}`).join(" · ")}`);
     console.log("");
     check("GET /api/plan/week → 7 days, the model plan", w.status === 200 && days.length === 7 && w.json?.plan?.id === planId && w.json?.plan?.source === "model", { status: w.status, n: days.length });
-    check("every day has 3–6 tasks", days.length === 7 && days.every((d: any) => d.tasks.length >= 3 && d.tasks.length <= 6), days.map((d: any) => d.tasks.length));
-    check("every day has exactly one evening review, in the evening", days.length === 7 && days.every((d: any) => d.tasks.filter((t: any) => t.task_key === "evening_review" && t.slot === "evening").length === 1));
+    // Fix round 1, R1-1: the join week is planned from the join day on (A joined today); the days
+    // before it have no tasks, so they are never scored.
+    const joinedA = (await call("GET", "/api/plan/today", A)).json?.joined_on ?? "";
+    const fromJoin = days.filter((d: any) => d.date >= joinedA);
+    check("R1-1: every day from the join day on has 3–6 tasks; the days before it have none", days.length === 7 && fromJoin.length >= 1 && fromJoin.every((d: any) => d.tasks.length >= 3 && d.tasks.length <= 6) && days.filter((d: any) => d.date < joinedA).every((d: any) => d.tasks.length === 0), { joinedA, n: days.map((d: any) => d.tasks.length) });
+    check("every planned day has exactly one evening review, in the evening", fromJoin.length >= 1 && fromJoin.every((d: any) => d.tasks.filter((t: any) => t.task_key === "evening_review" && t.slot === "evening").length === 1));
+    try {
+      const early = d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM plan_tasks WHERE user_id = '${String(userA?.id).replace(/[^A-Z0-9]/g, "")}' AND date < '${joinedA.replace(/[^0-9-]/g, "")}'`, true);
+      check("R1-1: test D1: no plan row for A before the join day", early[0]?.n === 0, early);
+    } catch (err) {
+      check("test D1 R1-1 query ran", false, String(err).slice(0, 200));
+    }
     check("days are Monday..Sunday of this week", days.length === 7 && days[0].date === weekStart && days[6].date === addDaysT(weekStart, 6));
     check("task shape { id, title, one_line, why, minutes, xp, icon, kind, position, status }", flat(days).every((t: any) => t.id && t.title && typeof t.minutes === "number" && t.xp >= 10 && t.xp <= 50 && typeof t.position === "number" && t.status === "todo" && "why" in t && "icon" in t && "kind" in t), flat(days)[0]);
     try {
