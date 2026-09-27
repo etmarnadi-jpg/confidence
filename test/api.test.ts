@@ -413,7 +413,15 @@ async function suite() {
       check(`GET ${path} → { title, updated, markdown }, no auth`, lg.status === 200 && lg.json?.title === title && /^\d{4}-\d{2}-\d{2}$/.test(lg.json?.updated ?? "") && typeof lg.json?.markdown === "string" && lg.json.markdown.includes(must) && Object.keys(lg.json).length === 3, lg.json);
       check(`${path}: no prices, no HTML`, !/[$€£]\s?\d|\bprice\b|<[a-z]/i.test(lg.text), lg.text.slice(0, 80));
       // BH-20: plain words for people: no routes, no field names, no "PBKDF2"; dated the fix-round deploy.
-      check(`BH-20: ${path} has no developer text (routes, field names, PBKDF2) and is dated 2026-09-24`, !/\/api\/|save: true|confirm"|PBKDF2|`/.test(lg.json?.markdown ?? "") && lg.json?.updated === "2026-09-24", (lg.json?.markdown ?? "").match(/\/api\/\S*|save: true|PBKDF2/g));
+      check(`BH-20: ${path} has no developer text (routes, field names, PBKDF2) and is dated 2026-09-27 (fix round 1)`, !/\/api\/|save: true|confirm"|PBKDF2|`/.test(lg.json?.markdown ?? "") && lg.json?.updated === "2026-09-27", (lg.json?.markdown ?? "").match(/\/api\/\S*|save: true|PBKDF2/g));
+      // R1-3: nothing says sign-up needs an invite; R1-4: no "sign-in links".
+      check(`R1-3/R1-4: ${path} never says invite only, may need an invite, or sign-in links`, !/invite only|may need an invite|sign-in link/i.test(lg.json?.markdown ?? ""), (lg.json?.markdown ?? "").match(/.{0,30}(invite only|may need an invite|sign-in link).{0,30}/gi));
+    }
+    {
+      const t = (await call("GET", "/api/legal/terms")).json?.markdown ?? "";
+      const p = (await call("GET", "/api/legal/privacy")).json?.markdown ?? "";
+      check("R1-3: Terms describe friend invites and say anyone can join", /Friend invites/.test(t) && /Anyone with an email address can join/.test(t), t.slice(0, 200));
+      check("R1-4: Privacy names the owner's Gmail through Google Apps Script (Google), Resend only as the fallback and for some reminders", /owner's Gmail through Google Apps Script \(Google\)/.test(p) && /Only if that fails is the\s+code sent through Resend/.test(p) && /Some reminders[^.]*Resend/.test(p), p.slice(p.indexOf("## Who"), p.indexOf("## Logs")));
     }
     const nf = await call("GET", "/api/nope");
     check("unknown route → 404 not_found (error shape)", isErr(nf, 404, "not_found"), nf.json);

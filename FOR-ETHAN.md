@@ -4,7 +4,10 @@
 out from your Gmail to any address, up to 100 a day. Nothing below needs doing again unless you
 change or remove the script. (Before this, only your own inbox got sign-in codes.)
 
-Anyone else who types their email on Confidence gets no code. These steps put up a small
+*The rest of this page is the record of how it was set up (history). The next paragraph
+described the site before the switch, not now.*
+
+~~Anyone else who types their email on Confidence gets no code.~~ These steps put up a small
 sender inside your own Gmail (free, no web address to buy). After it, codes come from your
 Gmail address and reach anybody, up to 100 people a day. About five minutes, on your Mac.
 
