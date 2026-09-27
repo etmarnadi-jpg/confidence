@@ -13,10 +13,10 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
 | Token | `~/ethan/secrets/cloudflare-api-token` | `~/ethan/secrets/cloudflare-api-token-test` |
 | D1 | `confidence` (ed3bfadb-4c02-47ef-ba3e-74dc221510a4) | `confidence-test` (e3e81f6c-242c-4767-8888-d64338b3cb1e) |
 | Crons | `0 12 * * 1` weekly, `0 * * * *` hourly | `0 12 * * 1` only (the suite runs the hourly one on demand) |
-| Sends mail | yes: sign-in codes through Ethan's Gmail script once `GMAIL_SCRIPT_URL` + `GMAIL_SCRIPT_SECRET` are on (Part C, not yet), Resend as the fallback and for everything else | never (no Resend key, no `GMAIL_SCRIPT_*`) |
+| Sends mail | yes: sign-in codes through Ethan's Gmail script (`GMAIL_SCRIPT_URL` + `GMAIL_SCRIPT_SECRET` on since 27 Sep 2026 02:46 UTC), Resend as the fallback and for everything else | never (no Resend key, no `GMAIL_SCRIPT_*`) |
 | Test bypass | never | `TEST_MAGIC_BYPASS` |
-| Sign-in code pepper | `CODE_PEPPER` (not on yet: the 26 Sep 2026 release stopped before live, see PROGRESS "Release check"; put on at the live deploy, see "Sign-in codes") | `CODE_PEPPER` (on since 26 Sep 2026) |
-| Live code | still the 24 Sep 2026 version (147ec444…): magic link and the invite gate; Parts A-E are on the test Worker only | Parts A-E (26 Sep 2026) |
+| Sign-in code pepper | `CODE_PEPPER` (on since 27 Sep 2026 02:43 UTC, the release) | `CODE_PEPPER` (on since 26 Sep 2026) |
+| Live code | Parts A-E + Fix 3, commit a6e11e2, deployed 27 Sep 2026 02:43 UTC (version d121c4f1-2059-4b08-b474-b4957b72c6cb; the two Gmail `secret put`s then made 032f6d65… and 7931aa83-dc8b-45b5-b951-584d7e473eaa, same code). Migration 0012 applied to the live D1. Rollback to the old code: `node ops/wrangler.mjs rollback 147ec444-7e3e-43c6-ae24-90c269e09495` (see PROGRESS "Release") | Parts A-E + Fix 3 (a6e11e2, version 06ac8b54…, 27 Sep 2026) |
 
 - Status: https://confidence.etmarnadi.workers.dev/status (plain text, the last test run)
 - Health: https://confidence.etmarnadi.workers.dev/api/health
@@ -193,7 +193,8 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   (`isTestRequest`, proved by `test/unit/part-a.test.ts`).
 - Without `CODE_PEPPER` the Worker answers 503 to `POST /api/auth/code` (no code is made).
 - The pepper lives in `~/ethan/secrets/confidence-code-pepper` (chmod 600, never printed).
-  It is on the TEST Worker. **At the Part A live deploy (not before), in this order:**
+  It is on the TEST Worker and (since the release, 27 Sep 2026) the live Worker. **The live deploy
+  order, done on 27 Sep 2026 (PROGRESS "Release"):**
   1. `node ops/wrangler.mjs secret put CODE_PEPPER < ~/ethan/secrets/confidence-code-pepper`
   2. `npm run migrate` (applies 0012, the `sign_in_codes` table)
   3. `npm run deploy`
@@ -217,7 +218,9 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   script's JSON; the script saying `ok: false`) is the same email tried once through
   Resend. If that fails too (or there is no Resend key), `POST /api/auth/code` answers 503
   `email_failed` and lifts the 60 s wait. Resend on `onboarding@resend.dev` reaches only
-  Ethan's own inbox, so **until the script is up only Ethan's inbox gets codes**.
+  Ethan's own inbox, so without the script only Ethan's inbox gets codes. **On live since 27 Sep
+  2026 02:46 UTC:** both secrets are on the live Worker; the first live code through the script
+  logged `{"email":"sent","via":"gmail_script","subject":"sign-in code","left":97}`.
 - Log lines say only `via: gmail_script`, the reason word, `fallback`, and the script's
   `left` (emails left today); never the secret, the code, the address or the script's own
   error text. Only sign-in codes use the script (notifications and the admin test email stay

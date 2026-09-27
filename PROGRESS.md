@@ -1,5 +1,58 @@
 # PROGRESS: the Confidence app
 
+## Release: sign-in codes, no invite gate, Aivorlabs mark, landing clean-up (LIVE, 27 September 2026, builder; second try)
+
+**Result: live.** Every check on the TEST Worker was green, then the live deploy: `CODE_PEPPER` on, migration 0012
+applied, code deployed, health ok, one real code sent to Ethan's own address (Resend), then the Gmail script
+switched on and one real code sent to his second address (through the script).
+
+**Step 1, TEST Worker (commit a6e11e2, `git status` clean):**
+- `git log --oneline -7`: a6e11e2 Fix 3, c29b93a Fix 2, 6395cf1 Fix 1, fad3f33 Release check (stopped), 1d4c425
+  Part E, 04e0967 Part D, 6b1a5cf Part C.
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; `npm run test:unit` **112 tests, 111 pass, 0 fail,
+  1 skipped** (the BACKEND-SPEC skip); web `npm test` **119 pass, 0 fail**; `check-style` **0 hits** (225 files).
+- `npm run deploy:test`: version **06ac8b54-11ce-40ee-9731-9e2a9fccc6d4**; TEST health ok, db ok, both models online.
+- API suite, three runs in a row, same code (`--phase F --no-write`); the GPU had only the llama servers on it:
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (656 s)` (01:35-01:47 UTC)
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (699 s)` (01:47-01:59)
+  - `Phase F: 763 checks passed, 0 failed, 3 skipped   (698 s)` (01:59-02:11)
+- e2e: Fix 1's two green runs did **not** count (since 6395cf1, `src/lib/email.ts` (Fix 3) and `ops/` (Fix 2)
+  changed), so one full run, Playwright in a scope capped at 8 GB, no swap, started 75 s after the suite:
+  **`17 passed (30.5m)`**, exit 0 (02:12-02:43 UTC); walk: "test D1 users left from this run: 0".
+  Logs: `log/rel2-*.log`.
+
+**Step 2, live (https://confidence.etmarnadi.workers.dev):**
+1. `secret put CODE_PEPPER` (from `~/ethan/secrets/confidence-code-pepper`, never printed): `Success! Uploaded
+   secret CODE_PEPPER` (this made version ae60766e-9373-48a2-b7cf-e7388e279848: the old code plus the pepper).
+2. `npm run migrate`: `0012_sign_in_codes.sql ✅` ("Executed 3 commands"), the only one waiting.
+3. `npm run deploy`: version **d121c4f1-2059-4b08-b474-b4957b72c6cb** (02:43 UTC). Running before the release:
+   **147ec444-7e3e-43c6-ae24-90c269e09495** (24 Sep 22:14 UTC) = the rollback target for the old code
+   (`node ops/wrangler.mjs rollback 147ec444-7e3e-43c6-ae24-90c269e09495`); not needed.
+4. `/api/health` at 02:43:54 UTC, first try:
+   `{"ok":true,"version":"0.7.0","db":"ok","r2":"not_used","text_model":"online","vision_model":"online"}` (no `invite_only`).
+5. Read only: `POST /api/auth/magic-link` → **404**, `GET /api/auth/verify` → 404. Landing page at 390 and 1440:
+   200, the Aivorlabs link (https://aivorlabs.etmarnadi.workers.dev, new tab) in the top bar and the footer, the
+   menu "How it works / A sample day / Ranks / FAQ", no sideways scroll (390/390, 1440/1440), no "invite code"
+   words. `/start` → `/start/1`, "Question 1 of 20, Are you 18 or older?", no invite words. Screenshots
+   `web/shots/live/landing-390.png`, `landing-1440.png`, `start-390.png`, looked at: the symbol alone at 390, symbol
+   + "AIVORLABS" at 1440, the example tag and "Sun 27 Sep", question 1.
+6. One code to `etmarnadi@gmail.com` (02:45:47 UTC, no test headers, sent once):
+   `{"sent":true,"expires_in_seconds":900,"resend_after_seconds":60}` HTTP 200, no code in it. Its log lines
+   (`wrangler tail --format json` on live): `{"email":"sent","subject":"sign-in code"}` (the Resend path: no `via`)
+   and `{"route":"/api/auth/code","method":"POST","status":200,"ms":476,...}`, no exception.
+7. `secret put GMAIL_SCRIPT_URL` and `GMAIL_SCRIPT_SECRET` (from the two files, never printed): both `Success!`
+   (versions 032f6d65-bf9a-493f-9d3d-61a92f91e0f7 and **7931aa83-dc8b-45b5-b951-584d7e473eaa**, the one running now,
+   same code). Live secret names now: ADMIN_DASHBOARD_HASH, ADMIN_TOKEN, CODE_PEPPER, GMAIL_SCRIPT_SECRET,
+   GMAIL_SCRIPT_URL, LLM_API_KEY, RESEND_API_KEY, SESSION_SECRET, VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY. Health again ok.
+   One code to `etmarnadi8932@gmail.com` (02:46:21 UTC, sent once): `{"sent":true,"expires_in_seconds":900,
+   "resend_after_seconds":60}` HTTP 200 in 3.2 s. Log: `{"email":"sent","via":"gmail_script","subject":"sign-in
+   code","left":97}`, route 200 in 3,085 ms, no exception.
+8. Not done, as told: no sign-in with either code, no other live user, no suite or e2e against live.
+
+**Not verified here:** that either email arrived (the manager checks the two inboxes); a real iPhone.
+**Seen, not touched:** a `wrangler tail --env test --format json` from the first release check (pid file
+`log/rel-tail.pid`, 1127418) is still running; not started by this step, left alone.
+
 ## Fix 3: a slow Gmail script counts as sent, Resend only when it clearly failed (27 September 2026, builder)
 
 **Result: done in code and unit tests; not deployed** (no deploy was allowed; the live Worker runs the old code until

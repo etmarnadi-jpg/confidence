@@ -1,6 +1,8 @@
 # For Ethan: let Confidence send sign-in codes to everyone
 
-**Until you do this, only your own inbox gets sign-in codes.**
+**Done (27 September 2026): your sender is up and switched on for the live site.** Codes now go
+out from your Gmail to any address, up to 100 a day. Nothing below needs doing again unless you
+change or remove the script. (Before this, only your own inbox got sign-in codes.)
 
 Anyone else who types their email on Confidence gets no code. These steps put up a small
 sender inside your own Gmail (free, no web address to buy). After it, codes come from your
