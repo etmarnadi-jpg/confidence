@@ -5,7 +5,9 @@
 //    carries the sid cookie.
 //    "Save the plan" runs; the page lands on /app with the Spark's plan and a username.
 // 2. Frozen day, through the browser context's own request API (same cookie): a task
-//    dated today − 2 is added and completed, POST /api/streak/freeze answers 200, and
+//    dated today − 2 is added; ticking it is refused (calendar K: own day only, 400), so
+//    its completion and the streak alive through that day are written in the TEST D1;
+//    then POST /api/streak/freeze answers 200, and
 //    /app/ranks shows yesterday as a frozen day (§8.23). This runs BEFORE any task of
 //    today is ticked: a freeze covers yesterday only when the last active day is
 //    today − 2 (a tick today would make it "nothing to freeze").
@@ -17,6 +19,7 @@
 // Every user made here is deleted at the end (DELETE /api/account).
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { pageCode } from "./code.ts";
+import { testD1 } from "./d1.ts";
 import { addDays, dayLabel, deleteUser, email, enterCode, expectCodeInput, landOnApp, quizToCode, reachApp, signInWait } from "./flow.ts";
 
 test("Phase C: quiz → code → /app, frozen day, tick, second browser", async ({ browser }) => {
@@ -53,7 +56,15 @@ test("Phase C: quiz → code → /app, frozen day, tick, second browser", async 
     expect(add.status()).toBe(201);
     const taskId: string = (await add.json()).task.id;
     const done = await ctxA.request.post(`/api/tasks/${taskId}/complete`, { data: {} });
-    expect(done.status()).toBe(200);
+    // Calendar K (26 Sep 2026): a task can be ticked only on its own day.
+    expect(done.status()).toBe(400);
+    expect((await done.json()).error.message).toMatch(/That day is over/);
+    const uid = String(me.user.id).replace(/[^A-Z0-9]/g, "");
+    const tid = taskId.replace(/[^A-Z0-9]/g, "");
+    testD1(
+      `INSERT INTO task_completions (id, plan_task_id, user_id, date, status, completed_at, created_at, updated_at) VALUES ('KCTC${uid.slice(0, 22)}', '${tid}', '${uid}', '${twoAgo}', 'done', '${twoAgo}T12:00:00Z', '${twoAgo}T12:00:00Z', '${twoAgo}T12:00:00Z'); ` +
+        `INSERT INTO streaks (id, user_id, current, longest, last_active_date, freeze_available_week, freezes_used, created_at, updated_at) VALUES ('KCST${uid.slice(0, 22)}', '${uid}', 1, 1, '${twoAgo}', NULL, 0, '${twoAgo}T12:00:00Z', '${twoAgo}T12:00:00Z') ON CONFLICT(user_id) DO UPDATE SET current = 1, longest = 1, last_active_date = excluded.last_active_date`,
+    );
     const fz = await ctxA.request.post("/api/streak/freeze");
     expect(fz.status()).toBe(200);
     expect((await fz.json()).frozen_date).toBe(yesterday);

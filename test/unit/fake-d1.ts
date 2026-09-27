@@ -25,12 +25,21 @@ export function fakeD1(appDir: string) {
     async raw() {
       return db.prepare(sql).all(...(args as never[])).map((r) => Object.values(r as object));
     },
+    /** One statement of a batch: D1 gives each one its rows (a SELECT or RETURNING) and its changes. */
+    async batchItem() {
+      if (/^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(sql)) {
+        const results = db.prepare(sql).all(...(args as never[]));
+        return { results, success: true, meta: { changes: /^\s*(SELECT|WITH)\b/i.test(sql) ? 0 : results.length } };
+      }
+      const r = db.prepare(sql).run(...(args as never[]));
+      return { results: [], success: true, meta: { changes: Number(r.changes) } };
+    },
   });
   const d1 = {
     prepare: (sql: string) => stmt(sql),
-    batch: async (s: Array<{ run(): Promise<unknown> }>) => {
+    batch: async (s: Array<{ batchItem(): Promise<unknown> }>) => {
       const out = [];
-      for (const x of s) out.push(await x.run());
+      for (const x of s) out.push(await x.batchItem());
       return out;
     },
     exec: async (q: string) => db.exec(q),

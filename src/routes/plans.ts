@@ -27,6 +27,7 @@ import { currentStreak, TASK_XP_MAX, TASK_XP_MIN } from "../lib/xp";
 import { checkTaskDate, completeTask, loadTask as loadTaskRow, rankOut } from "../lib/tasks";
 import { refundQuota, takeQuota } from "../lib/limits";
 import { currentProgram } from "./programs";
+import { dayRange, dayStatus, earned, joinedOn, summarize, whenOf } from "../lib/calendar";
 
 export const plans = new Hono<AppEnv>();
 gate(plans, "/api/plan", "/api/tasks", "/api/journal");
@@ -54,7 +55,7 @@ const planOut = (p: NonNullable<Awaited<ReturnType<typeof getPlan>>>) => ({
   updated_at: p.updated_at,
 });
 
-// GET /api/plan/today
+// GET /api/plan/today → today's plan (makes this week's plan from the program if there is none). Calendar K added (26 Sep 2026): each `week` entry carries `tasks` and `done` (the day row's counts), and `joined_on` (the day the account was made, the user's time zone).
 plans.get("/api/plan/today", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const today = todayFor(u);
@@ -71,7 +72,10 @@ plans.get("/api/plan/today", async (c) => {
     focus_label: plan!.focus_label,
     focus_pct: plan!.focus_pct,
     completion_pct: donePct(todays),
-    week: days.map((d) => ({ date: d.date, done_pct: d.done_pct })),
+    // Calendar K: each day's task count and tasks done (the day row's labels), and the day the
+    // account was made in the user's time zone ("Before you joined."). Added; nothing above changed.
+    week: days.map((d) => ({ date: d.date, done_pct: d.done_pct, tasks: d.tasks.length, done: d.tasks.filter((t) => t.status === "done").length })),
+    joined_on: joinedOn(u.created_at, u.timezone),
     slots: groupSlots(todays),
     program: currentProgram(u),
     rank: rankOut(total),
@@ -136,6 +140,56 @@ plans.get("/api/plan/week", async (c) => {
   const weekStart = week_start ?? thisWeek;
   const { plan, days } = await weekView(c, u, weekStart, weekStart === thisWeek);
   return c.json({ week_start: weekStart, plan: plan ? planOut(plan) : null, days });
+});
+
+// GET /api/plan/day?date=YYYY-MM-DD (default today, the user's time zone) → one day of the day row (calendar K), read only (never makes a plan): { date, today, when: past|today|future, week_start, joined_on, before_joined, range: { from, to }, plan: { id, source, focus_label, focus_pct } | null, week: 7 × { date, when, before_joined, tasks, done, skipped, missed, xp_planned, xp_earned, done_pct }, slots: { morning, afternoon, evening } of tasks with status (past: done|skipped|missed; today: done|skipped|todo; future: planned) and xp_earned (the task XP it actually paid), summary }. The user's own tasks only. date from 52 weeks before this week's Monday to the Sunday 4 weeks after this week, else 400 validation_failed.
+plans.get("/api/plan/day", async (c) => {
+  const u = await userCtx(c.env, c.get("userId"));
+  const today = todayFor(u);
+  const { date: asked } = query(c, z.object({ date: z.string().refine(isDate, "date: use a date like 2026-09-21.").optional() }));
+  const date = asked ?? today;
+  const range = dayRange(today);
+  if (date < range.from || date > range.to) {
+    return fail(c, "validation_failed", "date: pick a day from a year back to four weeks ahead.", { fields: ["date"], range });
+  }
+  const weekStart = mondayOf(date);
+  const [plan, rows] = await Promise.all([
+    getPlan(c.env, u.id, weekStart),
+    c.env.DB.prepare(
+      `SELECT pt.id, pt.plan_id, pt.date, pt.slot, pt.position, pt.title, pt.one_line, pt.why, pt.minutes, pt.xp, pt.icon, pt.kind,
+              pt.goal, pt.task_key, pt.custom, pt.recurrence, pt.series_id, tc.status, j.body AS journal, xe.amount AS xp_event
+         FROM plan_tasks pt
+         LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
+         LEFT JOIN journal_entries j ON j.plan_task_id = pt.id AND j.date = pt.date
+         LEFT JOIN xp_events xe ON xe.user_id = pt.user_id AND xe.kind = 'task' AND xe.ref_id = tc.id
+        WHERE pt.user_id = ? AND pt.date BETWEEN ? AND ?
+        ORDER BY pt.date, CASE pt.slot WHEN 'morning' THEN 0 WHEN 'afternoon' THEN 1 ELSE 2 END, pt.position, pt.created_at`,
+    )
+      .bind(u.id, weekStart, addDays(weekStart, 6))
+      .all<TaskRow & { xp_event: number | null }>(),
+  ]);
+  const joined = joinedOn(u.created_at, u.timezone);
+  const shaped = rows.results.map((t) => {
+    const status = dayStatus(t.status, whenOf(t.date, today));
+    return { row: t, out: { ...taskOut(t), status, xp_earned: earned(status, t.xp_event) } };
+  });
+  const onDay = (d: string) => shaped.filter((x) => x.row.date === d).map((x) => x.out);
+  const mine = onDay(date);
+  const slots: Record<(typeof SLOTS)[number], typeof mine> = { morning: [], afternoon: [], evening: [] };
+  for (const t of mine) (slots[t.slot as (typeof SLOTS)[number]] ?? slots.evening).push(t);
+  return c.json({
+    date,
+    today,
+    when: whenOf(date, today),
+    week_start: weekStart,
+    joined_on: joined,
+    before_joined: joined !== null && date < joined,
+    range,
+    plan: plan ? { id: plan.id, source: plan.source, focus_label: plan.focus_label, focus_pct: plan.focus_pct } : null,
+    week: weekDates(weekStart).map((d) => ({ date: d, when: whenOf(d, today), before_joined: joined !== null && d < joined, ...summarize(onDay(d)) })),
+    slots,
+    summary: summarize(mine),
+  });
 });
 
 // POST /api/plan/generate { note?, fallback? } → regenerate this week (plan_regen: 1 a day)
@@ -299,7 +353,7 @@ plans.put("/api/tasks/reorder", async (c) => {
 
 const completeBody = z.object({ date: dateStr.optional(), journal: z.string().trim().min(1).max(5000).optional() }).strict();
 
-// POST /api/tasks/:id/complete { date?, journal? } → done, XP once, streak, quests, badges. 8.33: a user-made task (custom) pays XP only for the first 5 of its day; later ones complete with 0 XP. A task done on an earlier day than the last active one rebuilds the streak (current and longest) from the done days and freezes (BH-13).
+// POST /api/tasks/:id/complete { date?, journal? } → done, XP once, streak, quests, badges. 8.33: a user-made task (custom) pays XP only for the first 5 of its day; later ones complete with 0 XP. Calendar K (26 Sep 2026): only on the task's own day (the user's today); another day → 400 validation_failed ("That day is over." / "That day has not come yet."). Before, up to 7 days back (BH-13's streak rebuild for a late day stays in the code).
 plans.post("/api/tasks/:id/complete", async (c) => {
   const input = await body(c, completeBody);
   const u = await userCtx(c.env, c.get("userId"));
@@ -309,7 +363,7 @@ plans.post("/api/tasks/:id/complete", async (c) => {
   return c.json(await completeTask(c.env, u, t, today, { journal: input.journal }));
 });
 
-// POST /api/tasks/:id/uncomplete → back to todo; the XP event stays (XP is never removed)
+// POST /api/tasks/:id/uncomplete → back to todo; the XP event stays (XP is never removed). Only on the task's own day (calendar K), else 400.
 plans.post("/api/tasks/:id/uncomplete", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));
@@ -320,7 +374,7 @@ plans.post("/api/tasks/:id/uncomplete", async (c) => {
   return c.json({ task: taskOut({ ...t, status: null }), xp_total: await xpTotal(c.env, u.id) });
 });
 
-// POST /api/tasks/:id/skip → skipped (no XP)
+// POST /api/tasks/:id/skip → skipped (no XP). Only on the task's own day (calendar K), else 400.
 plans.post("/api/tasks/:id/skip", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));

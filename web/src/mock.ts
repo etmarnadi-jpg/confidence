@@ -152,14 +152,15 @@ export const planToday = {
   focus_pct: 85,
   completion_pct: 44,
   week: [
-    { date: "2026-09-21", done_pct: 100 },
-    { date: "2026-09-22", done_pct: 86 },
-    { date: "2026-09-23", done_pct: 44 },
-    { date: "2026-09-24", done_pct: 0 },
-    { date: "2026-09-25", done_pct: 0 },
-    { date: "2026-09-26", done_pct: 0 },
-    { date: "2026-09-27", done_pct: 0 },
+    { date: "2026-09-21", done_pct: 100, tasks: 6, done: 6 },
+    { date: "2026-09-22", done_pct: 86, tasks: 7, done: 6 },
+    { date: "2026-09-23", done_pct: 44, tasks: 9, done: 4 },
+    { date: "2026-09-24", done_pct: 0, tasks: 6, done: 0 },
+    { date: "2026-09-25", done_pct: 0, tasks: 6, done: 0 },
+    { date: "2026-09-26", done_pct: 0, tasks: 6, done: 0 },
+    { date: "2026-09-27", done_pct: 0, tasks: 6, done: 0 },
   ],
+  joined_on: "2026-09-01",
   slots: {
     morning: [
       T("m1", "morning", 0, "Wake at the same time", 1, 15, true, "A fixed wake time sets your sleep and your mood for the day."),
@@ -288,6 +289,100 @@ export function calendarFor(month: string, today = "2026-09-23") {
 
 /** The date "today" is in mock mode (the look file's day). */
 export const MOCK_TODAY = "2026-09-23";
+
+// ---------------------------------------------------------------------------
+// Calendar K: GET /api/plan/day in mock mode. Sam joined on 1 Sep (day 1 of 66); this week's
+// Monday and Tuesday match planToday.week (6 of 6, 6 of 7); 9 and 10 Sep match the streak
+// calendar (frozen, inactive: nothing done); later days of this week are planned; next week
+// has no plan yet (made on Monday).
+
+export const MOCK_JOINED = "2026-09-01";
+
+/** Library tasks (titles, minutes, XP from migrations/0004_seed.sql). */
+const DAY_POOL: Array<[slot: "morning" | "afternoon" | "evening", title: string, minutes: number, xp: number]> = [
+  ["morning", "Wake at the same time", 1, 15],
+  ["morning", "Home workout", 20, 40],
+  ["morning", "Meditate 10 minutes", 10, 25],
+  ["morning", "Protein breakfast", 10, 15],
+  ["afternoon", "Casual conversation", 10, 30],
+  ["afternoon", "Ask one question", 5, 25],
+  ["afternoon", "Give a genuine compliment", 5, 20],
+  ["afternoon", "20-minute walk", 20, 25],
+  ["evening", "Core circuit", 10, 25],
+  ["evening", "Read 10 pages", 15, 20],
+  ["evening", "Stretch 10 minutes", 10, 15],
+];
+const EVENING_REVIEW: [slot: "evening", title: string, minutes: number, xp: number] = ["evening", "Evening review", 5, 20];
+const DONE_BY_WEEKDAY = [6, 5, 6, 4, 5, 3, 6];
+
+const isoAdd = (date: string, n: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const wdIdx = (date: string) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
+const mondayIso = (date: string) => isoAdd(date, -wdIdx(date));
+const SLOT_ORDER = { morning: 0, afternoon: 1, evening: 2 } as const;
+
+function mockDayTasks(date: string) {
+  const when = date < MOCK_TODAY ? "past" : date > MOCK_TODAY ? "future" : "today";
+  if (when === "today") {
+    return (["morning", "afternoon", "evening"] as const).flatMap((s) =>
+      planToday.slots[s].map((t) => ({ ...t, status: t.status as string, xp_earned: t.status === "done" ? t.xp : 0 })),
+    );
+  }
+  if (date < MOCK_JOINED || mondayIso(date) > mondayIso(MOCK_TODAY)) return [];
+  const n = date === "2026-09-22" ? 7 : 6;
+  const seed = Number(date.slice(8, 10));
+  const picks = Array.from({ length: n - 1 }, (_, i) => DAY_POOL[(seed + i * 2) % DAY_POOL.length]!);
+  const rows = [...picks.sort((a, b) => SLOT_ORDER[a[0]] - SLOT_ORDER[b[0]]), EVENING_REVIEW];
+  const done = when === "future" ? 0 : date === "2026-09-22" ? 6 : date === "2026-09-09" || date === "2026-09-10" ? 0 : DONE_BY_WEEKDAY[wdIdx(date)]!;
+  // Missed tasks are the day's last ones (the evening goes first); of two or more, the first is skipped.
+  return rows.map(([slot, title, minutes, xp], i) => {
+    const status = when === "future" ? "planned" : i < done ? "done" : i === done && n - done >= 2 ? "skipped" : "missed";
+    return { ...T(`k${date.replace(/-/g, "")}${i}`, slot, i, title, minutes, xp, false, ""), date, status, xp_earned: status === "done" ? xp : 0 };
+  });
+}
+
+function mockSummary(tasks: Array<{ status: string; xp: number; xp_earned: number }>) {
+  const done = tasks.filter((t) => t.status === "done");
+  return {
+    tasks: tasks.length,
+    done: done.length,
+    skipped: tasks.filter((t) => t.status === "skipped").length,
+    missed: tasks.filter((t) => t.status === "missed").length,
+    xp_planned: tasks.reduce((s, t) => s + t.xp, 0),
+    xp_earned: done.reduce((s, t) => s + t.xp_earned, 0),
+    done_pct: tasks.length ? Math.round((done.length / tasks.length) * 100) : 0,
+  };
+}
+
+/** GET /api/plan/day?date= on Wed 23 Sep (mock). */
+export function planDayFor(date: string) {
+  const weekStart = mondayIso(date);
+  const whenOf = (d: string) => (d < MOCK_TODAY ? "past" : d > MOCK_TODAY ? "future" : "today");
+  const tasks = mockDayTasks(date);
+  const slots = { morning: [] as typeof tasks, afternoon: [] as typeof tasks, evening: [] as typeof tasks };
+  for (const t of tasks) slots[t.slot].push(t);
+  const hasPlan = weekStart >= mondayIso(MOCK_JOINED) && weekStart <= mondayIso(MOCK_TODAY);
+  const monday = mondayIso(MOCK_TODAY);
+  return {
+    date,
+    today: MOCK_TODAY,
+    when: whenOf(date),
+    week_start: weekStart,
+    joined_on: MOCK_JOINED,
+    before_joined: date < MOCK_JOINED,
+    range: { from: isoAdd(monday, -364), to: isoAdd(monday, 34) },
+    plan: hasPlan ? { id: `mock-plan-${weekStart}`, source: "model", focus_label: "Social Confidence", focus_pct: 85 } : null,
+    week: Array.from({ length: 7 }, (_, i) => {
+      const d = isoAdd(weekStart, i);
+      return { date: d, when: whenOf(d), before_joined: d < MOCK_JOINED, ...mockSummary(mockDayTasks(d)) };
+    }),
+    slots,
+    summary: mockSummary(tasks),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Phase D: Train, live workout, picker, Focus, Breathing. Shapes follow app/API.md.

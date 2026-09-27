@@ -11,6 +11,8 @@
 //   are the sums of those days plus today (sampleWeek below, tested in web/test/part-e.test.ts).
 // - Rank times are at 155 XP a day: days = XP / 155 (the code has no daily XP cap; see PROGRESS Part E).
 
+import { addDays, dayAria, localIso } from "./lib/days.ts";
+
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_NAME = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -58,18 +60,64 @@ export const todaySoFar = {
 };
 
 /**
- * The finished sample days, Monday to Sunday (only the ones before today are shown):
- * tasks done of 6, the XP those tasks paid (at most 155), a logged workout, focus minutes.
+ * Calendar K: the sample week's plan, Monday to Sunday: six library tasks a day (titles,
+ * minutes and XP from migrations/0004_seed.sql), the evening review last, at most 155 XP.
+ * `done` is the record of a day before today (the rest were missed); a day after today shows
+ * the plan only; today shows TODAY above instead. `w` marks a workout task.
  */
-const PAST: Array<{ done: number; xp: number; workout: boolean; focusMin: number }> = [
-  { done: 6, xp: 155, workout: true, focusMin: 25 },
-  { done: 5, xp: 130, workout: false, focusMin: 50 },
-  { done: 6, xp: 155, workout: false, focusMin: 0 },
-  { done: 4, xp: 110, workout: true, focusMin: 25 },
-  { done: 5, xp: 135, workout: false, focusMin: 50 },
-  { done: 3, xp: 85, workout: true, focusMin: 25 },
-  { done: 6, xp: 155, workout: false, focusMin: 25 },
+type PlanTask = SampleTask & { w?: boolean };
+const t = (title: string, min: number, xp: number, done: boolean, w = false): PlanTask => ({ title, min, xp, done, w });
+const REVIEW = (done: boolean) => t("Evening review", 5, 20, done);
+export const WEEK_PLAN: Array<Array<{ slot: string; tasks: PlanTask[] }>> = [
+  [
+    { slot: "Morning", tasks: [t("Wake at the same time", 1, 15, true), t("15-minute run", 15, 35, true, true)] },
+    { slot: "Afternoon", tasks: [t("Make the call", 10, 30, true), t("Make a plan", 10, 35, true)] },
+    { slot: "Evening", tasks: [t("Read 10 pages", 15, 20, true), REVIEW(true)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("Voice practice", 10, 20, true), t("Do one hard thing", 20, 35, true)] },
+    { slot: "Afternoon", tasks: [t("Casual conversation", 10, 30, true), t("Pull-up practice", 5, 25, false, true)] },
+    { slot: "Evening", tasks: [t("Call a friend", 15, 25, true), REVIEW(true)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("Meditate 10 minutes", 10, 25, true), t("25-minute focus block", 25, 30, true)] },
+    { slot: "Afternoon", tasks: [t("Speak up in a group", 10, 25, true), t("Ask for feedback", 10, 30, true)] },
+    { slot: "Evening", tasks: [t("Journal: your values", 15, 25, true), REVIEW(true)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("20 push-ups", 5, 20, true, true), t("Do one hard thing", 20, 35, true)] },
+    { slot: "Afternoon", tasks: [t("Make a plan", 10, 35, true), t("Give a genuine compliment", 5, 20, false)] },
+    { slot: "Evening", tasks: [t("Stretch 10 minutes", 10, 15, false), REVIEW(true)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("Meditate 10 minutes", 10, 25, true), t("25-minute focus block", 25, 30, true)] },
+    { slot: "Afternoon", tasks: [t("Casual conversation", 10, 30, true), t("Make the call", 10, 30, true), t("Jump rope 5 minutes", 5, 20, false, true)] },
+    { slot: "Evening", tasks: [REVIEW(true)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("Wake at the same time", 1, 15, true), t("Home workout", 20, 40, true, true)] },
+    { slot: "Afternoon", tasks: [t("Casual conversation", 10, 30, true), t("Ask one question", 5, 25, false)] },
+    { slot: "Evening", tasks: [t("Stretch 10 minutes", 10, 15, false), REVIEW(false)] },
+  ],
+  [
+    { slot: "Morning", tasks: [t("Morning sunlight", 10, 15, true), t("Do one hard thing", 20, 35, true)] },
+    { slot: "Afternoon", tasks: [t("Make the call", 10, 30, true), t("Phone-free hour", 60, 30, true)] },
+    { slot: "Evening", tasks: [t("Call a friend", 15, 25, true), REVIEW(true)] },
+  ],
 ];
+
+/** Focus minutes of each sample day (focus sessions are not plan tasks). */
+const FOCUS_MIN = [25, 50, 0, 25, 50, 25, 25];
+
+/**
+ * The finished sample days, Monday to Sunday (only the ones before today are shown), from
+ * WEEK_PLAN: tasks done of 6, the XP those tasks paid (at most 155), a workout done, focus minutes.
+ */
+const PAST: Array<{ done: number; xp: number; workout: boolean; focusMin: number }> = WEEK_PLAN.map((day, i) => {
+  const all = day.flatMap((g) => g.tasks);
+  const done = all.filter((x) => x.done);
+  return { done: done.length, xp: done.reduce((s, x) => s + x.xp, 0), workout: done.some((x) => x.w), focusMin: FOCUS_MIN[i]! };
+});
 
 /** Monday = 0 ... Sunday = 6. */
 export function weekdayIndex(now: Date): number {
@@ -106,6 +154,44 @@ export function sampleWeek(now: Date = new Date()) {
       { label: "Focus kept", value: hoursMinutes(focus) },
     ],
   };
+}
+
+export type SampleStatus = "done" | "missed" | "todo" | "planned";
+export type SampleDay = {
+  date: string;
+  when: "past" | "today" | "future";
+  groups: Array<{ label: string; tasks: Array<{ key: string; title: string; minutes: number; xp: number; xp_earned: number; status: SampleStatus }> }>;
+  /** "Tuesday 22 September, 5 of 6 done" */
+  aria: string;
+  /** "5/6" under the date (past days and today). */
+  count: string;
+};
+
+/**
+ * Calendar K: the seven days of the sample week on the visitor's own calendar. Before today:
+ * the record (done or missed); today: the sample table above (done or open); after today:
+ * the plan only (no status). Every day at most 6 tasks and 155 XP.
+ */
+export function sampleDays(now: Date = new Date()): SampleDay[] {
+  const today = localIso(now);
+  const monday = addDays(today, -weekdayIndex(now));
+  const d = weekdayIndex(now);
+  return WEEK_PLAN.map((plan, i) => {
+    const date = addDays(monday, i);
+    const when = i < d ? "past" : i > d ? "future" : "today";
+    const src = when === "today" ? TODAY : plan;
+    const groups = src.map((g) => ({
+      label: g.slot,
+      tasks: g.tasks.map((x, j) => {
+        const status: SampleStatus = when === "future" ? "planned" : x.done ? "done" : when === "past" ? "missed" : "todo";
+        return { key: `${g.slot}-${j}-${x.title}`, title: x.title, minutes: x.min, xp: x.xp, xp_earned: status === "done" ? x.xp : 0, status };
+      }),
+    }));
+    const all = groups.flatMap((g) => g.tasks);
+    const done = all.filter((x) => x.status === "done").length;
+    const count = when === "future" ? null : { tasks: all.length, done };
+    return { date, when, groups, aria: dayAria(date, today, count ?? { tasks: all.length, done: 0 }, false), count: count ? `${count.done}/${count.tasks}` : "" };
+  });
 }
 
 export const marketing = {

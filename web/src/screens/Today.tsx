@@ -13,6 +13,12 @@
 // 3. Quests: "This week's quests" / "<n> goals. 150 XP each." (§8.29), a table
 //    Quest | Progress | XP | Status with an inline 8px bar and "2 of 3".
 // 4. The XP line (6.11) as the last tile.
+// Calendar K (CALENDAR-SPEC-2026-09-26): the day row (components/DayRow) sits at the top of
+// the task tile. Today is picked on open and is the live list above (tick, untick, skip,
+// the sheet). Another day is look only (components/DayTable, from GET /api/plan/day): a past
+// day is the record (done, skipped, missed, XP earned), a future day only planned. Prev and
+// Next move the row a whole week (the same weekday is picked); Today goes back. Days load
+// once per visit; offline, a day not loaded yet says "Needs a connection".
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { BigNumber } from "../components/BigNumber";
@@ -29,7 +35,12 @@ import { Table, type Group } from "../components/Table";
 import { WeekBars } from "../components/WeekBars";
 import { XpLine } from "../components/XpLine";
 import { completeTask, donePct, loadToday, skipTask, uncompleteTask, type TodayData } from "../data/today";
-import type { CompleteResult, PlanToday, Slot, Task } from "../data/types";
+import { loadDay } from "../data/day";
+import type { CompleteResult, PlanDay, PlanToday, Slot, Task } from "../data/types";
+import { DayRow, dayTabId } from "../components/DayRow";
+import { DayTable } from "../components/DayTable";
+import { midDay, shiftWeeks, weekLabel } from "../lib/days";
+import { calMove, calPick, calStart, canMove, loadedWeeks, otherDayView, rowCells, type Cal } from "../data/calendar";
 import { SLOTS } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -191,6 +202,7 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const tasks = allTasks(p);
+  const cal = useCalendar(p, tasks);
 
   const refresh = async () => {
     try {
@@ -355,25 +367,34 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
 
       <section class="row today" aria-label="Today's tasks">
         <div class="tile tw td-plan">
-          {tasks.length ? (
-            <Table
-              caption="Today's tasks"
-              cols={[{ label: "Done", hide: true }, { label: "Task", cls: "t" }, { label: "Min", cls: "n", min: true }, { label: "XP", cls: "n" }, { label: "Status" }]}
-              groups={groups}
-            />
-          ) : (
-            <div class="td-empty">
-              <p class="mono">Today</p>
-              <p class="h2">No tasks yet</p>
-              <p class="muted">Add a task to start the day.</p>
-            </div>
-          )}
-          <SummaryStrip left={`${doneTasks.length} of ${tasks.length} done`} right={`${num(xpDone)} / ${num(xpAll)} XP · ${p.completion_pct}%`} />
-          <div class="td-add">
-            <Button kind="q" onClick={() => setOpen({ mode: "new", id: null })}>
-              Add a task
-            </Button>
-            <Note text={note} />
+          <DayRow {...cal.row} panelId="td-day" />
+          <div id="td-day" role="tabpanel" aria-labelledby={dayTabId(cal.picked)}>
+            {cal.picked === p.date ? (
+              <>
+                {tasks.length ? (
+                  <Table
+                    caption="Today's tasks"
+                    cols={[{ label: "Done", hide: true }, { label: "Task", cls: "t" }, { label: "Min", cls: "n", min: true }, { label: "XP", cls: "n" }, { label: "Status" }]}
+                    groups={groups}
+                  />
+                ) : (
+                  <div class="td-empty">
+                    <p class="mono">Today</p>
+                    <p class="h2">No tasks yet</p>
+                    <p class="muted">Add a task to start the day.</p>
+                  </div>
+                )}
+                <SummaryStrip left={`${doneTasks.length} of ${tasks.length} done`} right={`${num(xpDone)} / ${num(xpAll)} XP · ${p.completion_pct}%`} />
+                <div class="td-add">
+                  <Button kind="q" onClick={() => setOpen({ mode: "new", id: null })}>
+                    Add a task
+                  </Button>
+                  <Note text={note} />
+                </div>
+              </>
+            ) : (
+              <OtherDay date={cal.picked} state={cal.day} retry={cal.retry} />
+            )}
           </div>
         </div>
         <div class="week">
@@ -449,4 +470,113 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
       )}
     </>
   );
+}
+
+// ------------------------------------------------------------------ calendar K: the day row
+
+type DayState = { status: "loading" } | { status: "ready"; data: PlanDay } | { status: "failed"; offline: boolean; text?: string };
+
+/**
+ * The day row's state on Today (the logic is data/calendar.ts): the picked day and the week
+ * on show, and the other days loaded from GET /api/plan/day, kept for the visit (today is
+ * always the live list).
+ */
+function useCalendar(p: PlanToday, tasks: Task[]) {
+  const [cal, setCal] = useState<Cal>(() => calStart(p));
+  const [days, setDays] = useState<Map<string, DayState>>(() => new Map());
+  const [round, setRound] = useState(0);
+  // A new day (after midnight, or a new time zone): back to today, forget the other days.
+  useEffect(() => {
+    setCal(calStart(p));
+    setDays(new Map());
+  }, [p.date, p.week_start]);
+
+  const picked = cal.picked;
+  const put = (date: string, st: DayState) => setDays((m) => new Map(m).set(date, st));
+  useEffect(() => {
+    if (picked === p.date) return;
+    const have = days.get(picked);
+    if (have && have.status !== "failed") return;
+    const ctl = new AbortController();
+    put(picked, { status: "loading" });
+    loadDay(picked, ctl.signal)
+      .then((data) => {
+        if (!ctl.signal.aborted) put(picked, { status: "ready", data });
+      })
+      .catch((e: unknown) => {
+        if (ctl.signal.aborted || (e as { name?: string })?.name === "AbortError") return;
+        const ui = failureOf(e);
+        put(picked, { status: "failed", offline: ui.kind === "offline", text: ui.kind === "note" || ui.kind === "fields" || ui.kind === "error" ? ui.text : undefined });
+      });
+    return () => ctl.abort();
+    // `days` is read, not watched: a day already loading or loaded is not asked for again.
+  }, [picked, p.date, round]);
+
+  const ready = [...days.values()].flatMap((st) => (st.status === "ready" ? [st.data] : []));
+  const thisWeek = cal.weekStart === p.week_start;
+  const nextWeek = cal.weekStart === shiftWeeks(p.week_start, 1);
+  const lastWeek = cal.weekStart === shiftWeeks(p.week_start, -1);
+  return {
+    picked,
+    day: days.get(picked) ?? ({ status: "loading" } as DayState),
+    retry: () => {
+      setDays((m) => {
+        const n = new Map(m);
+        n.delete(picked);
+        return n;
+      });
+      setRound((r) => r + 1);
+    },
+    row: {
+      days: rowCells(p, tasks, cal.weekStart, loadedWeeks(ready)),
+      picked,
+      onPick: (date: string) => setCal((c) => calPick(c, date)),
+      weekLabel: weekLabel(cal.weekStart),
+      weekName: thisWeek ? "This week" : nextWeek ? "Next week" : lastWeek ? "Last week" : undefined,
+      onPrev: () => setCal((c) => calMove(c, -1, p.date)),
+      onNext: () => setCal((c) => calMove(c, 1, p.date)),
+      onToday: () => setCal(calStart(p)),
+      prevOff: !canMove(cal, -1, p.date),
+      nextOff: !canMove(cal, 1, p.date),
+    },
+  };
+}
+
+/** Another day than today: look only (data/calendar.ts otherDayView). */
+function OtherDay({ date, state, retry }: { date: string; state: DayState; retry: () => void }) {
+  if (state.status === "loading") {
+    return (
+      <div class="sk-set dt-empty" aria-busy="true">
+        <Sk w="180px" h={12} />
+        <Sk w="100%" h={40} />
+        <Sk w="100%" h={40} />
+        <Sk w="100%" h={40} />
+      </div>
+    );
+  }
+  if (state.status === "failed") {
+    return (
+      <div class="dt-empty">
+        <p class="mono">{midDay(date)}</p>
+        <p class="h3">{state.offline ? "Needs a connection" : "That did not load"}</p>
+        <p class="muted">{state.offline ? "Other days load when you are back online. Today works offline." : state.text || "Your data is safe. Try again."}</p>
+        <div>
+          <Button kind="q" class="dt-retry" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const v = otherDayView(state.data);
+  if (v.kind === "empty") {
+    return (
+      <div class="dt-empty">
+        <p class="mono">{midDay(v.date)}</p>
+        <p class="h3">{v.head}</p>
+        <p class="muted">{v.line}</p>
+      </div>
+    );
+  }
+  return <DayTable when={v.when} caption={v.caption} groups={v.groups} />;
 }

@@ -52,13 +52,35 @@ export type PlanToday = {
   focus_label: string | null;
   focus_pct: number | null;
   completion_pct: number;
-  week: Array<{ date: string; done_pct: number }>;
+  /** Calendar K added `tasks` and `done` (a cached answer from before may lack them). */
+  week: Array<{ date: string; done_pct: number; tasks?: number; done?: number }>;
   slots: Record<Slot, Task[]>;
+  /** Calendar K: the day the account was made, in the user's time zone. */
+  joined_on?: string | null;
   program: ProgramInfo;
   rank: Rank;
   streak: number;
   confidence: { score: number | null; delta_vs_last_week: number | null; bars: Bars4 | null };
   week_totals: { streak_days: number; xp_this_week: number; workouts_done: number; workouts_goal: number; focus_minutes: number };
+};
+
+/** Calendar K: GET /api/plan/day. Past days are the record, future days only planned. */
+export type DayStatus = "done" | "skipped" | "missed" | "todo" | "planned";
+export type DayTask = Omit<Task, "status"> & { status: DayStatus; xp_earned: number };
+export type DaySummary = { tasks: number; done: number; skipped: number; missed: number; xp_planned: number; xp_earned: number; done_pct: number };
+export type When = "past" | "today" | "future";
+export type PlanDay = {
+  date: string;
+  today: string;
+  when: When;
+  week_start: string;
+  joined_on: string | null;
+  before_joined: boolean;
+  range: { from: string; to: string };
+  plan: { id: string; source: string; focus_label: string | null; focus_pct: number | null } | null;
+  week: Array<DaySummary & { date: string; when: When; before_joined: boolean }>;
+  slots: Record<Slot, DayTask[]>;
+  summary: DaySummary;
 };
 
 export type Quest = {

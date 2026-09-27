@@ -1262,7 +1262,23 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     const old = r.json?.task;
     check("B adds a task two days ago → 201", r.status === 201 && old?.date === addDaysT(todayB, -2), r.json);
     r = await call("POST", `/api/tasks/${old?.id}/complete`, { ...B, body: {} });
-    check("B completes it (tasks up to a week back can be ticked) → streak broken today (0)", r.status === 200 && r.json?.streak === 0, r.json);
+    check("calendar K: B cannot tick a task of two days ago (own day only) → 400 validation_failed", isErr(r, 400, "validation_failed") && /That day is over/.test(r.json?.error?.message ?? ""), r.json);
+    // Calendar K closed late ticks, so the done day two days ago and the streak alive through it
+    // are written in the TEST D1 (the freeze needs a missed yesterday after an active day).
+    const idB = String(userB?.id ?? "-").replace(/[^A-Z0-9]/g, "");
+    const d2 = addDaysT(todayB, -2);
+    try {
+      d1Query(
+        TEST_DB,
+        `INSERT INTO task_completions (id, plan_task_id, user_id, date, status, completed_at, created_at, updated_at) VALUES ('K2TC${idB.slice(0, 22)}', '${String(old?.id ?? "-").replace(/[^A-Z0-9]/g, "")}', '${idB}', '${d2}', 'done', '${d2}T12:00:00Z', '${d2}T12:00:00Z', '${d2}T12:00:00Z'); ` +
+          `INSERT INTO streaks (id, user_id, current, longest, last_active_date, freeze_available_week, freezes_used, created_at, updated_at) VALUES ('K2ST${idB.slice(0, 22)}', '${idB}', 1, 1, '${d2}', NULL, 0, '${d2}T12:00:00Z', '${d2}T12:00:00Z') ON CONFLICT(user_id) DO UPDATE SET current = 1, longest = 1, last_active_date = excluded.last_active_date`,
+        true,
+      );
+    } catch (err) {
+      check("test D1: B's done day two days ago written", false, String(err).slice(0, 200));
+    }
+    r = await call("GET", "/api/streak", B);
+    check("B's streak was alive two days ago → broken today (0)", r.status === 200 && r.json?.current === 0 && r.json?.last_active_date === d2, r.json);
     r = await call("POST", "/api/streak/freeze", B);
     check("freeze → 200, covers yesterday, streak alive (1), no freeze left", r.status === 200 && r.json?.frozen_date === addDaysT(todayB, -1) && r.json?.current === 1 && r.json?.freeze_available === false, r.json);
     r = await call("POST", "/api/streak/freeze", B);
@@ -3278,7 +3294,7 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     check("BH-06: deleting a paid task gives no slot back → the next one pays 0", r.status === 200 && r.json?.xp_breakdown?.task === 0 && r.json?.task?.status === "done", r.json?.xp_breakdown);
   }
 
-  section("fix round (BH-13): ticking an earlier day's task rebuilds the streak");
+  section("calendar K: tick, untick and skip on the task's own day only (BH-13's late ticks are closed)");
   {
     r = await call("GET", "/api/streak", X);
     const before = r.json;
@@ -3286,12 +3302,62 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
       (await call("POST", "/api/tasks", { ...X, body: { title: `Late task ${date}`, minutes: 5, slot: "morning", xp: 10, date, recurrence: "none" } })).json?.task;
     const d2 = await mk(addDaysT(todayX, -2));
     const d1 = await mk(addDaysT(todayX, -1));
-    r = await call("POST", `/api/tasks/${d2?.id}/complete`, { ...X, body: {} });
-    check("BH-13: today active, the day before yesterday done late → streak still 1 (yesterday is a gap)", before?.current === 1 && r.status === 200 && r.json?.streak === 1, { before, streak: r.json?.streak });
-    r = await call("POST", `/api/tasks/${d1?.id}/complete`, { ...X, body: {} });
-    check("BH-13: yesterday done late too → streak 3 (the three days join up)", r.status === 200 && r.json?.streak === 3, r.json?.streak);
+    for (const [label, t] of [["the day before yesterday", d2], ["yesterday", d1]] as const) {
+      r = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
+      check(`K: tick ${label}'s task → 400 validation_failed "That day is over"`, !!t?.id && isErr(r, 400, "validation_failed") && /That day is over/.test(r.json?.error?.message ?? ""), r.json);
+      r = await call("POST", `/api/tasks/${t?.id}/uncomplete`, X);
+      check(`K: untick ${label}'s task → 400`, isErr(r, 400, "validation_failed"), r.json);
+      r = await call("POST", `/api/tasks/${t?.id}/skip`, X);
+      check(`K: skip ${label}'s task → 400`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    const week = (await call("GET", "/api/plan/week", X)).json;
+    const later = (week?.days ?? []).filter((d: any) => d.date > todayX).flatMap((d: any) => d.tasks ?? [])[0];
+    if (later) {
+      r = await call("POST", `/api/tasks/${later.id}/complete`, { ...X, body: {} });
+      check(`K: tick a later day's task (${later.date}) → 400 "has not come yet"`, isErr(r, 400, "validation_failed") && /has not come yet/.test(r.json?.error?.message ?? ""), r.json);
+    } else {
+      console.log("  ..    K: today is the week's last day: no later task of this week's plan to try");
+    }
     r = await call("GET", "/api/streak", X);
-    check("BH-13: GET /api/streak → current 3, longest 3, last active today", r.json?.current === 3 && r.json?.longest === 3 && r.json?.last_active_date === todayX, r.json);
+    check("K: GET /api/streak unchanged by the refused ticks", r.json?.current === before?.current && r.json?.longest === before?.longest && r.json?.last_active_date === before?.last_active_date, { before, after: r.json });
+
+    section("calendar K: GET /api/plan/day (read only, own data, range)");
+    r = await call("GET", "/api/plan/today", X);
+    const todayJ = r.json;
+    const todayIds = allTasks(todayJ).map((t: any) => t.id);
+    check("K: plan/today week entries carry tasks and done; joined_on is X's first day (today)", r.status === 200 && todayJ?.joined_on === todayX && (todayJ?.week ?? []).length === 7 && todayJ.week.every((d: any) => typeof d.tasks === "number" && typeof d.done === "number") && todayJ.week.find((d: any) => d.date === todayX)?.tasks === todayIds.length, { joined_on: todayJ?.joined_on, week: todayJ?.week });
+    r = await call("GET", "/api/plan/day", X);
+    const dj = r.json;
+    check("K: GET /api/plan/day (no date) → today: when today, 7 week days, the same tasks as plan/today", r.status === 200 && dj?.date === todayX && dj?.today === todayX && dj?.when === "today" && dj?.week?.length === 7 && allTasks(dj).length === todayIds.length && allTasks(dj).every((t: any) => todayIds.includes(t.id) && ["done", "skipped", "todo"].includes(t.status) && typeof t.xp_earned === "number"), dj);
+    const doneToday = allTasks(dj).filter((t: any) => t.status === "done");
+    check("K: today's summary counts today (done, XP earned = the done tasks' XP events)", dj?.summary?.tasks === todayIds.length && dj?.summary?.done === doneToday.length && dj?.summary?.xp_earned === doneToday.reduce((n: number, t: any) => n + t.xp_earned, 0) && dj?.summary?.missed === 0, dj?.summary);
+    r = await call("GET", `/api/plan/day?date=${addDaysT(todayX, -1)}`, X);
+    const yj = r.json;
+    const late = allTasks(yj).find((t: any) => t.id === d1?.id);
+    check("K: yesterday → when past, before X joined, the refused task shows missed with 0 XP", r.status === 200 && yj?.when === "past" && yj?.before_joined === true && late?.status === "missed" && late?.xp_earned === 0 && yj?.summary?.missed >= 1, yj);
+    r = await call("GET", `/api/plan/day?date=${addDaysT(todayX, -1)}`, B);
+    check("K: another user's data never comes back (B asks X's day: none of X's tasks)", r.status === 200 && !allTasks(r.json).some((t: any) => t.id === d1?.id || todayIds.includes(t.id)) && !r.text.includes(`Late task ${addDaysT(todayX, -1)}`), r.json);
+    r = await call("GET", `/api/plan/day?date=${todayX}`, B);
+    check("K: B's today has B's tasks only", r.status === 200 && !allTasks(r.json).some((t: any) => todayIds.includes(t.id)), r.json);
+    const nextMon = addDaysT(todayJ?.week_start ?? todayX, 7);
+    const plansOfX = () => (d1Query(TEST_DB, `SELECT COUNT(*) AS n FROM plans WHERE user_id = '${idX}'`, true)[0] ?? {}).n;
+    const nPlans = plansOfX();
+    r = await call("GET", `/api/plan/day?date=${addDaysT(nextMon, 14)}`, X);
+    check("K: a week ahead with no plan → 200, plan null, no tasks, all days future", r.status === 200 && r.json?.plan === null && allTasks(r.json).length === 0 && (r.json?.week ?? []).every((d: any) => d.when === "future" && d.tasks === 0), r.json);
+    check("K: read only: no plan was made for that week", typeof nPlans === "number" && plansOfX() === nPlans, { before: nPlans });
+    for (const bad of ["2026-13-01", "2026-02-30", "yesterday", "20260921"]) {
+      r = await call("GET", `/api/plan/day?date=${bad}`, X);
+      check(`K: date=${bad} → 400 validation_failed`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    const range = dj?.range ?? { from: addDaysT(todayX, -364), to: addDaysT(todayX, 28) };
+    for (const out of [addDaysT(range.to, 1), addDaysT(range.from, -1)]) {
+      r = await call("GET", `/api/plan/day?date=${out}`, X);
+      check(`K: date ${out} outside ${range.from}..${range.to} → 400 validation_failed`, isErr(r, 400, "validation_failed"), r.json);
+    }
+    r = await call("GET", `/api/plan/day?date=${range.to}`, X);
+    check(`K: the last day in range (${range.to}) → 200`, r.status === 200, r.json);
+    r = await call("GET", `/api/plan/day?date=${todayX}`);
+    check("K: no session → 401", isErr(r, 401, "unauthorized"), r.json);
   }
 
   section("fix round (BH-29): a meal cannot be logged for a day that has not come");
