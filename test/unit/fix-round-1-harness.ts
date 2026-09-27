@@ -19,7 +19,9 @@ export async function load(name: string): Promise<any> {
         export { addDays, localDate, mondayOf } from "./src/lib/dates.ts";
         export { MAIL_DAY, WRONG_CODES_PER_DAY, takeMailDay } from "./src/lib/ratelimit.ts";
         export { knobsFor, testMailCaps, REAL_KNOBS, codeHash } from "./src/lib/signin-code.ts";
-        export { modelFocus, focusShare } from "./src/lib/plan-shape.ts";`,
+        export { modelFocus, focusShare } from "./src/lib/plan-shape.ts";
+        export { joinWeekTarget } from "./src/lib/quest-pick.ts";
+        export { QUESTS } from "./src/lib/seed.ts";`,
       resolveDir: APP_DIR,
       loader: "ts",
     },

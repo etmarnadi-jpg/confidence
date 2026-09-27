@@ -1,5 +1,36 @@
 # PROGRESS: the Confidence app
 
+## Final fixes part 1: Today (27 September 2026, builder; not deployed)
+
+The Today screen's five findings from `BUGHUNT-2026-09-27-round-2.md`, all in one commit,
+`Final fixes 1/5: Today (R2-1, R2-2, R2-3, R2-6, R2-7)` (its hash is in `git log`; a commit cannot name its own).
+Checked on the local copy only (nothing sent to the Cloudflare test site or live).
+
+| Fix | What changed | Commit | Checked by |
+|---|---|---|---|
+| R2-1 | A day tapped and left before its answer came is forgotten (`forgetLoading`, web `data/calendar.ts`, run by `useCalendar`'s clean-up), so tapping it again loads it. | Final fixes 1/5 | web `test/final-fixes-1.test.ts`; e2e `e2e/final-fixes-1.spec.ts` (fails without the fix: the day stays grey, checked) |
+| R2-7 | Tapping a task row opens the task; only the tick box ticks (`TickBox`: a `role="checkbox"` button, its tap area the whole tick column of the row). Unticking takes back the XP the tick paid (rule below). | Final fixes 1/5 | unit `test/unit/final-fixes-1.test.ts`, `fix-round-1-xp.test.ts` (R1-5 updated); web test; e2e `final-fixes-1.spec.ts` |
+| R2-6 | On a phone (560 wide and under) the day's tasks come right after the plan header; the score card, the week and the quests follow. A new person at 390 x 844 sees the first task and its tick box without scrolling. | Final fixes 1/5 | e2e `final-fixes-1.spec.ts` (no scroll, box inside the window and on top); web test |
+| R2-2 | Today moves to the new day by itself: at the device's local midnight, when the page comes back (focus or visibility, at most once in 5 s) and after a failed tick; it says "A new day. <day> is closed; here is today." above the list. A failed tick's message sits under that task's title. | Final fixes 1/5 | e2e `final-fixes-1.spec.ts` (a 500 tick: message by the task; the time zone moved past midnight: the tick's 400 moves Today on; focus moves it back); web test |
+| R2-3 | Quests made in the week someone joins are sized to the days left (rule below); Today's quest line says so. | Final fixes 1/5 | unit `final-fixes-1.test.ts` (the formula and a Sunday join through the app); web test |
+
+**The untick rule (R2-7).** XP from a task lives exactly as long as the task stays ticked. Unticking takes back
+what that tick paid: the task's XP; the badges that tick earned and their XP; one step off each quest it moved
+(a quest that drops below its target is open again and its 150 XP goes); one step off this week's challenges on
+the same metrics; and the claim that stopped a second pay, so ticking it again pays again, once. The day's streak
+step and its 20 XP go when the last done task of that day is unticked (the streak is put back as it was). What a
+tick paid is written down in a new table, `tick_awards` (migration **0013**, additive; removed with the account and
+in the export). A tick made before this change has no record, so its untick takes nothing back.
+`POST /api/tasks/:id/uncomplete` now also answers `xp_taken_back`.
+
+**The join-week rule (R2-3).** A quest made for the week someone joined, when they joined after its Monday, has
+target = ceil(target x days left / 7), at least 1 (the join day counts; joined on the Sunday: 1 day, so "20
+tasks" is 3, "5 conversations" 1, "2 workouts" 1). Its XP stays 150. Every later week is whole. Quests already
+made before this change keep their targets.
+
+**Before the next deploy:** migration 0013 must be applied to the test and live D1 (the release step does this).
+The remote API suite (`test/api.test.ts`, phase 2 section) now expects the untick to take the XP back.
+
 ## Release 2 (local test run): the calendar and fix round 1 (LIVE, 27 September 2026, builder)
 
 **Result: live.** The full run was green on a local copy on the Spark, the three new specs were green on

@@ -1994,7 +1994,7 @@ Example response (200):
 
 ### `POST /api/tasks/:id/uncomplete`
 
-back to todo; the XP event stays (XP is never removed). Only on the task's own day (calendar K), else 400.
+back to todo. Only on the task's own day (calendar K), else 400. R2-7 (27 Sep 2026): the XP its tick paid is taken back (the task's, the badges and quest steps it earned, and the day's streak step with the day's last done task; src/lib/tasks.ts untickTask); `xp_taken_back` says how much.
 
 - Auth: session + 18+ confirmed
 - Rate limit: api: 120/min per IP (in memory, per isolate, best effort)

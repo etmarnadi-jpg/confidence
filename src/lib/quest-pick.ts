@@ -1,4 +1,6 @@
 // Weekly quest pick. Pure module so the unit tests can load it.
+import { daysBetween } from "./dates.ts";
+
 export interface QuestLike {
   key: string;
   metric: string;
@@ -50,4 +52,17 @@ export function pickWeeklyQuests<Q extends QuestLike>(all: Q[], goals: string[],
     choose(m, 9);
   }
   return out.slice(0, n);
+}
+
+/**
+ * R2-3 (27 Sep 2026): the join week. Someone who joins on `firstDay` (their local date) after
+ * the week's Monday has only the days left in the week (the join day counts), so each quest's
+ * target is scaled to them: ceil(target x days left / 7), at least 1. Its XP stays. Any other
+ * week (or no join day) keeps the whole target.
+ */
+export function joinWeekTarget(target: number, weekStart: string, firstDay: string | null): number {
+  if (!firstDay || firstDay <= weekStart) return target;
+  const left = 7 - daysBetween(weekStart, firstDay);
+  if (left < 1 || left >= 7) return target;
+  return Math.max(1, Math.ceil((target * left) / 7));
 }

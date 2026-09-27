@@ -25,7 +25,7 @@ import {
 import { recurrenceDates, RECURRENCES, SLOTS, type PlanRow } from "../lib/plan-shape";
 import { loadStreak, xpTotal } from "../lib/progress";
 import { currentStreak, TASK_XP_MAX, TASK_XP_MIN } from "../lib/xp";
-import { checkTaskDate, completeTask, loadTask as loadTaskRow, rankOut } from "../lib/tasks";
+import { checkTaskDate, completeTask, loadTask as loadTaskRow, rankOut, untickTask } from "../lib/tasks";
 import { refundQuota, takeQuota } from "../lib/limits";
 import { currentProgram } from "./programs";
 import { dayRange, dayStatus, earned, joinedOn, summarize, whenOf } from "../lib/calendar";
@@ -367,15 +367,13 @@ plans.post("/api/tasks/:id/complete", async (c) => {
   return c.json(await completeTask(c.env, u, t, today, { journal: input.journal }));
 });
 
-// POST /api/tasks/:id/uncomplete → back to todo; the XP event stays (XP is never removed). Only on the task's own day (calendar K), else 400.
+// POST /api/tasks/:id/uncomplete → back to todo. Only on the task's own day (calendar K), else 400. R2-7 (27 Sep 2026): the XP its tick paid is taken back (the task's, the badges and quest steps it earned, and the day's streak step with the day's last done task; src/lib/tasks.ts untickTask); `xp_taken_back` says how much.
 plans.post("/api/tasks/:id/uncomplete", async (c) => {
   const u = await userCtx(c.env, c.get("userId"));
   const t = await loadTask(c, u.id, c.req.param("id"));
   checkTaskDate(t, undefined, todayFor(u));
-  await c.env.DB.prepare("UPDATE task_completions SET status = 'removed', updated_at = ? WHERE plan_task_id = ? AND date = ? AND user_id = ?")
-    .bind(nowIso(), t.id, t.date, u.id)
-    .run();
-  return c.json({ task: taskOut({ ...t, status: null }), xp_total: await xpTotal(c.env, u.id) });
+  const taken = await untickTask(c.env, u, t);
+  return c.json({ task: taskOut({ ...t, status: null }), xp_total: await xpTotal(c.env, u.id), xp_taken_back: taken });
 });
 
 // POST /api/tasks/:id/skip → skipped (no XP). Only on the task's own day (calendar K), else 400.

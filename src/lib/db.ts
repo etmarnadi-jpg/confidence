@@ -66,6 +66,8 @@ export const USER_TABLES: UserTable[] = [
   { table: "xp_events", column: "user_id", by: "user_id" },
   // Fix round (8.33): the daily XP-cap ledger.
   { table: "xp_caps", column: "user_id", by: "user_id" },
+  // Final fixes part 1 (R2-7): what each task tick paid, so an untick takes it back.
+  { table: "tick_awards", column: "user_id", by: "user_id" },
   { table: "streaks", column: "user_id", by: "user_id" },
   { table: "user_badges", column: "user_id", by: "user_id" },
   { table: "quest_progress", column: "user_id", by: "user_id" },

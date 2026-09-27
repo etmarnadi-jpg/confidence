@@ -51,12 +51,12 @@ test("Calendar K: Today's day row: tick today, tomorrow look only, back, yesterd
     await expect(selectedTab(page)).toHaveAttribute("aria-label", /, today, 0 of \d+ done$/);
     await expect(page.locator(".dr-wk")).toContainText(weekLabel(plan.week_start));
 
-    // Tick a task today. Only the day's own table: the quests table below is made of tap rows too
+    // Tick a task today (its tick box). Only the day's own table: the quests table below is made of tap rows too
     // (Release 2's first run: 3 tasks + 3 quests counted as 6).
     const rows = page.locator('[role="tabpanel"] tr.tap');
     const n = await rows.count();
     const tick = page.waitForResponse((r) => /\/api\/tasks\/[^/]+\/complete$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
-    await rows.first().click();
+    await rows.first().locator("td.cbx").click(); // R2-7 (final fixes 1): only the tick box ticks; the row opens the task
     expect((await tick).status()).toBe(200);
     await expect(rows.first().locator("td").last()).toHaveText("Done");
     await expect(page.locator('[role="tabpanel"] .sum span').first()).toHaveText(`1 of ${n} done · ${Math.round(100 / n)}%`);

@@ -131,7 +131,8 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
     const okB = a.waitForResponse((r) => new URL(r.url()).pathname === `/api/tasks/${tB!.id}/complete`);
     await rowB.locator("td.cbx").click();
     expect((await okB).status()).toBe(200);
-    await expect(a.locator(".td-plan .note, .note").filter({ hasText: "That did not load. Your data is safe." }).first()).toBeVisible({ timeout: 10_000 });
+    // R2-2 (final fixes 1): the message sits next to the task that failed.
+    await expect(rowA.locator(".td-rownote")).toHaveText("That did not load. Your data is safe.", { timeout: 10_000 });
     await expect(rowB).toHaveClass(/\bdone\b/);
     await expect(rowA).not.toHaveClass(/\bdone\b/);
     await a.unroute(`**/api/tasks/${tA!.id}/complete`);

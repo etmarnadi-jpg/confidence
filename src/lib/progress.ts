@@ -5,7 +5,8 @@ import { nowIso, ulid } from "./ids";
 import { EMPTY_STREAK, rankFor, rebuildStreak, recordActiveDay, XP, type StreakState } from "./xp";
 import { addDays } from "./dates";
 import { BADGES, QUESTS, type BadgeDef } from "./seed";
-import { pickWeeklyQuests } from "./quest-pick";
+import { joinWeekTarget, pickWeeklyQuests } from "./quest-pick";
+import { joinedOn } from "./calendar";
 import { existingTables } from "./db";
 
 export type XpKind = "task" | "workout" | "focus" | "focus_break" | "scan" | "quest" | "streak" | "challenge" | "badge";
@@ -149,7 +150,7 @@ export interface QuestRow {
   custom_title: string | null;
 }
 
-/** Gives the user this week's three quests the first time the week is touched. */
+/** Gives the user this week's three quests the first time the week is touched (R2-3: the join week's targets scaled to its days left). */
 export async function ensureQuests(env: Env, userId: string, weekStart: string, goals: string[]): Promise<void> {
   const has = await env.DB.prepare("SELECT 1 AS x FROM quest_progress WHERE user_id = ? AND week_start = ? LIMIT 1")
     .bind(userId, weekStart)
@@ -157,7 +158,10 @@ export async function ensureQuests(env: Env, userId: string, weekStart: string, 
   if (has) return;
   const picked = pickWeeklyQuests(QUESTS, goals, `${userId}:${weekStart}`);
   const now = nowIso();
-  const rows = picked.map((q) => ({ id: ulid(), key: q.key, metric: q.metric, target: q.target, xp: q.xp }));
+  // R2-3: the join week's targets fit the days left in it.
+  const who = await env.DB.prepare("SELECT created_at, timezone FROM users WHERE id = ?").bind(userId).first<{ created_at: string | null; timezone: string | null }>();
+  const firstDay = who ? joinedOn(who.created_at, who.timezone || "UTC") : null;
+  const rows = picked.map((q) => ({ id: ulid(), key: q.key, metric: q.metric, target: joinWeekTarget(q.target, weekStart, firstDay), xp: q.xp }));
   await env.DB.prepare(
     `INSERT INTO quest_progress (id, user_id, quest_key, week_start, progress, completed_at, removed, custom_title, metric, target, xp, created_at, updated_at)
      SELECT json_extract(value, '$.id'), ?1, json_extract(value, '$.key'), ?2, 0, NULL, 0, NULL,
@@ -179,7 +183,7 @@ export interface QuestAdvance {
 }
 
 /** +1 on every active quest of the week whose metric is in `metrics`; completes and pays those that reach target. */
-export async function advanceQuests(env: Env, userId: string, weekStart: string, metrics: string[]): Promise<QuestAdvance[]> {
+export async function advanceQuests(env: Env, userId: string, weekStart: string, metrics: string[], moved?: string[]): Promise<QuestAdvance[]> {
   if (!metrics.length) return [];
   const now = nowIso();
   const marks = metrics.map(() => "?").join(", ");
@@ -201,6 +205,7 @@ export async function advanceQuests(env: Env, userId: string, weekStart: string,
   const r = { results: (qr?.results ?? []) as QuestRow[] };
   const out: QuestAdvance[] = [];
   for (const q of r.results) {
+    moved?.push(q.id); // R2-7: the quest ids this event moved (an untick moves them back)
     const done = q.completed_at !== null;
     const xp = done ? await awardXp(env, userId, "quest", questRef(q, weekStart), q.xp) : 0;
     out.push({

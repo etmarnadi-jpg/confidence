@@ -1132,11 +1132,11 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: {} });
     check("complete the same task again → 200, xp_awarded 0 (idempotent)", r.status === 200 && r.json?.xp_awarded === 0 && r.json?.xp_total === xpAfter, r.json);
     r = await call("POST", `/api/tasks/${t1.id}/uncomplete`, A);
-    check("uncomplete → status todo, XP not removed", r.status === 200 && r.json?.task?.status === "todo" && r.json?.xp_total === xpAfter, r.json);
+    check("uncomplete → status todo, the XP its tick paid taken back (R2-7)", r.status === 200 && r.json?.task?.status === "todo" && r.json?.xp_taken_back === j.xp_awarded && r.json?.xp_total === xpAfter - j.xp_awarded, r.json);
     r = await call("GET", "/api/plan/today", A);
     check("today shows it as todo again", [...r.json.slots.morning, ...r.json.slots.afternoon, ...r.json.slots.evening].find((t: any) => t.id === t1.id)?.status === "todo");
     r = await call("POST", `/api/tasks/${t1.id}/complete`, { ...A, body: {} });
-    check("complete it again after uncomplete → done, no second award", r.status === 200 && r.json?.task?.status === "done" && r.json?.xp_awarded === 0 && r.json?.xp_total === xpAfter, r.json);
+    check("complete it again after uncomplete → done, the same pay again (R2-7), so the total is as after the first tick", r.status === 200 && r.json?.task?.status === "done" && r.json?.xp_awarded === j.xp_awarded && r.json?.xp_total === xpAfter, r.json);
 
     const review = todayTasks.find((t: any) => t.task_key === "evening_review");
     r = await call("POST", `/api/tasks/${review.id}/complete`, { ...A, body: { journal: "Talked to the barista. Nervous but fine." } });

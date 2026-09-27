@@ -6,8 +6,9 @@
 //    pillar bars (§8.15). A user with no confidence row shows "—" and empty bars.
 // 2. Plan row 7fr 5fr: the task table with checkboxes (6.17), Morning / Afternoon /
 //    Evening groups, Task | Min | XP | Status, the summary strip, Quiet "Add a task".
-//    Ticking a row completes it; tapping the title opens the task sheet (10.5), or
-//    for a breathing task the breathing screen with that task (10.12).
+//    The tick box completes a task; tapping the row or its title opens the task sheet
+//    (10.5), or for a breathing task the breathing screen with that task (10.12) (R2-7).
+//    On a phone the tasks come before the score card (R2-6).
 //    Right: this week's completion bars and key-values Streak, XP this week,
 //    Workouts, Focus kept (R2 week_totals).
 // 3. Quests: "This week's quests" / "<n> goals. 150 XP each." (§8.29), a table
@@ -19,11 +20,11 @@
 // day is the record (done, skipped, missed, XP earned), a future day only planned. Prev and
 // Next move the row a whole week (the same weekday is picked); Today goes back. Days load
 // once per visit; offline, a day not loaded yet says "Needs a connection".
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { BigNumber } from "../components/BigNumber";
 import { Button } from "../components/Button";
-import { Box } from "../components/Checkbox";
+import { TickBox } from "../components/Checkbox";
 import { KeyValues } from "../components/KeyValues";
 import { Note } from "../components/Note";
 import { Pillars } from "../components/Pillars";
@@ -40,7 +41,7 @@ import type { CompleteResult, PlanDay, PlanToday, Slot, Task } from "../data/typ
 import { DayRow, dayTabId } from "../components/DayRow";
 import { DayTable } from "../components/DayTable";
 import { midDay, shiftWeeks, weekLabel } from "../lib/days";
-import { calMove, calPick, calStart, canMove, loadedWeeks, otherDayView, rowCells, type Cal } from "../data/calendar";
+import { calMove, calPick, calStart, canMove, forgetLoading, joinWeekLine, loadedWeeks, msToMidnight, otherDayView, rowCells, type Cal } from "../data/calendar";
 import { SLOTS } from "../data/types";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
@@ -200,9 +201,14 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const [questOpen, setQuestOpen] = useState<QuestMode | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [note, setNote] = useState("");
+  // R2-2: a failed tick's message sits next to its task; the new-day word sits above the list.
+  const [rowNote, setRowNote] = useState<{ id: string; text: string } | null>(null);
+  const [dayNote, setDayNote] = useState("");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const tasks = allTasks(p);
   const cal = useCalendar(p, tasks);
+  const shown = useRef(p.date);
+  shown.current = p.date;
 
   const refresh = async () => {
     try {
@@ -214,12 +220,49 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
     }
   };
 
-  const fail = (e: unknown) => {
+  const failText = (e: unknown): string => {
     const ui = failureOf(e);
-    if (ui.kind === "note" || ui.kind === "fields") setNote(ui.text);
-    else if (ui.kind === "offline") setNote("OFFLINE. SHOWING WHAT LOADED LAST.");
-    else if (ui.kind === "error") setNote(ui.text ?? "That did not load. Your data is safe.");
+    if (ui.kind === "note" || ui.kind === "fields") return ui.text;
+    if (ui.kind === "offline") return "OFFLINE. SHOWING WHAT LOADED LAST.";
+    return (ui.kind === "error" && ui.text) || "That did not load. Your data is safe.";
   };
+  const fail = (e: unknown) => setNote(failText(e));
+
+  /**
+   * R2-2: Today left open past midnight moves to the new day by itself. Asks for today again
+   * and, when the server's day has moved on, shows the new day with a word that the old one
+   * is closed. Quiet on any failure (the page stays as it is).
+   */
+  const checkDay = async () => {
+    const was = shown.current;
+    try {
+      const fresh = await loadToday(new AbortController().signal);
+      if (fresh.plan.date !== shown.current && shown.current === was) {
+        setRowNote(null);
+        setNote("");
+        setDayNote(`A new day. ${dayLabel(was)} is closed; here is today.`);
+        setD(fresh);
+      }
+    } catch {
+      /* stays on what is shown */
+    }
+  };
+  useEffect(() => {
+    let last = Date.now();
+    const back = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 5000) return;
+      last = Date.now();
+      void checkDay();
+    };
+    const timer = setTimeout(() => void checkDay(), msToMidnight(new Date()));
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, [p.date]);
 
   const mark = (id: string, on: boolean) =>
     setBusy((b) => {
@@ -229,10 +272,11 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
       return n;
     });
 
-  /** Mark done (row tick or the sheet). Resolves true when it saved. */
+  /** Mark done (the tick box or the sheet). Resolves true when it saved. */
   const complete = async (t: Task, journal = ""): Promise<boolean> => {
     mark(t.id, true);
     setNote("");
+    setRowNote(null);
     setD((cur) => (cur ? withTask(cur, { ...t, status: "done" }) : cur));
     try {
       const r = await completeTask(t, journal);
@@ -244,7 +288,9 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
     } catch (e) {
       // BH-24: only this task goes back; another tick that saved meanwhile stays.
       setD((cur) => (cur ? withTask(cur, t) : cur));
-      fail(e);
+      // R2-2: the message next to the task; a day that is over moves Today to the new day.
+      setRowNote({ id: t.id, text: failText(e) });
+      void checkDay();
       return false;
     } finally {
       mark(t.id, false);
@@ -254,13 +300,17 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
   const undo = async (t: Task) => {
     mark(t.id, true);
     setNote("");
+    setRowNote(null);
     setD((cur) => (cur ? withTask(cur, { ...t, status: "todo" }) : cur));
     try {
       const r = await uncompleteTask(t);
       setD((cur) => (cur ? withTask(cur, r.task) : cur));
+      // R2-7: the untick took back the XP its tick paid: the XP, quests and streak load again.
+      await refresh();
     } catch (e) {
       setD((cur) => (cur ? withTask(cur, t) : cur));
-      fail(e);
+      setRowNote({ id: t.id, text: failText(e) });
+      void checkDay();
     } finally {
       mark(t.id, false);
     }
@@ -284,30 +334,43 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
     else void complete(t);
   };
 
+  /** Opens a task: its sheet, or the breathing screen for an open breathing task (10.12). */
+  const show = (t: Task) => {
+    if (t.kind === "breathing" && t.status !== "done") navigate(`/app/breathe?task=${encodeURIComponent(t.id)}`);
+    else setOpen({ mode: "view", id: t.id });
+  };
+
+  // R2-7 (27 Sep 2026): tapping a row opens the task; only the tick box ticks.
   const groups: Group[] = SLOTS.filter((s) => (p.slots[s] ?? []).length).map((s) => ({
     label: SLOT_NAME[s],
     rows: (p.slots[s] ?? []).map((t) => {
       const word: StatusWord = t.status === "done" ? "Done" : t.status === "skipped" ? "Skipped" : "Open";
+      const said = rowNote?.id === t.id ? rowNote.text : "";
       return {
         key: t.id,
         cls: t.status === "done" ? "done" : undefined,
-        onClick: () => toggle(t),
-        label: `${t.title}, ${word}`,
+        onClick: () => show(t),
+        label: `${t.title}, ${word}. Open the task`,
         cells: [
-          { v: <Box on={t.status === "done"} />, cls: "cbx" },
-          <button
-            type="button"
-            class="tt"
-            onClick={(e) => {
-              e.stopPropagation();
-              // A breathing task opens the breathing screen with the task (10.12).
-              if (t.kind === "breathing" && t.status !== "done") navigate(`/app/breathe?task=${encodeURIComponent(t.id)}`);
-              else setOpen({ mode: "view", id: t.id });
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            {t.title}
-          </button>,
+          { v: <TickBox on={t.status === "done"} busy={busy.has(t.id)} label={`Done: ${t.title}`} onToggle={() => toggle(t)} />, cls: "cbx" },
+          <>
+            <button
+              type="button"
+              class="tt"
+              onClick={(e) => {
+                e.stopPropagation();
+                show(t);
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              {t.title}
+            </button>
+            {said && (
+              <span class="td-rownote" role="alert">
+                {said}
+              </span>
+            )}
+          </>,
           String(t.minutes),
           String(t.xp),
           { v: word, cls: statusClass(word) },
@@ -335,7 +398,7 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
 
   return (
     <>
-      <section class="row split">
+      <section class="row split td-lead">
         <div class="tile pd td-top">
           <p class="mono">
             {dayLabel(p.date)}
@@ -365,12 +428,17 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
         </div>
       </section>
 
-      <section class="row today" aria-label="Today's tasks">
+      <section class="row today td-lead" aria-label="Today's tasks">
         <div class="tile tw td-plan">
           <DayRow {...cal.row} panelId="td-day" />
           <div id="td-day" role="tabpanel" aria-labelledby={dayTabId(cal.picked)}>
             {cal.picked === p.date ? (
               <>
+                {dayNote && (
+                  <p class="td-daynote" role="status">
+                    {dayNote}
+                  </p>
+                )}
                 {tasks.length ? (
                   <Table
                     caption="Today's tasks"
@@ -414,8 +482,17 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
         </div>
       </section>
 
-      <section aria-labelledby="quests-h">
-        <SectionHead id="quests-h" title="This week's quests" sub={`${d.quests.items.length} goals. 150 XP each.`} />
+      <section class="td-quests" aria-labelledby="quests-h">
+        <SectionHead
+          id="quests-h"
+          title="This week's quests"
+          sub={
+            // R2-3: a join week's quests are sized to the days left in it (the server scales them).
+            joinWeekLine(p.joined_on, p.week_start) && d.quests.week_start === p.week_start
+              ? `${d.quests.items.length} goals, sized to the days left since you joined. 150 XP each.`
+              : `${d.quests.items.length} goals. 150 XP each.`
+          }
+        />
         <div class="tile tw">
           {d.quests.items.length > 0 && (
             <Table
@@ -509,7 +586,11 @@ function useCalendar(p: PlanToday, tasks: Task[]) {
         const ui = failureOf(e);
         put(picked, { status: "failed", offline: ui.kind === "offline", text: ui.kind === "note" || ui.kind === "fields" || ui.kind === "error" ? ui.text : undefined });
       });
-    return () => ctl.abort();
+    return () => {
+      ctl.abort();
+      // R2-1: a day left before its answer came is forgotten, so picking it again loads it.
+      setDays((m) => forgetLoading(m, picked));
+    };
     // `days` is read, not watched: a day already loading or loaded is not asked for again.
   }, [picked, p.date, round]);
 

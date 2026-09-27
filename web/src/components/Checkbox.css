@@ -5,3 +5,10 @@
 .cb input:focus-visible + .box { outline: 2px solid var(--acc); outline-offset: 2px; }
 .cbl { font-size: 16px; }
 td.cbx { width: 22px; padding-right: 0; line-height: 0; }
+.tickbox { display: inline-flex; padding: 11px; margin: -11px; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
+.tickbox:focus-visible { outline: 2px solid var(--acc); outline-offset: -6px; }
+.tickbox[aria-busy="true"] { cursor: progress; }
+/* The whole tick column of the row is the tick's tap area (full row height, into the title's
+   left padding, 6px), so a tap near the box ticks and never opens the task by a few pixels. */
+td.cbx { position: relative; }
+td.cbx .tickbox::after { content: ""; position: absolute; inset: 0 -6px 0 0; }

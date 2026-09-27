@@ -7,7 +7,7 @@ import { APP_DIR, count, fakeD1, flat, load, nextSeq, req, signUp, testEnv } fro
 
 const m = await load("fix-round-1-xp");
 
-test("R1-5: untick, re-plan, tick again: the task keeps its id and pays no second XP", async () => {
+test("R1-5: untick, re-plan, tick again: the task keeps its id and is paid once (R2-7: the untick took the first pay back)", async () => {
   const { d1, db } = fakeD1(APP_DIR);
   const env = testEnv(d1);
   const a = await signUp(m, env, db, "r1-xp@example.test");
@@ -16,14 +16,16 @@ test("R1-5: untick, re-plan, tick again: the task keeps its id and pays no secon
   assert.ok(t, "a library task today");
   const first = await req(m, env, "POST", `/api/tasks/${t.id}/complete`, { token: a.token, body: {} });
   assert.equal(first.json.xp_breakdown.task, t.xp);
-  assert.equal((await req(m, env, "POST", `/api/tasks/${t.id}/uncomplete`, { token: a.token })).status, 200);
+  const off = await req(m, env, "POST", `/api/tasks/${t.id}/uncomplete`, { token: a.token });
+  assert.equal(off.status, 200);
+  assert.equal(off.json.xp_taken_back, first.json.xp_awarded, "R2-7: the untick takes back what the tick paid");
   const g = await req(m, env, "POST", "/api/plan/generate", { token: a.token, body: { fallback: true } });
   assert.equal(g.status, 200, g.text);
   const again = flat((await req(m, env, "GET", "/api/plan/today", { token: a.token })).json.slots).filter((x: any) => x.task_key === t.task_key);
   assert.deepEqual(again.map((x: any) => x.id), [t.id], "the unticked task stayed (same id, no copy)");
   const second = await req(m, env, "POST", `/api/tasks/${t.id}/complete`, { token: a.token, body: {} });
   assert.equal(second.status, 200);
-  assert.equal(second.json.xp_breakdown.task, 0);
+  assert.equal(second.json.xp_breakdown.task, t.xp, "R2-7: paid again, since the untick took it back");
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM xp_events WHERE user_id = ? AND kind = 'task'", a.id), 1, "one task XP event");
 
   // A copy with a new id (for example the task deleted and the week planned again): still no second pay.

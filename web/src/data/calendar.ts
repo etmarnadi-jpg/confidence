@@ -3,7 +3,7 @@
 // from GET /api/plan/day (data/day.ts).
 import type { DayCell } from "../components/DayRow.tsx";
 import type { LookGroup } from "../components/day-table-model.ts";
-import { dayAria, midDay, noPlanLine, shiftWeeks, weekBounds, weekOf, type DayCount } from "../lib/days.ts";
+import { addDays, dayAria, midDay, noPlanLine, shiftWeeks, weekBounds, weekOf, type DayCount } from "../lib/days.ts";
 import type { PlanDay, PlanToday, Slot, Task } from "./types.ts";
 
 export type Cal = { picked: string; weekStart: string };
@@ -99,3 +99,29 @@ export function otherDayView(d: PlanDay): OtherView {
     })),
   };
 }
+
+// ------------------------------------------------------------------ final fixes part 1 (27 Sep 2026)
+
+/**
+ * R2-1: a day left before its answer came (its request aborted) is forgotten, so picking it
+ * again asks for it again. Only a day still "loading" goes; a loaded or failed day stays.
+ * Returns the same map when nothing changes.
+ */
+export function forgetLoading<T extends { status: string }>(days: Map<string, T>, date: string): Map<string, T> {
+  if (days.get(date)?.status !== "loading") return days;
+  const n = new Map(days);
+  n.delete(date);
+  return n;
+}
+
+/** R2-2: milliseconds from `now` to the next midnight of the device's day, plus a small margin. */
+export function msToMidnight(now: Date, margin = 2000): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next.getTime() - now.getTime() + margin;
+}
+
+/** R2-3: the join week's quests are sized to its days left (the server does it; this says so). */
+export function joinWeekLine(joinedOn: string | null | undefined, weekStart: string): boolean {
+  return !!joinedOn && joinedOn > weekStart && joinedOn <= addDays(weekStart, 6);
+}
+
