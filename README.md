@@ -151,6 +151,7 @@ with the same code first (`npm run deploy:test` in the app folder).
 | `npm run e2e` (Phase F) | also runs `phase-f.spec.ts`: two users befriend by username (request → accept) and by invite code (instant), a challenge sent and accepted (Ends = the week's Sunday), `/admin` for an admin (made with the TEST admin token, read in the runner) and the 404 screen for a normal user, avatar upload, reminder toggles, data export, push through the test Worker's fake push service (PushManager.subscribe replaced in an init script; row checked in the TEST D1 with wrangler), account delete with the typed DELETE, screenshots into `shots/phase-f`. About 3 minutes. |
 | `node scripts/phase-f-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of You, Friends, Challenges, Settings and Admin and every `?state=` of the five, screenshots at 390 and 1440 |
 | `node scripts/phase-e-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of the Phase E screens and every `?state=` of Coach, scan, voice, chat, recipes and Stats, screenshots at 390 and 1440 |
+| `npm run e2e` (Calendar K) | also runs `calendar.spec.ts` (a new user ticks a task today, looks at tomorrow (no tick boxes; a tick there is refused, 400), goes back to today, to yesterday ("Before you joined"), a week ahead and back, arrow keys; screenshots at 390, 360, 1440 in `shots/k-live`; the user is deleted) and `calendar-landing.spec.ts` (the landing sample's day row on the real date and with the clock on a Wednesday). Shared steps in `e2e/calendar-days.ts`. |
 | `npm run e2e` (Part B) | also runs `part-b.spec.ts`: `/start` at 390 and 360 goes straight to question 1 (no invite field, no invite words), question 1 → 2, screenshots into `shots/b`; an old bookmark of the removed invite step lands on question 1; A signs up through the quiz with no code (the code request has no `invite_code`); B opens A's `/?invite=<code>`, signs up, and A and B are friends on both sides (A's code 1 use). Both users deleted. About 30 seconds (26 s measured). |
 | `npm run e2e` (Part D) | also runs `part-d.spec.ts`, two tests: (1) the marketing page: the Aivorlabs mark last in the top bar and in the footer, one link to https://aivorlabs.etmarnadi.workers.dev with `target="_blank"`, `rel="noopener"` and the label "Aivorlabs, opens in a new tab"; the word in the nav links' font, size and colour at 500; symbol and word at 1440, the symbol alone at 390, and at 360 the mark at the end of the Menu sheet; the bar one 60 px row with nothing overlapping; the symbol file loads, is under 8 KB, is in `sw.js` and in the worker's cache; a click opens the site in a new tab; the page audit (`e2e/audit.ts`) has no hit about the mark. (2) The email and code steps of `/start/account` and `/signin` and the bottom of Settings carry the small mark; Today, You, Coach, Train, Stats and Ranks have none; a wrong code and a failed send show their words in the text colour, not the green. Screenshots into `shots/d`. The user is deleted. About 1.5 minutes. |
 | `npm run e2e` (Part A) | also runs `part-a.spec.ts`, three tests, each started at the top of a fresh minute (the `auth` bucket allows 10 a minute per IP): (1) sign-up with a code (quiz → email → code screen with one numeric one-time-code input and the 60 s countdown → `/app`, `sid` set), then sign-in with a code in a fresh browser on `/signin` (same account); (2) a wrong code ("4 tries left"), then five wrong tries ("Too many wrong tries. Send a new code.", field off, the right code refused) and a new code; (3) an expired code (a 2-second test code). Screenshots of the email and code steps on `/start/account` and `/signin` at 390, 360 and 1440 into `shots/a`, each checked for sideways scroll, overlapping or cut-off controls and the word "invite". The user is deleted; the codes of (2) and (3) are removed from the TEST D1. |
@@ -248,6 +249,38 @@ marketing page (top bar, far right, and the footer), the email and code steps of
 colour around it; Vite gives it a hashed name, so the service worker precaches each new copy. On the
 top bar: symbol and word from 561 px, the symbol alone from 390 to 560 px, and under 390 px the mark
 moves to the end of the Menu sheet (the bar has no room; widths in `AivorMark.css`).
+
+## The calendar: the day row (K, 26-27 Sep 2026, not live yet)
+
+Spec: `../CALENDAR-SPEC-2026-09-26.md`. Built in the worktree `~/ethan/critique-clone/app-calendar`
+(branch `calendar`) while the sign-in release used `app/`; step K1 checked it without the Worker,
+step K2 runs the suite and e2e on the TEST Worker. Not deployed anywhere yet.
+
+- **Today** (`/app`): seven days, Monday to Sunday, at the top of the task tile
+  (`web/src/components/DayRow.tsx`, a tab list: "Tuesday 22 September, 3 of 6 done"; arrow keys,
+  Home and End). Today is picked on open and is the live list as before (tick, untick, skip, the
+  sheet, Add a task). Another day is look only (`DayTable.tsx`): a past day is the record (Done,
+  Skipped or Missed, the XP each task actually paid, the strip from those numbers); a future day
+  shows the plan with "You can tick these off on the day." and no status; a week with no plan
+  says "Next week's plan is made on Monday."; a day before the account was made says "Before you
+  joined." (even when the week's plan, made for the whole week on the first day, put tasks on it).
+  Prev and Next move a whole week (the same weekday is picked; 52 weeks back, 4 ahead); Today goes
+  back. Other days load once per visit from `GET /api/plan/day`; offline, a day not loaded yet
+  says "Needs a connection" (today still works offline). Logic in `web/src/data/calendar.ts`.
+- **Server:** `GET /api/plan/day?date=` (read only, session + 18+, the user's own rows, the user's
+  time zone for today, zod, in the route table and the hardening audit; see API.md), and
+  `GET /api/plan/today` gained `week[].tasks`, `week[].done` and `joined_on`. **Ticking is on the
+  task's own day only now:** `POST /api/tasks/:id/complete|uncomplete|skip` (and a breathing
+  session's `plan_task_id`) answer 400 `validation_failed` for any other day ("That day is over.",
+  "That day has not come yet."). Before, a task could be ticked up to 7 days back.
+- **Landing page** ("A sample day, line by line"): the same row over seven made-up days
+  (`web/src/content.ts` `WEEK_PLAN`, `sampleDays`): today (the visitor's date) on open, earlier days
+  done or missed, later days planned only; the chart, "XP this week" and the strip agree
+  (`web/test/calendar-landing.test.ts`). No week buttons there (one sample week).
+- Checks: `test/unit/calendar.test.ts`, `web/test/calendar.test.ts`, `web/test/calendar-landing.test.ts`,
+  the API suite's "calendar K" sections, `web/e2e/calendar.spec.ts` and `calendar-landing.spec.ts`
+  (in `npm run e2e`), and `node web/scripts/k-shots.mjs <preview url> web/shots/k` (sample-mode
+  screenshots and the phone measurements from a local `vite preview` of `web/dist-test`).
 
 ## Free-plan budgets (Phase A)
 

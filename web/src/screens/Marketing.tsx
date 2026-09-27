@@ -16,21 +16,28 @@
 // - the ranks table keeps the motto next to the XP number; grey text on this page is
 //   --muted (at least 4.5:1, measured in PROGRESS Part E);
 // - the sample week follows the visitor's calendar (content.ts sampleWeek).
+//
+// Calendar K (CALENDAR-SPEC-2026-09-26 section 3): the sample day has the day row too, with
+// made-up days for the whole sample week (content.ts sampleDays): today on open (the
+// visitor's date), earlier days the record (done or missed), later days the plan only. The
+// table and the summary strip follow the picked day; the chart and the weekly numbers stay
+// the week so far. One sample week, so no Prev / Next / Today controls; visitors tick nothing.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { BigNumber } from "../components/BigNumber";
 import { Button } from "../components/Button";
+import { DayRow, dayTabId } from "../components/DayRow";
+import { DayTable } from "../components/DayTable";
 import { Footer } from "../components/Footer";
 import { Header } from "../components/Header";
 import { Mono } from "../components/Mono";
 import { Note } from "../components/Note";
 import { Pillars } from "../components/Pillars";
 import { SectionHead } from "../components/SectionHead";
-import { statusClass } from "../components/Status";
-import { SummaryStrip } from "../components/SummaryStrip";
 import { Table } from "../components/Table";
 import { WeekBars } from "../components/WeekBars";
 import { XpLine } from "../components/XpLine";
-import { marketing as m, sampleWeek } from "../content";
+import { marketing as m, sampleDays, sampleWeek } from "../content";
+import { midDay, weekLabel } from "../lib/days";
 import { useTitle } from "../router";
 import { onInvite, readLanding } from "../shell/landing";
 import { siteNav } from "../shell/site";
@@ -57,6 +64,9 @@ export function Marketing({ search }: { search: string }) {
   const nav = siteNav(true);
   const now = useMemo(() => new Date(), []);
   const wk = useMemo(() => sampleWeek(now), [now]);
+  const days = useMemo(() => sampleDays(now), [now]);
+  const [picked, setPicked] = useState(() => days[wk.today]!.date);
+  const day = days.find((x) => x.date === picked) ?? days[wk.today]!;
   return (
     <>
       <Header home="#top" nav={nav} navLabel="Sections" spy menu brand action={<Button kind="p" href="/start">Take the quiz</Button>} />
@@ -114,18 +124,17 @@ export function Marketing({ search }: { search: string }) {
           <ExampleTag />
           <div class="row today">
             <div class="tile tw">
-              <Table
-                cols={[{ label: "Task", cls: "t" }, { label: "Min", cls: "n", min: true }, { label: "XP", cls: "n" }, { label: "Status" }]}
-                groups={m.today.map((g) => ({
-                  label: g.slot,
-                  rows: g.tasks.map((t) => ({
-                    key: t.title,
-                    cls: t.done ? "done" : undefined,
-                    cells: [t.title, String(t.min), String(t.xp), { v: t.done ? "Done" : "Open", cls: statusClass(t.done ? "Done" : "Open") }],
-                  })),
-                }))}
+              <DayRow
+                days={days.map((x) => ({ date: x.date, label: x.aria, count: x.count, today: x.when === "today" }))}
+                picked={day.date}
+                onPick={setPicked}
+                weekLabel={weekLabel(days[0]!.date)}
+                weekName="The sample week"
+                panelId="sample-day"
               />
-              <SummaryStrip left={m.summary.left} right={m.summary.right} />
+              <div id="sample-day" role="tabpanel" aria-labelledby={dayTabId(day.date)}>
+                <DayTable when={day.when} caption={`Sample tasks for ${midDay(day.date)}`} groups={day.groups} />
+              </div>
             </div>
             <div class="week">
               <div class="tile chart">

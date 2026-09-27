@@ -1,5 +1,92 @@
 # PROGRESS: the Confidence app
 
+## Calendar (K1): the day row on Today and the landing sample, checked without the Worker (27 September 2026, builder; CALENDAR-SPEC-2026-09-26)
+
+**Status: K1 done; K2 (the API suite and e2e on the TEST Worker) not run.** Built in the worktree
+`~/ethan/critique-clone/app-calendar` (branch `calendar`, from fad3f33), so `app/` and the sign-in
+release were not touched. **Nothing deployed, no migration (none needed), no D1 touched, no API
+suite, no `npm run e2e`.**
+
+**Done:**
+- **Server** (`src/routes/plans.ts`, `src/lib/calendar.ts`): `GET /api/plan/day?date=YYYY-MM-DD`
+  (default today in the user's time zone), read only (never makes a plan), session + 18+, the
+  user's own rows only, zod query, range 52 weeks before this week's Monday to the Sunday 4 weeks
+  after this week (else 400), in the route table and the hardening audit (137 routes, 0 gaps),
+  3 D1 statements. Answer: the day's tasks by slot with `status` (past: done / skipped / missed;
+  today: done / skipped / todo; future: planned) and `xp_earned` (the task's own XP event, so a
+  capped user-made task shows 0), the day's `summary`, the whole week's summaries, `plan` or null,
+  `joined_on` / `before_joined`, `range`. `GET /api/plan/today` gained `week[].tasks`,
+  `week[].done` and `joined_on` (`userCtx` now reads `users.created_at`, no extra statement).
+- **Tick, untick and skip on the task's own day only** (`checkTaskDate`, also a breathing session's
+  `plan_task_id`): another day → 400 `validation_failed`, "That day is over. Tasks can be ticked
+  off only on their own day." / "That day has not come yet. You can tick this off on the day."
+  **This is a change:** before, a task could be ticked up to 7 days back (BH-13). The spec asked
+  for today-only; BH-13's streak rebuild stays in the code but no route reaches it now.
+- **Today** (`web/src/screens/Today.tsx`, `components/DayRow.tsx`, `DayTable.tsx`,
+  `day-table-model.ts`, `data/calendar.ts`, `data/day.ts`, `lib/days.ts`): the day row at the top of
+  the task tile (a tab list; labels like "Tuesday 22 September, 3 of 6 done"; arrow keys, Home,
+  End; today's number in the accent; "3/6" under past days and today). Today = the live list,
+  unchanged. Other days look only: past = Task | Min | Earned | Status (Done / Skipped / Missed)
+  and the strip from the earned XP; future = "You can tick these off on the day.", Task | Min | XP,
+  no status, strip "6 tasks planned · 155 XP to earn"; no plan = "Next week's plan is made on
+  Monday."; before joining = "Before you joined." Prev / Next move a whole week (same weekday
+  picked), Today goes back. Days load once per visit; offline a day not yet loaded says "Needs a
+  connection" with Try again. Sample mode: `mock.ts planDayFor` (Sam joined 1 Sep; this week's
+  counts match `planToday.week`; 9 and 10 Sep match the streak calendar).
+- **Landing** (`content.ts` `WEEK_PLAN` / `sampleDays`, `Marketing.tsx`): the same row over seven
+  made-up days of library tasks (6 a day, evening review last, at most 155 XP): today on open
+  (the visitor's date), earlier days done / missed, later days planned only. The earlier days
+  reproduce Part E's numbers exactly (done 6, 5, 6, 4, 5, 3, 6; XP 155, 130, 155, 110, 135, 85,
+  155; workouts Mon, Thu, Sat), so the chart, "XP this week", workouts and the strip still agree.
+  No week buttons on the landing (one sample week). Visitors tick nothing.
+- **Tests written for K2:** API suite: new sections "calendar K: tick, untick and skip on the task's
+  own day only" (replaces the BH-13 late-tick section) and "calendar K: GET /api/plan/day" (today =
+  plan/today's tasks, past = missed with 0 XP, another user's data never returned, no plan made
+  for a future week, 4 bad dates → 400, both ends of the range, no session → 401); the phase 2
+  freeze setup no longer ticks a day two days back (it expects 400, then writes that day's
+  completion and the streak row in the TEST D1, as the suite already does elsewhere).
+  `web/e2e/phase-c.spec.ts` frozen-day setup changed the same way. New e2e:
+  `web/e2e/calendar.spec.ts` (sign up, tick today, tomorrow look only and refused by the Worker,
+  back, yesterday "Before you joined", next / previous week, arrow keys, shots at 390/360/1440)
+  and `web/e2e/calendar-landing.spec.ts`, helpers `e2e/calendar-days.ts`.
+
+**Checks run here (27 Sep 2026):**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0.
+- `npm run test:unit` **102 tests, 101 pass, 0 fail, 1 skipped** (was 94; 8 new in
+  `test/unit/calendar.test.ts` on the fake D1, including own data only, range, bad dates, 401/403,
+  read only, and tick / untick / skip / breathing refused on other days). `test/unit/fake-d1.ts`:
+  `batch` now returns each statement's rows (D1 does), which the tick route needs.
+- web `npm test` **126 pass, 0 fail** (was 119; `test/calendar.test.ts` 6, `calendar-landing.test.ts` 1).
+- `node scripts/check-style.mjs` **0 hits** (226 files); `npm run build:web:test` built;
+  `node ops/gen-api.ts --check` "API.md is up to date" (examples from the suite run of
+  26 Sep 09:15 UTC, copied read-only from `app/log/`; `/api/plan/day` has no example until K2).
+- The new e2e specs: type-checked alone (strict), listed by Playwright. `calendar-landing.spec.ts`
+  **passed once against a local preview** of `web/dist-test` (not the Worker; the page makes no
+  API request). `calendar.spec.ts` needs the TEST Worker: **not run**.
+- Screenshots: `node scripts/k-shots.mjs` against `vite preview` of `web/dist-test` on
+  127.0.0.1:4791 (stopped by PID afterwards), sample mode, every `/api` request blocked (0 made):
+  30 screens × (page + tile) in `web/shots/k/`: Today (today, Thu future, Tue past, next week,
+  before joining) and the landing (real date: today and Tue; clock on Wed 23 Sep: today, Sat, Mon)
+  at 390, 360 and 1440. Measured on every one: no sideways scroll, 7 days on 1 row, smallest day
+  46.8 × 68 at 390, 42.6 × 68 at 360, 103.2 × 71 at 1440; week buttons ≥ 52.6 × 44; no overlap;
+  arrow key from today selects and focuses yesterday. Looked at.
+
+**Choices made alone:**
+- Past days show "Earned" (the XP actually paid) instead of the task's XP; a done-then-unticked
+  task is Missed with 0 (its XP event stays, XP never goes down).
+- A day before the account was made says "Before you joined." even when the week's plan (made for
+  the whole week on the first day) put tasks on it. The API still returns those tasks with
+  `before_joined: true` (their status reads missed).
+- Prev / Next keep the same weekday picked; range 52 weeks back, 4 ahead (the same as the server).
+- Week buttons are words (Prev / Today / Next), because the icon set has no arrows.
+- The e2e specs wait for a fresh `auth` minute themselves (like part-a at fad3f33). Fix 1's shared
+  `freshAuthMinute` / `signInWait` in `app/` were not committed when this branch was made; K2 may
+  switch the specs to them after the merge.
+
+**Not verified:** anything on the TEST Worker (the suite's new checks, both e2e specs against it,
+D1 statement counts through `wrangler tail`), a real phone or Safari, the "today in this week has
+a later day" branch of the unit test on a non-Sunday (today is Sunday, so that branch was skipped).
+
 ## Release check: STOPPED before live (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 "Done when")
 
 **Result: nothing went live.** Every check was green except `npm run e2e`, which failed on all three full runs
