@@ -1,0 +1,22 @@
+[Unit]
+Description=Confidence app: check the tunnel answers from the internet; after 3 misses in a row restart confidence-tunnel
+Documentation=file:///home/pmarnad/ethan/critique-clone/app/ops/heal-tunnel.mjs
+After=network-online.target confidence-tunnel.service confidence-gateway.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/pmarnad/ethan/critique-clone/app
+# NO KEY IS EVER IN THIS FILE OR IN THIS SERVICE'S ENVIRONMENT. heal-tunnel.mjs
+# reads the model key off disk at the moment of the check, and the announce reads
+# its own Cloudflare tokens, as announce-tunnel.mjs always has.
+ExecStart=/home/pmarnad/.local/bin/node /home/pmarnad/ethan/critique-clone/app/ops/heal-tunnel.mjs
+# The script writes its own log (log/heal.log) and always exits 0.
+StandardOutput=append:/home/pmarnad/ethan/critique-clone/app/log/heal.log
+StandardError=append:/home/pmarnad/ethan/critique-clone/app/log/heal.log
+# A restart waits up to 90 s for systemctl and up to 90 s for the new address.
+TimeoutStartSec=240
+MemoryMax=256M
+TasksMax=64
+NoNewPrivileges=true
+PrivateTmp=true

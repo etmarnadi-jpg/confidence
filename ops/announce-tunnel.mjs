@@ -22,13 +22,22 @@
 // log. A failed write is logged and the run ends cleanly, so the next minute
 // tries again.
 //
+// WHICH ADDRESS (Fix 2, 27 Sep 2026). Only the tunnel's own address counts:
+// the one cloudflared prints inside its banner box ("|  https://<words>.trycloudflare.com  |")
+// when it is handed a tunnel. Never https://api.trycloudflare.com (cloudflared's
+// own service, in its "failed to request quick Tunnel" line) and never an address
+// out of an error line (ERR "Request failed ... dest=https://<old>.trycloudflare.com/...").
+// The latest good address wins.
+//
 // Run by hand:  ~/.local/bin/node ~/ethan/critique-clone/app/ops/announce-tunnel.mjs [--force]
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+// ops/heal-tunnel.mjs imports runOnce() to tell both databases at once after it restarts the tunnel.
+import { readFileSync, writeFileSync, existsSync, openSync, readSync, fstatSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const HOME = homedir();
-const TUNNEL_LOG = join(HOME, 'ethan/critique-clone/app/log/tunnel.log');
+export const TUNNEL_LOG = join(HOME, 'ethan/critique-clone/app/log/tunnel.log');
 const LOG_DIR = join(HOME, 'ethan/critique-clone/app/log');
 const SECRETS = join(HOME, 'ethan/secrets');
 const DATABASES = [
@@ -47,17 +56,50 @@ const DATABASES = [
     told: join(LOG_DIR, 'ADDRESS-test.txt'),
   },
 ];
-const FORCE = process.argv.includes('--force');
 
 function say(obj) {
   console.log(JSON.stringify({ at: new Date().toISOString(), ...obj }));
 }
 
-function newestAddress() {
-  if (!existsSync(TUNNEL_LOG)) return null;
-  const text = readFileSync(TUNNEL_LOG, 'utf8');
-  const hits = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g);
-  return hits && hits.length ? hits[hits.length - 1] : null;
+// The address line of cloudflared's banner: "<time> INF |  https://<words>.trycloudflare.com   |".
+// Anchored on the box's two bars, so an address inside any other line (an error's
+// dest=..., a failed request to api.trycloudflare.com) never matches.
+const BANNER_ADDRESS = /\|\s+(https:\/\/[a-z0-9-]+\.trycloudflare\.com)\/?\s+\|\s*$/i;
+const NOT_A_TUNNEL = /^https:\/\/api\.trycloudflare\.com$/i;
+const LEVEL = /\s(ERR|WRN|WARN|ERROR|FTL|FATAL)\s/;
+
+/** The newest tunnel address in cloudflared's log text, or null. Pure, for the tests. */
+export function newestAddress(text) {
+  let found = null;
+  for (const line of String(text ?? '').split('\n')) {
+    if (LEVEL.test(line)) continue;
+    const m = BANNER_ADDRESS.exec(line);
+    if (!m) continue;
+    const address = m[1].toLowerCase();
+    if (NOT_A_TUNNEL.test(address)) continue;
+    found = address;
+  }
+  return found;
+}
+
+/** The last `bytes` of a file as text ('' when it is missing). */
+export function tail(file, bytes = 4 * 1024 * 1024) {
+  if (!existsSync(file)) return '';
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, bytes);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    return buf.toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The tunnel's current public address, from its own log, or null. */
+export function currentAddress(file = TUNNEL_LOG) {
+  return newestAddress(tail(file));
 }
 
 async function d1(db, sql, params) {
@@ -78,28 +120,44 @@ async function d1(db, sql, params) {
   return body;
 }
 
-const address = newestAddress();
-if (!address) {
-  say({ msg: 'no address in the tunnel log yet' });
-  process.exit(0);
+/**
+ * One announce: tell each database the current address when it differs from what
+ * it was last told. Returns one { db, did } per database ('announced', 'unchanged',
+ * 'failed'), or [] when the log holds no address yet. Never throws; never logs a token.
+ */
+export async function runOnce({ force = false, log = say } = {}) {
+  const address = currentAddress();
+  if (!address) {
+    log({ msg: 'no address in the tunnel log yet' });
+    return [];
+  }
+  const out = [];
+  for (const db of DATABASES) {
+    const told = existsSync(db.told) ? readFileSync(db.told, 'utf8').trim() : '';
+    if (told === address && !force) {
+      log({ msg: 'unchanged', db: db.name, address });
+      out.push({ db: db.name, did: 'unchanged', address });
+      continue;
+    }
+    try {
+      await d1(
+        db,
+        `INSERT INTO settings (key, value, updated_at) VALUES ('llm_base_url', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [address, new Date().toISOString()],
+      );
+      writeFileSync(db.told, address + '\n');
+      log({ msg: 'announced', db: db.name, address });
+      out.push({ db: db.name, did: 'announced', address });
+    } catch (err) {
+      log({ msg: 'announce failed, will try again next minute', db: db.name, error: String(err.message || err) });
+      out.push({ db: db.name, did: 'failed', address });
+    }
+  }
+  return out;
 }
 
-for (const db of DATABASES) {
-  const told = existsSync(db.told) ? readFileSync(db.told, 'utf8').trim() : '';
-  if (told === address && !FORCE) {
-    say({ msg: 'unchanged', db: db.name, address });
-    continue;
-  }
-  try {
-    await d1(
-      db,
-      `INSERT INTO settings (key, value, updated_at) VALUES ('llm_base_url', ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [address, new Date().toISOString()],
-    );
-    writeFileSync(db.told, address + '\n');
-    say({ msg: 'announced', db: db.name, address });
-  } catch (err) {
-    say({ msg: 'announce failed, will try again next minute', db: db.name, error: String(err.message || err) });
-  }
+// Run as a program (the announce timer), never when imported.
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  await runOnce({ force: process.argv.includes('--force') });
 }

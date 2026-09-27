@@ -1,5 +1,52 @@
 # PROGRESS: the Confidence app
 
+## Fix 2: the tunnel heals itself (27 September 2026, builder)
+
+**Result: done.** The heal timer is on; one fault test passed: the test and live Workers said both models online
+again **17 s after the fault ended**, with one `RESTARTED` line and nobody touching anything.
+
+**The outage it answers (26 Sep 2026 18:10-19:40 UTC):** live `/api/health` said `text_model: offline` (both models)
+for 90 minutes. Cloudflare had dropped the quick tunnel on its side; cloudflared stayed alive printing
+`Register tunnel error ... "Unauthorized: Tunnel not found"` (347 lines in `log/tunnel.log`), so `Restart=always`
+never fired and the announce kept saying "unchanged". The manager restarted `confidence-tunnel` by hand at 19:40.
+
+**Changed (`ops/`, README, PROGRESS, one new unit test; nothing deployed, no product code):**
+- `ops/heal-tunnel.mjs` + `ops/units/confidence-tunnel-heal.{service,timer}` (symlinked into
+  `~/.config/systemd/user/`, timer enabled): every minute, `/text/v1/models` and `/vision/v1/models` on the tunnel's
+  current public address, with the model key, as the Worker's health does. A miss counts only while the gateway on
+  127.0.0.1:8084 answers the same paths. After 3 misses in a row: restart `confidence-tunnel` only (at most once every
+  5 minutes), wait up to 90 s for the new address, run the announce once. `log/heal.log`: one `RESTARTED` line per
+  restart, one line per failed check, an `ok` line on recovery and at most once an hour. Same pattern as the
+  receptionist's `door/heal.mjs` (robot-demo `2e3009f`).
+- `ops/announce-tunnel.mjs`: the address reader takes only the address in cloudflared's banner box (never
+  `https://api.trycloudflare.com`, never an address from an ERR/WRN line; the latest good one wins); split into
+  exported functions (`newestAddress`, `currentAddress`, `runOnce`) so the heal and the tests can use it. The timer
+  runs it exactly as before. **Seen for real during the fault test:** `log/tunnel.log` line 1334 is
+  `failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel" ...`; on the log up to that line the
+  old reader answered `https://api.trycloudflare.com`, the new one the real tunnel address.
+- `ops/tunnel-fault-test.mjs`: pauses cloudflared (SIGSTOP by its exact MainPID, and any new cloudflared the heal
+  starts, by its own PID) for 240 s, then SIGCONT, watching both Workers' `/api/health` every 15 s.
+- `test/unit/heal-tunnel.test.ts` (14 tests): the address reader (banner only, api.trycloudflare.com, error lines,
+  latest wins) and the heal (three misses restart once and announce; "Tunnel not found" = Cloudflare 530 while
+  cloudflared is alive; a paused tunnel; never twice in 5 minutes; a gateway down here is not counted; a failed
+  restart; the key never in the log).
+
+**The fault test (run once, 27 Sep 01:17:24-01:21:42 UTC, `log/tunnel-fault-2026-09-27T01-17-24-*.txt`):**
+fault 01:17:25-01:21:26. Test Worker offline 31 s in. Heal: misses at 01:17:41, 01:18:41, 01:19:42 (each
+`text: status 530, vision: status 530; the gateway answers here`), then the restart; the old (paused) cloudflared took
+systemd's 30 s stop time-out, the new one was paused by the test, and after the SIGCONT it failed its first tunnel
+request and systemd started a third one, which got `https://mails-onto-called-eight.trycloudflare.com` at 01:21:34.
+`RESTARTED confidence-tunnel after 3 failed checks in a row (text: status 530, vision: status 530); new address
+https://mails-onto-called-eight.trycloudflare.com in 114 s; confidence announced, confidence-test announced`
+(01:21:36). **Test and live Workers both models online at 01:21:42, 17 s after the fault ended** (limit 360 s).
+The heal's next check (01:21:41) missed once with ENOTFOUND (the Spark's DNS did not know the brand-new name yet) and
+said `ok: the tunnel answers again` at 01:22:36; no second restart.
+
+**Not proven live:** a real "Tunnel not found" from Cloudflare cannot be made on purpose. The pause is the same class
+(cloudflared alive, the public address dead, systemd content), and the unit test feeds the heal Cloudflare's 530 while
+the gateway answers. **Open (not mine to change):** `log/heal.log` is not in `~/ethan/tools/logrotate/ethan-logs.conf`;
+it grows by about 24 lines a day when all is well.
+
 ## Fix 1: e2e sign-ins wait for a fresh rate-limit minute and fail fast (26-27 September 2026, builder)
 
 **Result: done.** The full `npm run e2e` is green twice in a row (27 Sep 00:02-01:06 UTC, below), after a first

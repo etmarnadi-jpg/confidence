@@ -300,8 +300,26 @@ Worker ──https──> <random>.trycloudflare.com ──quick tunnel──> 1
   `LLM_API_KEY` secret).
 - The units live in `~/ethan/units/` (symlinked into `~/.config/systemd/user/`):
   `confidence-vision`, `confidence-gateway`, `confidence-tunnel`, `confidence-announce`
-  (.service + .timer). The 20b and 120b servers are someone else's: never stop, restart
+  (.service + .timer); `confidence-tunnel-heal` (.service + .timer) lives in `ops/units/`. The 20b and 120b servers are someone else's: never stop, restart
   or edit them or their units in `~/ethan/llm/units/`.
+
+## The tunnel heals itself (Fix 2, 27 Sep 2026)
+
+- **What:** `confidence-tunnel-heal.timer` runs `ops/heal-tunnel.mjs` every minute. It asks the tunnel's
+  current public address for `/text/v1/models` and `/vision/v1/models` with the model key, the way the Worker's
+  `/api/health` does. After **3 failed checks in a row**, while the gateway itself answers on 127.0.0.1:8084,
+  it restarts **only** `confidence-tunnel` (at most once every 5 minutes), waits for the new address and runs the
+  announce once, so both D1s hear it at once. It does not trust a live cloudflared: on 26 Sep 2026 18:10-19:40 UTC
+  cloudflared stayed alive printing "Tunnel not found" and both models were offline until a restart by hand.
+- **Proof (27 Sep 2026 01:17-01:21 UTC, `ops/tunnel-fault-test.mjs`):** cloudflared paused 4 minutes; the heal
+  restarted the tunnel after 3 misses; the test and live Workers said both models online **17 s after the fault
+  ended**.
+- **Where:** the log is `log/heal.log` (one `RESTARTED` line per restart, a short line per failed check, an `ok`
+  line at most once an hour); its count is in `log/.heal.json`. The units are in `ops/units/`, symlinked into
+  `~/.config/systemd/user/`.
+- **The announce reads only the tunnel's own address**, the one in cloudflared's banner box: never
+  `https://api.trycloudflare.com` and never an address out of an error line; the latest good one wins.
+- **Turn it off:** `systemctl --user disable --now confidence-tunnel-heal.timer` (on again: `enable --now`).
 
 ## If `/api/health` says a model is offline
 
