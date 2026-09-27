@@ -48,6 +48,21 @@ export async function takeXpSlot(env: Env, userId: string, kind: CappedKind, dat
 }
 
 /**
+ * R1-5: claims "this library task was paid on this day" for the user. True the first time
+ * (then the task's XP is paid), false after (a re-planned copy of a task paid today, or
+ * the same task ticked again). The row outlives the task, like the 8.33 slots.
+ */
+export async function claimTaskKey(env: Env, userId: string, date: string, taskKey: string): Promise<boolean> {
+  const r = await env.DB.prepare(
+    `INSERT INTO xp_caps (id, user_id, kind, date, ref_id, created_at) VALUES (?, ?, 'task_key', ?, ?, ?)
+     ON CONFLICT(user_id, kind, ref_id) DO NOTHING`,
+  )
+    .bind(ulid(), userId, date, `${date}:${taskKey}`, nowIso())
+    .run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+/**
  * The XP event ref for a completed quest. A custom quest pays its 150 XP at most once
  * per user, week and metric, even if it is removed and made again (8.33): its ref is
  * "custom:<week_start>:<metric>", so a repeat is the same unique key and pays 0.

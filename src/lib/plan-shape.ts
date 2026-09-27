@@ -279,8 +279,25 @@ export function normalizeModelPlan(
     rows.push(...fixed.rows);
     repairs.push(...fixed.repairs);
   });
-  const label = text(plan.focus_label, 40) || FOCUS_LABELS[goals[0] ?? "mindset"] || "Confidence";
-  return { rows, focus_label: label, focus_pct: clampInt(plan.focus_pct, 0, 100), repairs };
+  const f = modelFocus(text(plan.focus_label, 40), rows, goals);
+  return { rows, focus_label: f.label, focus_pct: f.pct, repairs };
+}
+
+/**
+ * R1-9: the focus line ("Focus · Social Confidence · 61%") is counted from the plan's own
+ * rows, never the model's guess (it said 73% where 17 of 28 tasks, 61%, were social). The
+ * goal is the one the model's label names (social, fitness, mindset/focus, style/looks);
+ * a label that names none is replaced by the label of the goal with the most tasks.
+ */
+export function modelFocus(label: string, rows: PlanRow[], goals: string[]): { label: string; goal: string; pct: number } {
+  const l = label.toLowerCase();
+  const named = /social/.test(l) ? "social" : /fitness|body|strength/.test(l) ? "fitness" : /mindset|focus|mind/.test(l) ? "mindset" : /style|looks|presence/.test(l) ? "looks" : null;
+  if (named) return { label, goal: named, pct: focusShare(rows, named) };
+  const counts = new Map<string, number>();
+  for (const r of rows) if (r.goal && r.task_key !== EVENING_REVIEW) counts.set(r.goal, (counts.get(r.goal) ?? 0) + 1);
+  const first = goals[0] ?? "mindset";
+  const goal = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] === first ? -1 : b[0] === first ? 1 : 0))[0]?.[0] ?? first;
+  return { label: FOCUS_LABELS[goal] ?? "Confidence", goal, pct: focusShare(rows, goal) };
 }
 
 export const RECURRENCES = ["none", "daily", "weekdays", "weekly"] as const;

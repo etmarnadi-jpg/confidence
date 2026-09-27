@@ -197,7 +197,7 @@ function TrainView({ d: first }: { d: TrainData }) {
         <KeyValues
           items={[
             { label: "Volume", value: `${formatVolume(wk?.volume_kg ?? 0, u)} ${unit}` },
-            { label: "Workouts", value: `${d.workoutsDone} of ${d.workoutsGoal}` },
+            { label: "Workout goal", value: `${d.workoutsDone} of ${d.workoutsGoal}` },
             {
               label: "Best lift",
               value: best ? (

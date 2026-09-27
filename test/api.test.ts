@@ -3500,6 +3500,51 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     check("BH-34: GET /robots.txt → 200 text/plain, User-agent: * / Allow: /", r.status === 200 && (r.headers.get("content-type") ?? "").startsWith("text/plain") && r.text.includes("User-agent: *") && r.text.includes("Allow: /"), { status: r.status, type: r.headers.get("content-type"), text: r.text.slice(0, 40) });
   }
 
+  section("fix round 1 (R1-5, R1-6, R1-7, R1-14, R1-28): XP once, limits a time zone cannot reset, one focus session, the invite name, no framing");
+  {
+    // R1-28: the Worker's answers and the pages (web/public/_headers) forbid framing.
+    r = await call("GET", "/api/health");
+    check("R1-28: /api/health → X-Frame-Options DENY, CSP frame-ancestors 'none'", r.headers.get("x-frame-options") === "DENY" && r.headers.get("content-security-policy") === "frame-ancestors 'none'", Object.fromEntries(r.headers));
+    const pg = await call("GET", "/", { headers: { accept: "text/html" } });
+    check("R1-28: the page (a static asset, _headers) → X-Frame-Options DENY, CSP frame-ancestors 'none'", pg.headers.get("x-frame-options") === "DENY" && /frame-ancestors 'none'/.test(pg.headers.get("content-security-policy") ?? ""), Object.fromEntries(pg.headers));
+
+    // R1-14: the invite link names its owner, with no session.
+    const inv = await call("GET", "/api/invite", X);
+    const prof = (await call("GET", "/api/profile", X)).json?.profile;
+    r = await call("GET", `/api/auth/invite?code=${encodeURIComponent(String(inv.json?.code ?? "").toLowerCase())}`);
+    check("R1-14: GET /api/auth/invite?code= (no session) → valid, the owner's name or username, no email", r.status === 200 && r.json?.valid === true && typeof r.json?.name === "string" && [prof?.name, prof?.username].includes(r.json?.name) && !r.text.includes("@") && Object.keys(r.json ?? {}).join() === "valid,name", r.json);
+    r = await call("GET", `/api/auth/invite?code=NOPE${RUN.slice(0, 4).toUpperCase()}`);
+    check("R1-14: an unknown code → { valid: false, name: null }", r.status === 200 && r.json?.valid === false && r.json?.name === null, r.json);
+
+    // R1-7: four starts at once → one running session.
+    const listed = (await call("GET", "/api/focus/sessions", X)).json?.items ?? [];
+    for (const s of listed.filter((s: any) => s.status === "running")) await call("POST", `/api/focus/sessions/${s.id}/finish`, X);
+    const starts = await Promise.all([0, 1, 2, 3].map(() => call("POST", "/api/focus/sessions", { ...X, body: { length_min: 25 } })));
+    const running = ((await call("GET", "/api/focus/sessions", X)).json?.items ?? []).filter((s: any) => s.status === "running");
+    check("R1-7: 4 focus starts at once → one 201, three 409, one running session", JSON.stringify(starts.map((x) => x.status).sort()) === "[201,409,409,409]" && running.length === 1, { statuses: starts.map((x) => x.status), running: running.length });
+    for (const s of running) await call("POST", `/api/focus/sessions/${s.id}/finish`, X);
+
+    // R1-5: tick, untick, plan again (fallback): the task keeps its id and pays no second XP.
+    const t = allTasks((await call("GET", "/api/plan/today", X)).json).find((x: any) => x.task_key && x.status !== "done");
+    const t1 = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
+    await call("POST", `/api/tasks/${t?.id}/uncomplete`, X);
+    const g1 = await call("POST", "/api/plan/generate", { ...X, body: { fallback: true } });
+    const same = allTasks((await call("GET", "/api/plan/today", X)).json).filter((x: any) => x.task_key === t?.task_key);
+    const t2 = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
+    check("R1-5: untick, plan again, tick again → the same task (same id), task XP 0 the second time", !!t && t1.json?.xp_breakdown?.task > 0 && (g1.status === 200 || isErr(g1, 429, "limit_reached")) && same.length === 1 && same[0]?.id === t?.id && t2.status === 200 && t2.json?.xp_breakdown?.task === 0, { first: t1.json?.xp_breakdown, gen: g1.status, same: same.map((x: any) => x.id), second: t2.json?.xp_breakdown });
+
+    // R1-6: the day's plan change is used; a new time zone gives no fresh one.
+    const tz0 = prof?.timezone ?? "America/Los_Angeles";
+    const g2 = await call("POST", "/api/plan/generate", { ...X, body: { fallback: true } });
+    const after: number[] = [];
+    for (const tz of ["Etc/GMT+12", "Pacific/Kiritimati"]) {
+      await call("PATCH", "/api/profile", { ...X, body: { timezone: tz } });
+      after.push((await call("POST", "/api/plan/generate", { ...X, body: { fallback: true } })).status);
+    }
+    await call("PATCH", "/api/profile", { ...X, body: { timezone: tz0 } });
+    check("R1-6: plan change used (429), then UTC-12 and UTC+14 → still 429 (limits carried to the new day)", isErr(g2, 429, "limit_reached") && JSON.stringify(after) === "[429,429]", { g2: g2.status, after });
+  }
+
   section("fix round: user X deleted");
   {
     const del = await call("DELETE", "/api/account", { ...X, body: { confirm: "DELETE" } });

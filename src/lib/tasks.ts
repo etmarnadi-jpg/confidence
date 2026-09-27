@@ -7,7 +7,7 @@ import { nowIso, ulid } from "./ids";
 import { mondayOf } from "./dates";
 import { isEveningReview } from "./plan-shape";
 import { taskOut, type TaskRow, type UserCtx } from "./plans";
-import { advanceQuests, awardXp, checkBadges, ensureQuests, loadStreak, markActiveDay, takeXpSlot, xpTotal } from "./progress";
+import { advanceQuests, awardXp, checkBadges, claimTaskKey, ensureQuests, loadStreak, markActiveDay, takeXpSlot, xpTotal } from "./progress";
 import { currentStreak, rankFor } from "./xp";
 
 export const rankOut = (total: number) => {
@@ -99,7 +99,10 @@ export async function completeTask(
   // XP once per completion (UNIQUE key); streak, quests and badges only on that first award.
   // 8.33: a user-made task pays only while the day has fewer than 5 paid ones; later ones
   // complete with 0 XP (the slot is taken per completion, so a repeat takes none).
-  const paid = t.custom !== 1 || (await takeXpSlot(env, u.id, "task", t.date, completionId));
+  // R1-5: a library task pays once per day and task, whatever its id: a re-planned copy of a
+  // task already paid today (a new id, a new completion) pays 0. The claim is a row of
+  // xp_caps (kind "task_key", ref "<date>:<task_key>"), which outlives the task itself.
+  const paid = t.custom === 1 ? await takeXpSlot(env, u.id, "task", t.date, completionId) : !t.task_key || (await claimTaskKey(env, u.id, t.date, t.task_key));
   const taskXp = paid ? await awardXp(env, u.id, "task", completionId, t.xp) : 0;
   let streakXp = 0;
   let quests: CompleteResult["quests_advanced"] = [];

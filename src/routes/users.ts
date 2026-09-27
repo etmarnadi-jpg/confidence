@@ -10,7 +10,8 @@ import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { blobSql, checkImage, decodeBase64Image, MAX_AVATAR_BYTES, readPhotoBytes, tooLarge } from "../lib/photos";
 import { clearSessionCookie } from "../lib/session";
-import { GOALS, isValidTimezone, loadProfile } from "../lib/users";
+import { DEFAULT_TIMEZONE, GOALS, isValidTimezone, loadProfile } from "../lib/users";
+import { localDate } from "../lib/dates";
 import { body } from "../lib/validate";
 
 export const users = new Hono<AppEnv>();
@@ -82,6 +83,23 @@ users.patch("/api/profile", async (c) => {
   }
 
   const stmts: D1PreparedStatement[] = [];
+  // R1-6: the daily limits (scans, chat, voice, recipes, plan changes) count per local day.
+  // A new time zone that moves the local day to another date carries today's counts to that
+  // date (the higher count wins), so changing zones never hands out a fresh day of uses.
+  if (input.timezone !== undefined) {
+    const cur = await env.DB.prepare("SELECT timezone FROM users WHERE id = ?").bind(userId).first<{ timezone: string | null }>();
+    const from = localDate(cur?.timezone || DEFAULT_TIMEZONE);
+    const to = localDate(input.timezone);
+    if (from !== to) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO usage_counters (id, user_id, date, metric, count, created_at, updated_at)
+           SELECT upper(hex(randomblob(13))), user_id, ?1, metric, count, ?2, ?2 FROM usage_counters WHERE user_id = ?3 AND date = ?4 AND count > 0
+           ON CONFLICT(user_id, date, metric) DO UPDATE SET count = MAX(usage_counters.count, excluded.count), updated_at = excluded.updated_at`,
+        ).bind(to, now, userId, from),
+      );
+    }
+  }
   if (userSets.length) {
     stmts.push(
       env.DB.prepare(`UPDATE users SET ${userSets.join(", ")}, updated_at = ? WHERE id = ?`).bind(

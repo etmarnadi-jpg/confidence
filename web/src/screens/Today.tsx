@@ -406,7 +406,8 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
             items={[
               { label: "Streak", value: `${wt.streak_days} ${wt.streak_days === 1 ? "day" : "days"}` },
               { label: "XP this week", value: num(wt.xp_this_week) },
-              { label: "Workouts", value: `${wt.workouts_done} of ${wt.workouts_goal}` },
+              // R1-19: this is the person's own goal (quiz, gym days); a workouts quest below may ask for a different number.
+              { label: "Workout goal", value: `${wt.workouts_done} of ${wt.workouts_goal}` },
               { label: "Focus kept", value: hoursMinutes(wt.focus_minutes) },
             ]}
           />

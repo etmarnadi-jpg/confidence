@@ -12,6 +12,7 @@ import { clearSessionCookie, createSession } from "../lib/session";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body, query } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
+import { checkBadges } from "../lib/progress";
 import { pendingAnswers, upsertAnswersStmt } from "../lib/quiz-answers";
 
 export const auth = new Hono<AppEnv>();
@@ -219,7 +220,12 @@ auth.post("/api/auth/code/verify", async (c) => {
     }
     user = { id: await createUser(env, input.email, used) };
     // §4.12: a friend's invite code makes the two of you friends straight away.
-    if (owner) await makeFriends(env, user.id, owner);
+    // R1-25: both badge checks run now (as POST /api/invite/redeem does), so the owner's
+    // "first friend" comes with the friendship, not at their next unrelated action.
+    if (owner && (await makeFriends(env, user.id, owner))) {
+      await checkBadges(env, owner);
+      await checkBadges(env, user.id);
+    }
   }
 
   // R8: answers that came with the code are saved for a user who has no score yet

@@ -204,7 +204,9 @@ export interface GenerateResult {
  *   auto     – the Spark, then the fallback if it fails (quiz, cron)
  *   fallback – straight to the program/library fallback (source 'fallback')
  *   program  – instant plan from the program/library when none exists (source 'program')
- * On a regenerate, past days, tasks already done/skipped and custom tasks stay.
+ * On a regenerate, past days, tasks already done/skipped and custom tasks stay. R1-5: so do
+ * tasks that were ticked and then unticked today (their completion row, status 'removed'):
+ * a new copy with a new id would pay its XP a second time.
  */
 export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts: { mode: PlanMode; note?: string | null }): Promise<GenerateResult> {
   const today = todayFor(u);
@@ -216,7 +218,7 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
     ? (
         await env.DB.prepare(
           `SELECT pt.id, pt.date, pt.slot, pt.position, pt.title, pt.minutes, pt.task_key, pt.custom, pt.recurrence, pt.series_id,
-                  CASE WHEN tc.id IS NULL OR tc.status = 'removed' THEN 0 ELSE 1 END AS done
+                  CASE WHEN tc.id IS NULL THEN 0 ELSE 1 END AS done
              FROM plan_tasks pt LEFT JOIN task_completions tc ON tc.plan_task_id = pt.id AND tc.date = pt.date
             WHERE pt.plan_id = ?`,
         )
@@ -334,7 +336,7 @@ export async function generatePlan(env: Env, u: UserCtx, weekStart: string, opts
     stmts.push(
       env.DB.prepare(
         `DELETE FROM plan_tasks WHERE plan_id = ? AND custom = 0 AND date >= ?
-            AND id NOT IN (SELECT plan_task_id FROM task_completions WHERE user_id = ? AND status != 'removed')`,
+            AND id NOT IN (SELECT plan_task_id FROM task_completions WHERE user_id = ?)`,
       ).bind(existing.id, today, u.id),
     );
   }

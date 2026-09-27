@@ -194,7 +194,9 @@ test("plan: model output is repaired (duplicates, 2 new titles max, review added
     })),
   };
   const r = normalizeModelPlan(plan, DATES, LIB, ["social"], 30);
-  assert.equal(r.focus_pct, 100);
+  // Fix round 1 (R1-9): counted from the rows (the social ones over all), not the model's 140 → 100.
+  assert.equal(r.focus_pct, Math.round((r.rows.filter((x) => x.goal === "social").length / r.rows.length) * 100));
+  assert.ok(r.focus_pct < 100);
   const d0 = r.rows.filter((x) => x.date === DATES[0]);
   assert.equal(d0.filter((x) => x.task_key === "smile_and_greet").length, 1);
   assert.equal(d0.filter((x) => !x.task_key).length, 2);

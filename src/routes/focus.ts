@@ -134,12 +134,19 @@ focus.post("/api/focus/sessions", async (c) => {
   const len = input.length_min ?? (await loadSettings(c.env, u.id)).default_length;
   const id = ulid();
   const at = nowIso();
-  await c.env.DB.prepare(
+  // R1-7: one statement that goes in only while no session of this user is running, so
+  // several starts at once make one session (the others get the 409 below).
+  const ins = await c.env.DB.prepare(
     `INSERT INTO focus_sessions (id, user_id, length_min, date, started_at, ended_at, visible_pct, visible_seconds, last_heartbeat_at, last_visible, status, xp_awarded, exercises_done, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, ?, 1, 'running', 0, 0, ?, ?)`,
+     SELECT ?1, ?2, ?3, ?4, ?5, NULL, NULL, 0, ?5, 1, 'running', 0, 0, ?5, ?5
+      WHERE NOT EXISTS (SELECT 1 FROM focus_sessions WHERE user_id = ?2 AND status = 'running')`,
   )
-    .bind(id, u.id, len, todayFor(u), at, at, at, at)
+    .bind(id, u.id, len, todayFor(u), at)
     .run();
+  if ((ins.meta.changes ?? 0) === 0) {
+    const other = await c.env.DB.prepare("SELECT id FROM focus_sessions WHERE user_id = ? AND status = 'running' LIMIT 1").bind(u.id).first<{ id: string }>();
+    return fail(c, "conflict", "A focus session is already running.", { session_id: other?.id ?? null });
+  }
   return c.json({ session: sessionOut(await loadSession(c.env, u.id, id)), closed_stale: running ? running.id : null }, 201);
 });
 
