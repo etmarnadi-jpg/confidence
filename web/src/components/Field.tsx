@@ -6,9 +6,21 @@ import type { ComponentChildren, JSX } from "preact";
 import { cls } from "../lib/cls";
 import "./Field.css";
 
-type FieldProps = { label: string; id: string; help?: ComponentChildren; error?: string | null; children: ComponentChildren; hideLabel?: boolean };
+type FieldProps = {
+  label: string;
+  id: string;
+  help?: ComponentChildren;
+  error?: string | null;
+  children: ComponentChildren;
+  hideLabel?: boolean;
+  /**
+   * Fix round 1 (R1-18): the error is a whole sentence of its own (the code screen's "That
+   * code is not right. 4 tries left."): no "Check:" before it, and read out when it appears.
+   */
+  sentence?: boolean;
+};
 
-export function Field({ label, id, help, error, children, hideLabel }: FieldProps) {
+export function Field({ label, id, help, error, children, hideLabel, sentence }: FieldProps) {
   return (
     <div class="fl">
       <label class={cls("mono", hideLabel && "vh")} for={id}>
@@ -16,8 +28,8 @@ export function Field({ label, id, help, error, children, hideLabel }: FieldProp
       </label>
       {children}
       {error ? (
-        <p class="fe" id={`${id}-msg`}>
-          Check: {error}
+        <p class="fe" id={`${id}-msg`} role={sentence ? "alert" : undefined}>
+          {sentence ? error : `Check: ${error}`}
         </p>
       ) : help ? (
         <p class="fh" id={`${id}-msg`}>

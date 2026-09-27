@@ -7,7 +7,8 @@
 //    Screenshots of the email step and the code step at 390, 360 and 1440 in shots/a.
 // 2. Sign-in with a code: the same person, a fresh browser, /signin → code → /app, the
 //    same account. Screenshots of both steps at 390, 360 and 1440.
-// 3. Wrong code: "That code is not right. 4 tries left.", the field is emptied.
+// 3. Wrong code: "That code is not right. 4 tries left." right under the field (fix round 1,
+//    R1-18), the field is emptied.
 // 4. Five wrong tries: "Too many wrong tries. Send a new code.", the field and Sign in
 //    turn off, the right code no longer works; "Send a new code" brings the field back.
 // 5. Expired code (a test code that lives 2 s): "That code has expired. Send a new one."
@@ -176,18 +177,26 @@ test("Part A: wrong code, then 5 wrong tries kill the code", async ({ browser, b
     const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click());
     const wrong = code === "000000" ? "000001" : "000000";
     const note = page.locator(".cs .note");
+    // Fix round 1 (R1-18): what is wrong with the code shows right under the field (its error
+    // line, read out), not in the note at the bottom of the tile.
+    const err = page.locator("#si-code-msg");
     // 3. one wrong code
     await enterCode(page, "#si-code", wrong);
-    await expect(note).toHaveText("That code is not right. 4 tries left.");
+    await expect(err).toHaveText("That code is not right. 4 tries left.");
+    await expect(err).toHaveAttribute("role", "alert");
+    await expect(page.locator("#si-code")).toHaveAttribute("aria-invalid", "true");
+    const gap = await page.evaluate(() => document.getElementById("si-code-msg")!.getBoundingClientRect().top - document.getElementById("si-code")!.getBoundingClientRect().bottom);
+    expect(gap, "the message sits right under the field").toBeLessThan(24);
+    await expect(note).toHaveText("");
     await expect(page.locator("#si-code")).toHaveValue("");
     await shots(page, "signin-code-wrong", problems);
     // 4. four more
     for (const left of ["3 tries left.", "2 tries left.", "1 try left."]) {
       await enterCode(page, "#si-code", wrong);
-      await expect(note).toHaveText(`That code is not right. ${left}`);
+      await expect(err).toHaveText(`That code is not right. ${left}`);
     }
     await enterCode(page, "#si-code", wrong);
-    await expect(note).toHaveText("Too many wrong tries. Send a new code.");
+    await expect(err).toHaveText("Too many wrong tries. Send a new code.");
     await expect(page.locator("#si-code")).toBeDisabled();
     await expect(page.locator("#si-code"), "the dead field is emptied").toHaveValue("");
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
@@ -223,7 +232,7 @@ test("Part A: expired code", async ({ browser, baseURL }) => {
     await expect(page.locator(".cs-new")).toBeDisabled();
     await page.waitForTimeout(4000);
     await enterCode(page, "#si-code", code);
-    await expect(page.locator(".cs .note")).toHaveText("That code has expired. Send a new one.");
+    await expect(page.locator("#si-code-msg")).toHaveText("That code has expired. Send a new one.");
     await expect(page.locator(".cs-new"), "an expired code turns 'Send a new code' on at once").toBeEnabled();
     await expect(page.locator(".cs-new")).toHaveText(/^Send a new code$/i);
     await shots(page, "signin-code-expired", problems);

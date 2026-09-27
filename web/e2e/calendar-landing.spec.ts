@@ -31,8 +31,8 @@ test("Calendar K: the landing sample's day row", async ({ browser, baseURL }) =>
       await expect(day.locator('[role="tab"]')).toHaveCount(7);
       await expect(selectedTab(page, "#day")).toHaveAttribute("id", `day-${today}`);
       await expect(selectedTab(page, "#day")).toHaveAttribute("aria-label", /, today, 4 of 6 done$/);
-      await expect(day.locator(".sum span").first()).toHaveText("4 of 6 done");
-      await expect(day.locator(".sum span").last()).toHaveText("110 / 155 XP · 67%");
+      await expect(day.locator(".sum span").first()).toHaveText("4 of 6 done · 67%");
+      await expect(day.locator(".sum span").last()).toHaveText("110 / 155 XP");
       await expect(day.locator("td.cbx, [role='checkbox'], input")).toHaveCount(0);
       for (const w of WIDTHS) {
         await page.setViewportSize({ width: w, height: w < 800 ? 844 : 900 });
@@ -50,7 +50,7 @@ test("Calendar K: the landing sample's day row", async ({ browser, baseURL }) =>
         const words = await day.locator("tbody tr:not(.grp) td:last-child").allInnerTexts();
         expect(words.length).toBeGreaterThan(0);
         expect(words.every((x) => x === "Done" || x === "Missed"), words.join(",")).toBe(true);
-        await expect(day.locator(".sum span").first()).toHaveText("6 of 6 done");
+        await expect(day.locator(".sum span").first()).toHaveText("6 of 6 done · 100%");
         for (const w of WIDTHS) {
           await page.setViewportSize({ width: w, height: w < 800 ? 844 : 900 });
           await snap(page, `landing-${label}-monday-${w}`);

@@ -304,6 +304,8 @@ export const PUBLIC = new Set([
   "POST /api/auth/code",
   "POST /api/auth/code/verify",
   "POST /api/auth/login",
+  // Fix round 1 (R1-14): the landing page names who sent a friend's invite link.
+  "GET /api/auth/invite",
   // 8.37: the owner dashboard's password check and its cookie clear (no session).
   "POST /api/admin/unlock",
   "POST /api/admin/lock",

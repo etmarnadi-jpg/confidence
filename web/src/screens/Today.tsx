@@ -384,7 +384,7 @@ function TodayView({ d, setD }: { d: TodayData; setD: (u: TodayData | ((x: Today
                     <p class="muted">Add a task to start the day.</p>
                   </div>
                 )}
-                <SummaryStrip left={`${doneTasks.length} of ${tasks.length} done`} right={`${num(xpDone)} / ${num(xpAll)} XP · ${p.completion_pct}%`} />
+                <SummaryStrip left={`${doneTasks.length} of ${tasks.length} done · ${p.completion_pct}%`} right={`${num(xpDone)} / ${num(xpAll)} XP`} />
                 <div class="td-add">
                   <Button kind="q" onClick={() => setOpen({ mode: "new", id: null })}>
                     Add a task

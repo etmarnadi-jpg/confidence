@@ -247,6 +247,15 @@ async function expectErrorNote(page: Page, scope: string, text: RegExp) {
   expect(color).not.toBe(GREEN);
 }
 
+/** Fix round 1 (R1-18): a code error sits right under the field, in the text colour, never green. */
+async function expectFieldError(page: Page, id: string, text: RegExp) {
+  const e = page.locator(`#${id}-msg`);
+  await expect(e).toHaveText(text);
+  const color = await e.evaluate((x) => getComputedStyle(x).color);
+  expect(color).toBe(TEXT);
+  expect(color).not.toBe(GREEN);
+}
+
 /** Makes the page's next POST /api/auth/code fail as if offline, then puts it back. */
 async function sendFailsOnce(page: Page, click: () => Promise<void>) {
   await page.route("**/api/auth/code", (r) => (r.request().method() === "POST" ? r.abort("internetdisconnected") : r.continue()));
@@ -273,7 +282,7 @@ test("Part D: the mark on the sign-up and sign-in steps and at the bottom of Set
     await quizToCode(page, "Dee", to);
     await smallMark(page, ".acc", "start-code");
     await page.locator("#acc-code").fill("000000");
-    await expectErrorNote(page, ".acc", /^That code is not right\. \d tries left\.$/);
+    await expectFieldError(page, "acc-code", /^That code is not right\. \d tries left\.$/);
     await page.screenshot({ path: join(OUT, "start-code-wrong-390.png") });
     // Back to the email step: its mark, and a failed send in the error style.
     await page.getByRole("button", { name: "Use a different email" }).click();
@@ -333,7 +342,7 @@ test("Part D: the mark on the sign-up and sign-in steps and at the bottom of Set
     await expect(sp.locator("#si-code")).toBeVisible();
     await smallMark(sp, ".si .hero-l", "signin-code");
     await sp.locator("#si-code").fill(code2 === "000000" ? "111111" : "000000");
-    await expectErrorNote(sp, ".si .hero-l", /^That code is not right\. \d tries left\.$/);
+    await expectFieldError(sp, "si-code", /^That code is not right\. \d tries left\.$/);
     await sp.screenshot({ path: join(OUT, "signin-code-wrong-390.png") });
     await enterCode(sp, "#si-code", code2);
     await reachApp(sp);

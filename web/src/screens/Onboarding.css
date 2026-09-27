@@ -27,3 +27,19 @@
 .acc { display: grid; gap: 18px; align-content: start; }
 .acc .form { display: grid; gap: 18px; max-width: 34em; }
 .acc .cta { margin-top: 4px; }
+
+/* Fix round 1 (R1-15, R1-17): the email step's line, and "What happens next" beside the form on
+   wide windows (the /signin pattern), instead of a small form in a full-width empty box. */
+.acc-line { color: var(--muted); max-width: 34em; }
+.acc-row { grid-template-columns: 7fr 5fr; align-items: stretch; }
+.acc-next { display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: clamp(28px, 3.4vw, 56px); }
+.acc-next ol { list-style: none; display: grid; gap: 22px; }
+.acc-next li { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: baseline; font-size: 18px; }
+.acc-next li span { font: 700 clamp(32px, 3vw, 48px)/.8 var(--cond); color: var(--acc); min-width: 1ch; }
+@media (max-width: 860px) {
+  .acc-row { grid-template-columns: 1fr; }
+  .acc-next { display: none; }
+}
+/* R1-24: the preview's note on question 1 when earlier answers are kept. */
+.qz-earlier { color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.qz-earlier .btn.q { padding: 0; height: auto; }

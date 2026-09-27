@@ -9,6 +9,8 @@
 //   for adults." and Next stays disabled (§8.25).
 // - `/start` goes straight to question 1: anyone can join (Part B, 26 Sep 2026, the
 //   invite step is gone; it is kept in attic/invite-gate-2026-09-26/).
+// - Fix round 1 (R1-24): on question 1, answers kept from an earlier visit make the preview
+//   say "From your earlier answers." with a Quiet "Start over" (clears the kept answers).
 import { useEffect, useState } from "preact/hooks";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
@@ -126,6 +128,12 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
     set(undefined);
     go();
   };
+  // R1-24: answers beyond question 1 that are already kept (an earlier visit, or Back).
+  const earlier = n === 1 && Object.keys(answers).some((k) => k !== "age_18");
+  const startOver = () => {
+    writePending({});
+    setAnswers({});
+  };
   const ok = isAnswered(step, value);
   const pickAny = step.type === "multi" ? " · Pick any" : "";
   return (
@@ -171,6 +179,16 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
         <aside class="tile qz-pre" aria-label="Preview">
           <p class="mono">Confidence score</p>
           <Pillars bars={previewBars(answers)} still />
+          {/* R1-24: back on question 1 with answers kept from an earlier visit, the numbers
+              say where they come from, with a way to start clean. */}
+          {earlier && (
+            <p class="qz-earlier">
+              From your earlier answers.{" "}
+              <Button kind="q" onClick={startOver}>
+                Start over
+              </Button>
+            </p>
+          )}
         </aside>
       </div>
     </>

@@ -233,6 +233,7 @@ export async function call<T = unknown>(method: string, path: string, o: CallOpt
       throw new ApiFailure(ui, 0, null);
     }
     if (res.ok) {
+      noteSession(method, path, res.status);
       if (o.as === "response") return res as unknown as T;
       if (o.as === "blob") return (await res.blob()) as unknown as T;
       if (o.as === "text") return (await res.text()) as unknown as T;
@@ -255,10 +256,53 @@ export async function call<T = unknown>(method: string, path: string, o: CallOpt
       o.onWait?.(false);
       continue;
     }
+    noteSession(method, path, res.status);
     const ui = mapFailure(res.status, body, mode, o);
     noteWait(ui);
     act(ui);
     throw new ApiFailure(ui, res.status, body);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fix round 1 (R1-22, R1-23): a hint, kept in localStorage.session_hint, that this browser
+// was signed in at its last answer. The session cookie itself is HttpOnly (the page cannot
+// read it), so /signin, /age and the 404 page ask GET /api/auth/me only when the hint is on:
+// a signed-out visitor then makes no request that answers 401 (which Chromium logs as a
+// console error). Set by any 2xx of a route that needs a session; cleared by any 401,
+// by signing out and by deleting the account. A hint left on after the session ended only
+// costs one 401, after which it is off.
+
+const OPEN_ROUTE = /^\/api\/(health|quiz|legal\/|auth\/code$|auth\/invite|admin\/(unlock|lock)$)/;
+const SIGN_OUT = /^\/api\/(auth\/logout(-all)?|account)$/;
+
+/** What an answer says about the session (pure; the unit tests call it). */
+export function sessionFrom(method: string, path: string, status: number): "on" | "off" | null {
+  const p = path.split("?")[0]!;
+  if (status === 401) return "off";
+  if (status < 200 || status >= 300) return null;
+  if (SIGN_OUT.test(p) && (p !== "/api/account" || method === "DELETE")) return "off";
+  if (p.startsWith("/api/") && !OPEN_ROUTE.test(p)) return "on";
+  return null;
+}
+
+function noteSession(method: string, path: string, status: number) {
+  const s = sessionFrom(method, path, status);
+  if (!s) return;
+  try {
+    if (s === "on") localStorage.setItem("session_hint", "1");
+    else localStorage.removeItem("session_hint");
+  } catch {
+    /* private mode: no hint, the pages simply do not ask */
+  }
+}
+
+/** True when this browser was signed in at its last answer (see above). */
+export function sessionHint(): boolean {
+  try {
+    return localStorage.getItem("session_hint") === "1";
+  } catch {
+    return false;
   }
 }
 

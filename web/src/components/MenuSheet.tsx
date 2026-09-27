@@ -4,6 +4,8 @@
 // index on the right (01, 02...). A tap on a link or Escape closes it.
 // Part D: `brand` ends the sheet with the small Aivorlabs mark, shown only on phones under
 // 390 px, where the top bar has no room for it (AivorMark.css).
+// Fix round 1 (R1-13): `extra` adds one page link after the sections ("Sign in" on the
+// marketing page), so a returning person finds it at the top of a phone screen.
 import { useEffect } from "preact/hooks";
 import { AivorMark } from "./AivorMark";
 import type { NavItem } from "./SegNav";
@@ -17,9 +19,19 @@ export function MenuButton({ open, onToggle, controls, demo }: { open: boolean; 
   );
 }
 
-type Props = { id: string; open: boolean; items: NavItem[]; onClose: () => void; label: string; demo?: boolean; brand?: boolean };
+type Props = {
+  id: string;
+  open: boolean;
+  items: NavItem[];
+  onClose: () => void;
+  label: string;
+  demo?: boolean;
+  brand?: boolean;
+  /** Fix round 1 (R1-13): a page link after the sections (the marketing page: "Sign in"). */
+  extra?: NavItem;
+};
 
-export function MenuSheet({ id, open, items, onClose, label, demo, brand }: Props) {
+export function MenuSheet({ id, open, items, onClose, label, demo, brand, extra }: Props) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -36,6 +48,11 @@ export function MenuSheet({ id, open, items, onClose, label, demo, brand }: Prop
           <span>{String(i + 1).padStart(2, "0")}</span>
         </a>
       ))}
+      {extra && (
+        <a class="sheet-x" href={extra.href} onClick={onClose}>
+          {extra.label}
+        </a>
+      )}
       {brand && (
         <p class="sheet-mark">
           <AivorMark kind="small" />

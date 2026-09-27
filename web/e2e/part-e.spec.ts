@@ -300,7 +300,6 @@ test("Part E: the whole quiz at 390 and 360, to the email and code steps", async
     await check(w, "email");
     const to = email(`e${w}`);
     await page.locator("#acc-email").fill(to);
-    await page.getByText("I am 18 or older.").click();
     await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click());
     await expect(page.locator("#acc-code")).toBeVisible();
     await check(w, "code");

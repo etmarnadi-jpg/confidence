@@ -92,3 +92,7 @@ main.mk .ranks td.mot { color: var(--muted); }
 @media (max-width: 380px) {
   .wk4 dd { font-size: 22px; }
 }
+
+/* Fix round 1 (R1-13): "Have an account? Sign in" under the hero's buttons. */
+.hero-in { margin-top: 22px; color: var(--muted); }
+.hero-in a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }

@@ -22,6 +22,9 @@
 // visitor's date), earlier days the record (done or missed), later days the plan only. The
 // table and the summary strip follow the picked day; the chart and the weekly numbers stay
 // the week so far. One sample week, so no Prev / Next / Today controls; visitors tick nothing.
+//
+// Fix round 1 (27 Sep 2026): "Sign in" on the desktop bar, in the Menu sheet and under the hero's
+// buttons (R1-13); a friend's `?invite=` link says who sent it (R1-14, shell/landing.ts).
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { BigNumber } from "../components/BigNumber";
 import { Button } from "../components/Button";
@@ -69,7 +72,25 @@ export function Marketing({ search }: { search: string }) {
   const day = days.find((x) => x.date === picked) ?? days[wk.today]!;
   return (
     <>
-      <Header home="#top" nav={nav} navLabel="Sections" spy menu brand action={<Button kind="p" href="/start">Take the quiz</Button>} />
+      <Header
+        home="#top"
+        nav={nav}
+        navLabel="Sections"
+        spy
+        menu
+        brand
+        menuExtra={{ href: "/signin", label: "Sign in" }}
+        action={
+          <>
+            <Button kind="q" href="/signin" class="hd-signin">
+              Sign in
+            </Button>
+            <Button kind="p" href="/start">
+              Take the quiz
+            </Button>
+          </>
+        }
+      />
       <main class="mk">
         <section id="top" class="row hero">
           <div class="tile hero-l">
@@ -91,6 +112,10 @@ export function Marketing({ search }: { search: string }) {
                 See a sample day
               </Button>
             </div>
+            {/* R1-13: a returning person (for example after Sign out) finds the way back in here. */}
+            <p class="hero-in">
+              Have an account? <a href="/signin">Sign in</a>
+            </p>
           </div>
           <div class="tile hero-r" aria-label="Example score">
             <div class="ex-head">
@@ -120,7 +145,7 @@ export function Marketing({ search }: { search: string }) {
         </section>
 
         <section id="day" aria-labelledby="day-h">
-          <SectionHead id="day-h" title="A sample day, line by line" sub="Six small tasks across the day, the most a plan gives. Each shows its minutes and its XP." />
+          <SectionHead id="day-h" title="A sample day, line by line" sub="Six small tasks across the day, the most a plan gives, each with the XP it earns." />
           <ExampleTag />
           <div class="row today">
             <div class="tile tw">

@@ -85,7 +85,7 @@ function TaskTable() {
           },
         ]}
       />
-      <SummaryStrip left={`${done.length} of ${tasks.length} done`} right={`${xp} / ${all} XP · ${Math.round((done.length / tasks.length) * 100)}%`} />
+      <SummaryStrip left={`${done.length} of ${tasks.length} done · ${Math.round((done.length / tasks.length) * 100)}%`} right={`${xp} / ${all} XP`} />
     </div>
   );
 }

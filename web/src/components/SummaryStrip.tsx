@@ -1,5 +1,5 @@
 // 6.14 Summary strip: inside a table tile, 8px under the table, --accbg, mono
-// 600 13px green with the first span in --text. "4 of 9 done | 70 / 155 XP · 45%".
+// 600 13px green with the first span in --text. "4 of 9 done · 44% | 70 / 155 XP" (fix round 1, R1-20: the % is of tasks).
 import type { ComponentChildren } from "preact";
 import "./SummaryStrip.css";
 

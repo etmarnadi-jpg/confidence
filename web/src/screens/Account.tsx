@@ -1,13 +1,24 @@
-// 10.2 Sign-up `/start/account`: one tile, H2 "Save your plan", the email input,
-// the 18+ checkbox "I am 18 or older." and Primary "Send my code". It sends
+// 10.2 Sign-up `/start/account`: one tile, H2 "Save your plan", the email input
+// and Primary "Send my code". It sends
 // POST /api/auth/code { email, invite_code?, quiz_answers } so the answers travel with
 // the code (§1.5, R8). Part A (26 Sep 2026): then the code screen
 // (components/CodeStep.tsx) in the same tile; the right code goes to `/?signed_in=1`,
-// which saves the plan (shell/save.ts). The tick is kept as localStorage.age_ticked = "1".
+// which saves the plan (shell/save.ts).
 // Already signed in (GET /api/auth/me answers 200): the same tile without the email
 // field and Primary "Save my plan", which runs "save the plan" directly.
 // Part D (26 Sep 2026): the email and code steps end with the small Aivorlabs mark; the
 // email step's failures show in the error style, not the accent green.
+// Fix round 1 (27 Sep 2026):
+// - R1-15: one line says what happens next: "We email you a 6-digit code. No password."
+// - R1-16: 18+ is asked once, as the quiz's first question ("Are you 18 or older?"): that
+//   answer is the one the server needs (POST /api/quiz/complete refuses a plan without
+//   age_18 = true) and it comes before any personal answer is given. A complete quiz here
+//   always has it (the quiz cannot go past question 1 without "Yes"), so the email step no
+//   longer asks again; the tick is kept as localStorage.age_ticked = "1" for "save the plan".
+//   The signed-in variant shows the tick only when neither the account nor the quiz has it.
+// - R1-17: wide windows get a second tile, "What happens next" (the three steps), as /signin
+//   has its facts tile, instead of a small form in a full-width empty box.
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { AivorMark } from "../components/AivorMark";
@@ -23,6 +34,7 @@ import { forgetProfile } from "../data/profile";
 import type { Me } from "../data/types";
 import { quizAnswers } from "../mock";
 import { cleanAnswers, isComplete, readInvite, readPending, setAgeTicked } from "../quiz";
+import { ACCOUNT_NEXT, CODE_LINE } from "../lib/code";
 import { navigate, useTitle } from "../router";
 import { saveThePlan } from "../shell/save";
 import { OnboardingHeader } from "./Quiz";
@@ -66,7 +78,6 @@ function EmailTile() {
     if (!readPending() && !isMock()) navigate("/start", { replace: true });
   }, []);
   const [email, setEmail] = useState("");
-  const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ body: CodeBody; wait: number; intro?: string } | null>(null);
   const [note, setNote] = useState("");
@@ -85,6 +96,7 @@ function EmailTile() {
         navigate("/start");
         return;
       }
+      // R1-16: the quiz's question 1 answered "Yes" (a complete quiz always has it).
       setAgeTicked(true);
       const invite = readInvite();
       const body: CodeBody = { email: to, ...(invite ? { invite_code: invite } : {}), quiz_answers: cleanAnswers(steps, raw!) };
@@ -113,10 +125,10 @@ function EmailTile() {
     setNote("");
     setEmail("");
   };
-  const ready = !!email.trim() && ticked && !waiting;
+  const ready = !!email.trim() && !waiting;
   if (sent) {
     return (
-      <div class="tile ph acc">
+      <AccountRow>
         <h1 class="h2">Save your plan</h1>
         <CodeStep
           id="acc"
@@ -136,12 +148,13 @@ function EmailTile() {
         <p class="avm-line">
           <AivorMark kind="small" />
         </p>
-      </div>
+      </AccountRow>
     );
   }
   return (
-    <div class="tile ph acc">
+    <AccountRow>
       <h1 class="h2">Save your plan</h1>
+      <p class="acc-line">{CODE_LINE}</p>
       <form
         class="form"
         onSubmit={(e) => {
@@ -152,7 +165,6 @@ function EmailTile() {
         <Field label="Email" id="acc-email" error={fieldErr}>
           <Input id="acc-email" type="email" autoComplete="email" inputMode="email" value={email} onValue={setEmail} invalid={!!fieldErr} />
         </Field>
-        <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" />
         <div class="cta">
           <Button kind="p" type="submit" disabled={!ready} busy={busy ? "Sending" : null}>
             Send my code
@@ -163,12 +175,37 @@ function EmailTile() {
       <p class="avm-line">
         <AivorMark kind="small" />
       </p>
-    </div>
+    </AccountRow>
+  );
+}
+
+/** R1-17: the account step's tile, with "What happens next" beside it on wide windows. */
+function AccountRow({ children }: { children: ComponentChildren }) {
+  return (
+    <section class="row acc-row">
+      <div class="tile ph acc">{children}</div>
+      <div class="tile acc-next" aria-labelledby="acc-next-h">
+        <p class="mono" id="acc-next-h">
+          What happens next
+        </p>
+        <ol>
+          {ACCOUNT_NEXT.map((t, i) => (
+            <li key={t}>
+              <span aria-hidden="true">{i + 1}</span>
+              {t}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
   );
 }
 
 function SignedInTile({ me }: { me: Me }) {
-  const [ticked, setTicked] = useState(me.user.age_confirmed);
+  // R1-16: the quiz's question 1 already said 18+ (or the account did): no second tick.
+  const quizSaidYes = readPending()?.age_18 === true;
+  const askAge = !me.user.age_confirmed && !quizSaidYes;
+  const [ticked, setTicked] = useState(!askAge);
   const [busy, setBusy] = useState(false);
   // BH-16: "Waiting" while the model is busy and the plan call waits to try again.
   const [label, setLabel] = useState("Saving");
@@ -197,7 +234,7 @@ function SignedInTile({ me }: { me: Me }) {
       <div class="tile ph acc">
         <h1 class="h2">Save your plan</h1>
         <div class="form">
-          <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={busy} />
+          {askAge && <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={busy} />}
           <div class="cta">
             <Button kind="p" disabled={!ticked} busy={busy ? label : null} onClick={save}>
               Save my plan

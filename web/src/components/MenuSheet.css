@@ -2,6 +2,8 @@
 .sheet { display: none; }
 .sheet a { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-radius: var(--r); background: var(--t1); font: 700 22px/1 var(--cond); letter-spacing: .06em; text-transform: uppercase; }
 .sheet a span { font: 500 12px/1 var(--mono); color: var(--acc); }
+/* R1-13: "Sign in" after the sections, on the lighter tile so it reads as the way in, not a section. */
+.sheet a.sheet-x { background: var(--t2); }
 .menu.demo { display: inline-flex; }
 .sheet.demo { display: grid; gap: var(--gap); }
 @media (max-width: 860px) {

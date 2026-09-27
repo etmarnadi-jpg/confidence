@@ -107,7 +107,10 @@ export async function quizToCode(page: Page, name: string, to: string, o: CodeOp
     await page.getByRole("link", { name: "Save my plan" }).click({ timeout: t });
     await page.waitForURL(/\/start\/account$/, { timeout: t });
     await page.locator("#acc-email").fill(to, { timeout: t });
-    await page.getByText("I am 18 or older.").click({ timeout: t });
+    // Fix round 1: the step says what comes next (R1-15) and does not ask 18+ again (R1-16:
+    // the quiz's question 1 did).
+    await expect(page.locator(".acc-line")).toHaveText("We email you a 6-digit code. No password.", { timeout: t });
+    await expect(page.locator("#acc-18")).toHaveCount(0);
   });
   const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click({ timeout: STEP }), o);
   await expect(page.locator(".cs-to")).toHaveText(`We sent a 6-digit code to ${to}. It works for 15 minutes.`);

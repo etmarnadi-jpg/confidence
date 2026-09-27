@@ -9,3 +9,9 @@ header.hd.demo { position: static; padding: 0; height: var(--hh); }
 @media (max-width: 359px) {
   header.hd .btn.p { display: none; }
 }
+/* Fix round 1 (R1-13): "Sign in" beside "Take the quiz" on the marketing bar where there is room
+   (the desktop bar); on phones and tablets it is in the Menu sheet and under the hero's buttons. */
+.hd-signin { flex: none; }
+@media (max-width: 860px) {
+  .hd-signin { display: none; }
+}

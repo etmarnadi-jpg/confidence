@@ -9,7 +9,7 @@
 // code steps); failures in the error style, not the accent green.
 import { forgetProfile } from "../data/profile";
 import { useEffect, useState } from "preact/hooks";
-import { ApiFailure, failureOf } from "../api";
+import { ApiFailure, failureOf, sessionHint } from "../api";
 import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
 import { CodeStep, sendOutcome } from "../components/CodeStep";
@@ -17,7 +17,7 @@ import { Field, Input } from "../components/Field";
 import { Footer } from "../components/Footer";
 import { Header } from "../components/Header";
 import { Note } from "../components/Note";
-import { login, sendCode, verifyCode } from "../data/onboarding";
+import { login, probeMe, sendCode, verifyCode } from "../data/onboarding";
 import { marketing } from "../content";
 import { isSafePath, navigate, useTitle } from "../router";
 import { takeNote } from "../shell/landing";
@@ -40,6 +40,18 @@ function takeReturnTo(): string {
 
 export function SignIn() {
   useTitle("Sign in");
+  // Fix round 1 (R1-22): someone already signed in goes on (return_to, else /app) instead of
+  // seeing "Welcome back." and the email form.
+  useEffect(() => {
+    if (!sessionHint()) return;
+    const ctl = new AbortController();
+    probeMe(ctl.signal)
+      .then((me) => {
+        if (me) navigate(takeReturnTo(), { replace: true });
+      })
+      .catch(() => undefined);
+    return () => ctl.abort();
+  }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [usePassword, setUsePassword] = useState(false);

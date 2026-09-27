@@ -4,14 +4,17 @@
 // Continue sends POST /api/auth/confirm-age { confirmed: true }, then goes back
 // to where the visitor was (sessionStorage.age_return, set by src/api.ts), or
 // to /app.
-import { useState } from "preact/hooks";
-import { api, failureOf } from "../api";
+// Fix round 1 (R1-22): someone who already confirmed (GET /api/auth/me) goes straight on,
+// instead of being asked again.
+import { useEffect, useState } from "preact/hooks";
+import { api, failureOf, sessionHint } from "../api";
 import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { Header } from "../components/Header";
 import { Note } from "../components/Note";
 import { StateTile } from "../components/StateTile";
 import { isMock } from "../data/mode";
+import { probeMe } from "../data/onboarding";
 import { isSafePath, navigate, useTitle } from "../router";
 import "./Age.css";
 
@@ -27,6 +30,16 @@ function takeReturn(): string {
 
 export function Age() {
   useTitle("Age");
+  useEffect(() => {
+    if (!sessionHint()) return;
+    const ctl = new AbortController();
+    probeMe(ctl.signal)
+      .then((me) => {
+        if (me?.user.age_confirmed) navigate(takeReturn(), { replace: true });
+      })
+      .catch(() => undefined);
+    return () => ctl.abort();
+  }, []);
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");

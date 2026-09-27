@@ -28,7 +28,9 @@ export function dayStrip(when: When, tasks: LookTask[]): { left: string; right: 
   const pct = tasks.length ? Math.round((done.length / tasks.length) * 100) : 0;
   // Today counts the done tasks' XP as the live list does; a past day what they actually paid.
   const got = when === "past" ? done.reduce((s, t) => s + t.xp_earned, 0) : done.reduce((s, t) => s + t.xp, 0);
-  return { left: `${done.length} of ${tasks.length} done`, right: `${num(got)} / ${num(planned)} XP · ${pct}%` };
+  // Fix round 1 (R1-20): the % is the share of tasks done, so it sits with the task count;
+  // the XP half is only XP ("110 / 155 XP · 67%" read as 67% of the XP, which is 71%).
+  return { left: `${done.length} of ${tasks.length} done · ${pct}%`, right: `${num(got)} / ${num(planned)} XP` };
 }
 
 export function dayTableModel(when: When, groups: LookGroup[]): LookModel {

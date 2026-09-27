@@ -216,8 +216,9 @@ export const marketing = {
   ],
   today: TODAY,
   summary: {
-    left: `${todaySoFar.done} of ${todaySoFar.total} done`,
-    right: `${todaySoFar.xp} / ${todaySoFar.xpAll} XP · ${todaySoFar.pct}%`,
+    // Fix round 1 (R1-20): the % (tasks done) sits with the task count, not the XP.
+    left: `${todaySoFar.done} of ${todaySoFar.total} done · ${todaySoFar.pct}%`,
+    right: `${todaySoFar.xp} / ${todaySoFar.xpAll} XP`,
   },
   ranks: [
     { lvl: "01", name: "Rookie", xp: "0", motto: "First steps" },

@@ -57,10 +57,11 @@ test("K: Today opens on today; picking a day changes the list and the summary", 
   assert.equal(c.picked, "2026-09-22");
   const tue = tableOf(c.picked);
   const todayStrip = dayStrip("today", live.map((t) => ({ key: t.id, title: t.title, minutes: t.minutes, xp: t.xp, xp_earned: t.status === "done" ? t.xp : 0, status: t.status === "done" ? "done" : "todo" })));
-  assert.deepEqual(todayStrip, { left: "4 of 9 done", right: "70 / 155 XP · 44%" }, "today's strip (the live list's numbers)");
-  assert.equal(tue.strip.left, "6 of 7 done");
+  assert.deepEqual(todayStrip, { left: "4 of 9 done · 44%", right: "70 / 155 XP" }, "today's strip (the live list's numbers; R1-20: the % with the task count)");
+  assert.equal(tue.strip.left, "6 of 7 done · 86%");
   assert.notDeepEqual(tue.strip, todayStrip, "the summary follows the picked day");
-  assert.equal(tue.strip.right, `${day("2026-09-22").summary.xp_earned} / ${day("2026-09-22").summary.xp_planned} XP · 86%`);
+  assert.equal(tue.strip.right, `${day("2026-09-22").summary.xp_earned} / ${day("2026-09-22").summary.xp_planned} XP`);
+  assert.match(tue.strip.left, / · 86%$/);
 
   // A day outside the week on show is not picked.
   assert.equal(calPick(c, "2026-09-30"), c);
@@ -74,14 +75,15 @@ test("K: past days show done or missed with the XP earned; no tick boxes", () =>
   assert.equal(w.filter((x) => x === "Done").length, 4);
   assert.ok(w.every((x) => x === "Done" || x === "Missed" || x === "Skipped"), JSON.stringify(w));
   assert.ok(w.includes("Missed"));
-  assert.equal(mdl.strip.left, "4 of 6 done");
-  assert.equal(mdl.strip.right, `${thu.summary.xp_earned} / ${thu.summary.xp_planned} XP · 67%`);
+  assert.equal(mdl.strip.left, "4 of 6 done · 67%");
+  assert.equal(mdl.strip.right, `${thu.summary.xp_earned} / ${thu.summary.xp_planned} XP`);
+  assert.match(mdl.strip.left, / · 67%$/);
   // Earned XP: the done tasks' XP, 0 for the others.
   for (const g of mdl.groups) for (const r of g.rows) assert.equal(r.cells[2], r.done ? r.cells[2] : "0");
   assert.ok(mdl.cols.every((x) => x.label !== "Done"), "no tick-box column");
   assert.equal(mdl.note, null);
   // 9 and 10 Sep match the streak calendar: nothing done.
-  assert.equal(tableOf("2026-09-10").strip.left, "0 of 6 done");
+  assert.equal(tableOf("2026-09-10").strip.left, "0 of 6 done · 0%");
 });
 
 test("K: future days are look only: no tick boxes, no status, the plain line", () => {

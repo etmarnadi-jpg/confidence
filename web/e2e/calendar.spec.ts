@@ -58,7 +58,7 @@ test("Calendar K: Today's day row: tick today, tomorrow look only, back, yesterd
     await rows.first().click();
     expect((await tick).status()).toBe(200);
     await expect(rows.first().locator("td").last()).toHaveText("Done");
-    await expect(page.locator('[role="tabpanel"] .sum span').first()).toHaveText(`1 of ${n} done`);
+    await expect(page.locator('[role="tabpanel"] .sum span').first()).toHaveText(`1 of ${n} done · ${Math.round(100 / n)}%`);
     await expect(selectedTab(page)).toHaveAttribute("aria-label", new RegExp(`, today, 1 of ${n} done$`));
     await expect(page.locator(`#day-${today} .dr-c`)).toHaveText(`1/${n}`);
     for (const w of WIDTHS) {

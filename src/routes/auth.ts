@@ -10,7 +10,7 @@ import { ApiError, fail } from "../lib/errors";
 import { nowIso } from "../lib/ids";
 import { clearSessionCookie, createSession } from "../lib/session";
 import { createUser, loadProfile, publicUser, userById } from "../lib/users";
-import { body } from "../lib/validate";
+import { body, query } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
 import { pendingAnswers, upsertAnswersStmt } from "../lib/quiz-answers";
 
@@ -250,6 +250,25 @@ auth.post("/api/auth/login", async (c) => {
 });
 
 // Everything below needs a session.
+// GET /api/auth/invite?code=XXXX (fix round 1, R1-14; no session: the landing page asks it
+// for a visitor who opened a friend's `/?invite=` link) → { valid, name }: the first name the
+// code's owner gave, else their username; { valid: false, name: null } for a code that does
+// not work (unknown, switched off, used up, expired, or an admin code with no owner). Never
+// an email address or an id.
+auth.get("/api/auth/invite", async (c) => {
+  const { code } = query(c, z.object({ code: z.string().trim().min(1).max(64).transform((s) => s.toUpperCase()) }).strict());
+  const r = await c.env.DB.prepare(
+    `SELECT p.name, u.username FROM invite_codes i JOIN users u ON u.id = i.owner_user_id AND u.deleted_at IS NULL
+       LEFT JOIN profiles p ON p.user_id = u.id
+      WHERE i.code = ? AND i.disabled = 0 AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+        AND (i.expires_at IS NULL OR i.expires_at > ?)`,
+  )
+    .bind(code, nowIso())
+    .first<{ name: string | null; username: string | null }>();
+  const name = r?.name?.trim() || r?.username || null;
+  return c.json({ valid: !!r, name });
+});
+
 auth.use("/api/auth/password", requireAuth);
 auth.use("/api/auth/logout", requireAuth);
 auth.use("/api/auth/logout-all", requireAuth);

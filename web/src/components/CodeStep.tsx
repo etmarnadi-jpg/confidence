@@ -3,7 +3,8 @@
 // (inputmode numeric, autocomplete one-time-code, so an iPhone offers the code from Mail),
 // the Primary button, "Send a new code" (off for 60 s, with the seconds counting down) and
 // "Use a different email". Six digits typed or pasted send POST /api/auth/code/verify at
-// once. Plain words for a wrong code (tries left), an expired code and too many wrong tries.
+// once. Plain words for a wrong code (tries left), an expired code and too many wrong tries,
+// right under the field (fix round 1, R1-18).
 import { useEffect, useState } from "preact/hooks";
 import { ApiFailure, failureOf } from "../api";
 import { clock, codeDigits, sendOutcome } from "../lib/code";
@@ -82,16 +83,19 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
     } catch (e) {
       const kind = e instanceof ApiFailure ? e.body?.code : undefined;
       const ui = failureOf(e);
-      if (kind === "code_used_up") {
+      // R1-18: what is wrong with the code shows right under the field (the error style,
+      // read out), not at the bottom of the tile under the two quiet buttons.
+      const said = clean(e instanceof ApiFailure ? e.body?.message ?? "" : "");
+      if (kind === "code_used_up" || kind === "code_locked") {
         setDead(true);
         setCode("");
-        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "Too many wrong tries. Send a new code.");
+        setFieldErr(said || (kind === "code_locked" ? "Too many wrong codes for this address today. Try again tomorrow." : "Too many wrong tries. Send a new code."));
       } else if (kind === "code_expired") {
-        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : "") || "That code has expired. Send a new one.");
+        setFieldErr(said || "That code has expired. Send a new one.");
         setUntil(Date.now());
         again();
       } else if (kind === "code_wrong") {
-        fail(clean(e instanceof ApiFailure ? e.body?.message ?? "" : ""));
+        setFieldErr(said || "That code is not right.");
         again();
       } else if (ui.kind === "fields") setFieldErr(ui.fields.code ?? Object.values(ui.fields)[0] ?? "");
       else if (ui.kind === "note") fail(ui.text);
@@ -149,7 +153,7 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
           void check(code);
         }}
       >
-        <Field label="Code" id={`${id}-code`} error={fieldErr}>
+        <Field label="Code" id={`${id}-code`} error={fieldErr} sentence>
           <Input
             id={`${id}-code`}
             class="cs-in"

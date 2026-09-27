@@ -313,12 +313,21 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
 
     // BH-25: /age says so when the save fails with a 5xx.
     await a.route("**/api/auth/confirm-age", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "server_error", message: "Something went wrong." } }) }));
+    // Fix round 1 (R1-22): /age sends a person who already confirmed straight on, so this
+    // check shows the page as it looks to someone who has not (me answers age_confirmed false).
+    await a.route("**/api/auth/me", async (r) => {
+      const res = await r.fetch();
+      const body = await res.json();
+      body.user.age_confirmed = false;
+      await r.fulfill({ response: res, json: body });
+    });
     await a.goto("/age");
     await a.getByText("I am 18 or older.").click();
     await a.getByRole("button", { name: "Continue" }).click();
     await expect(a.getByText("That did not load. Your data is safe.")).toBeVisible();
     await expect(a.getByRole("button", { name: "Continue" })).toBeEnabled();
     await a.unroute("**/api/auth/confirm-age");
+    await a.unroute("**/api/auth/me");
     log("BH-25 /age 500 → the note, Continue back");
 
     const codeA = (await apiJson(a, "/api/invite")).code as string;

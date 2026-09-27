@@ -48,9 +48,9 @@ test("E.8: the sample day is a real plan day, and its strip adds up", () => {
   const done = tasks.filter((t) => t.done);
   assert.equal(all, FULL_DAY_XP);
   assert.ok(tasks.every((t) => t.xp >= 10 && t.xp <= 50));
-  assert.equal(m.summary.left, `${done.length} of ${tasks.length} done`);
   const pct = Math.round((done.length / tasks.length) * 100); // donePct: tasks, not XP
-  assert.equal(m.summary.right, `${done.reduce((s, t) => s + t.xp, 0)} / ${all} XP · ${pct}%`);
+  assert.equal(m.summary.right, `${done.reduce((s, t) => s + t.xp, 0)} / ${all} XP`);
+  assert.equal(m.summary.left, `${done.length} of ${m.today.flatMap((g) => g.tasks).length} done · ${pct}%`, "R1-20: the % goes with the task count");
 });
 
 test("E.8: the score is the weighted pillars; the XP line is Silver's share", () => {

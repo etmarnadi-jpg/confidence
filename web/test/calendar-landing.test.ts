@@ -28,7 +28,8 @@ test("K: the landing sample week: seven days that add up, today on open, past do
         const pct = Math.round((all.filter((x) => x.status === "done").length / all.length) * 100);
         assert.equal(wk.values[j], pct, `${d.date}: the chart bar is the day's % done`);
         const mdl = dayTableModel("past", d.groups);
-        assert.equal(mdl.strip.right, `${doneXp} / ${all.reduce((s, x) => s + x.xp, 0)} XP · ${pct}%`);
+        assert.equal(mdl.strip.right, `${doneXp} / ${all.reduce((s, x) => s + x.xp, 0)} XP`);
+        assert.match(mdl.strip.left, new RegExp(` · ${pct}%$`), "R1-20: the % goes with the task count");
         weekXp += doneXp;
       } else if (j === i) {
         assert.ok(all.every((x) => x.status === "done" || x.status === "todo"));

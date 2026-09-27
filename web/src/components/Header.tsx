@@ -32,11 +32,13 @@ type Props = {
   menuOpen?: boolean;
   /** Part D: the Aivorlabs mark at the far right (the marketing page only). */
   brand?: boolean;
+  /** Fix round 1 (R1-13): one more link in the Menu sheet, after the sections. */
+  menuExtra?: NavItem;
 };
 
 let seq = 0;
 
-export function Header({ home, nav, navLabel = "Main", current, spy, menu, action, demo, menuOpen, brand }: Props) {
+export function Header({ home, nav, navLabel = "Main", current, spy, menu, action, demo, menuOpen, brand, menuExtra }: Props) {
   const [open, setOpen] = useState(!!menuOpen);
   const [seen, setSeen] = useState<string | null>(null);
   const [sheetId] = useState(() => `sheet${++seq > 1 ? seq : ""}`);
@@ -72,7 +74,7 @@ export function Header({ home, nav, navLabel = "Main", current, spy, menu, actio
           {brand && <AivorMark kind="bar" />}
         </div>
       </header>
-      {menu && nav && <MenuSheet id={sheetId} open={open} items={nav} onClose={() => setOpen(false)} label={navLabel} demo={demo && open} brand={brand} />}
+      {menu && nav && <MenuSheet id={sheetId} open={open} items={nav} onClose={() => setOpen(false)} label={navLabel} demo={demo && open} brand={brand} extra={menuExtra} />}
     </>
   );
 }

@@ -26,3 +26,13 @@ export function sendOutcome(e: unknown): { recent: boolean; wait: number; text: 
   if (reason === "email_limit") return { recent: true, wait, text: "Three codes went to this address in the last 15 minutes. Type the newest one, or wait for a new one." };
   return null;
 }
+
+/** Fix round 1 (R1-15): the email step's one line on what comes next. */
+export const CODE_LINE = "We email you a 6-digit code. No password.";
+
+/** Fix round 1 (R1-17): the account step's second tile on wide windows. */
+export const ACCOUNT_NEXT = [
+  "We email you a 6-digit code. It works for 15 minutes.",
+  "Type it here, in this tab. No password to make or remember.",
+  "Your plan and your first score open on Today.",
+] as const;
