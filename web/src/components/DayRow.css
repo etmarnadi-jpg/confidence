@@ -1,0 +1,35 @@
+/* Calendar K: the day row. Seven equal cells across the list's width; the picked day on
+   --t3, today's number in the accent (the one accent). No rules, no shadows. */
+.dr { padding: 10px 10px 4px; }
+.dr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.dr-wk { margin: 0; padding-left: 8px; color: var(--muted); white-space: nowrap; }
+.dr-nav { display: flex; gap: 2px; }
+.btn.q.dr-b { height: 44px; min-width: 44px; padding: 0 12px; font-size: 14px; }
+.btn.q.dr-b:disabled, .btn.q.dr-b:disabled:hover { background: none; color: var(--faint); }
+
+.dr-days { display: grid; grid-template-columns: repeat(7, minmax(40px, 1fr)); gap: 4px; margin-top: 6px; }
+.dr-d { display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 40px; min-height: 64px; padding: 8px 0 7px; border-radius: var(--ri); color: var(--text); cursor: pointer; transition: background .16s; }
+.dr-d:hover { background: var(--t2); }
+.dr-d.on, .dr-d.on:hover { background: var(--t3); }
+.dr-n { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.dr-dt { font: 700 24px/1 var(--cond); }
+.dr-d.now .dr-dt { color: var(--acc); }
+.dr-c { font: 500 11px/1 var(--mono); color: var(--muted); min-height: 11px; }
+.dr-d.on .dr-n, .dr-d.on .dr-c { color: var(--text); }
+
+/* The look-only day (DayTable) and the day's empty states. */
+.dt-note { margin: 12px 0 0; padding: 0 18px; color: var(--muted); font-size: 15px; }
+.dt-empty { padding: 18px 18px 14px; display: grid; gap: 10px; }
+.dt-empty p { margin: 0; }
+
+@media (max-width: 560px) {
+  .dt-note { padding: 0 12px; }
+  .dt-empty { padding: 14px 12px 10px; }
+  .dr { padding: 6px 2px 2px; }
+  .dr-days { gap: 3px; }
+  .dr-d { min-height: 60px; }
+  .dr-dt { font-size: 22px; }
+  .dr-n, .dr-c { font-size: 10px; letter-spacing: .04em; }
+  .dr-wk { padding-left: 10px; }
+  .btn.q.dr-b { padding: 0 10px; }
+}

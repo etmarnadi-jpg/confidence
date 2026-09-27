@@ -4,7 +4,7 @@
 import type { Env } from "../env";
 import { ApiError } from "./errors";
 import { nowIso, ulid } from "./ids";
-import { addDays, mondayOf } from "./dates";
+import { mondayOf } from "./dates";
 import { isEveningReview } from "./plan-shape";
 import { taskOut, type TaskRow, type UserCtx } from "./plans";
 import { advanceQuests, awardXp, checkBadges, ensureQuests, loadStreak, markActiveDay, takeXpSlot, xpTotal } from "./progress";
@@ -30,11 +30,15 @@ export async function loadTask(env: Env, userId: string, id: string): Promise<Ta
   return t;
 }
 
-/** A task can be ticked on its own day, up to 7 days back, never ahead. */
+/**
+ * A task can be ticked, unticked or skipped on its own day only (calendar K, 26 Sep 2026:
+ * past days are the record, future days are look only). Before, a task could be ticked up
+ * to 7 days back. The breathing session's `plan_task_id` follows the same rule.
+ */
 export function checkTaskDate(t: TaskRow, date: string | undefined, today: string) {
   if (date !== undefined && date !== t.date) throw new ApiError("validation_failed", `This task is for ${t.date}.`, { fields: ["date"] });
-  if (t.date > today) throw new ApiError("validation_failed", "That task is for a day that has not come yet.", { fields: ["date"] });
-  if (t.date < addDays(today, -7)) throw new ApiError("validation_failed", "Tasks older than a week are closed.", { fields: ["date"] });
+  if (t.date > today) throw new ApiError("validation_failed", "That day has not come yet. You can tick this off on the day.", { fields: ["date"] });
+  if (t.date < today) throw new ApiError("validation_failed", "That day is over. Tasks can be ticked off only on their own day.", { fields: ["date"] });
 }
 
 /** Quest metrics a done task moves (§6.3). */

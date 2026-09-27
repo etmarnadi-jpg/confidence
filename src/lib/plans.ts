@@ -28,15 +28,17 @@ export interface UserCtx {
   program: Program | null;
   program_started_on: string | null;
   confidence_score: number | null;
+  /** When the account was made (ISO UTC); calendar K: "Before you joined." */
+  created_at: string | null;
 }
 
 export async function userCtx(env: Env, userId: string): Promise<UserCtx> {
   const r = await env.DB.prepare(
-    `SELECT u.id, u.timezone, p.goals, p.minutes_per_day, p.current_program_id, p.program_started_on, p.confidence_score
+    `SELECT u.id, u.timezone, u.created_at, p.goals, p.minutes_per_day, p.current_program_id, p.program_started_on, p.confidence_score
        FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?`,
   )
     .bind(userId)
-    .first<{ id: string; timezone: string | null; goals: string | null; minutes_per_day: number | null; current_program_id: string | null; program_started_on: string | null; confidence_score: number | null }>();
+    .first<{ id: string; timezone: string | null; created_at: string | null; goals: string | null; minutes_per_day: number | null; current_program_id: string | null; program_started_on: string | null; confidence_score: number | null }>();
   if (!r) throw new ApiError("not_found", "No such user.");
   let goals: string[] = [];
   try {
@@ -53,6 +55,7 @@ export async function userCtx(env: Env, userId: string): Promise<UserCtx> {
     program: r.current_program_id ? (PROGRAM_BY_SLUG.get(r.current_program_id) ?? null) : null,
     program_started_on: r.program_started_on,
     confidence_score: r.confidence_score,
+    created_at: r.created_at,
   };
 }
 

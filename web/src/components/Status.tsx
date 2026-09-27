@@ -1,9 +1,10 @@
 // 6.13 Status text: mono 500 12px, text only, never a pill. The words and their
 // tones: Done, Now, Best, Won green; Open, Skipped, Locked faint; Lost muted.
-// (Focus results, R4: "Left early" muted, per design spec 10.10.)
+// (Focus results, R4: "Left early" muted, per design spec 10.10.) Calendar K: "Missed"
+// (a past day's task not done) muted.
 import "./Status.css";
 
-export type StatusWord = "Done" | "Open" | "Skipped" | "Now" | "Locked" | "Best" | "Won" | "Lost" | "Left early" | "Break" | "Running";
+export type StatusWord = "Done" | "Open" | "Skipped" | "Missed" | "Now" | "Locked" | "Best" | "Won" | "Lost" | "Left early" | "Break" | "Running";
 
 const TONE: Record<StatusWord, "ok" | "op" | "mu"> = {
   Done: "ok",
@@ -14,6 +15,7 @@ const TONE: Record<StatusWord, "ok" | "op" | "mu"> = {
   Skipped: "op",
   Locked: "op",
   Lost: "mu",
+  Missed: "mu",
   "Left early": "mu",
   Break: "mu",
   Running: "mu",
