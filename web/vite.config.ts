@@ -35,7 +35,8 @@ function serviceWorker(): Plugin {
     },
     writeBundle() {
       const root = join(here, outDir);
-      const files = listFiles(root).filter((p) => p !== "/index.html" && p !== "/sw.js");
+      // _headers (R1-28) is read by Cloudflare, never served: it must not be precached.
+      const files = listFiles(root).filter((p) => p !== "/index.html" && p !== "/sw.js" && p !== "/_headers");
       const precache = ["/", ...files];
       const hash = createHash("sha256");
       for (const p of ["/index.html", ...files]) hash.update(p).update(readFileSync(join(root, p)));

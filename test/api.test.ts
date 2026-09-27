@@ -60,7 +60,9 @@ const PHASE = (() => {
     return "6";
   }
 })();
-const WRITE = !process.argv.includes("--no-write");
+// Fix round 1 (R1-12): the suite writes PROGRESS.md and the LIVE /status (a live D1 write)
+// only when asked with --write-live; by default (and always with --no-write) it writes nothing.
+const WRITE = process.argv.includes("--write-live") && !process.argv.includes("--no-write");
 if (!BASE) {
   console.error("usage: npm test -- --url https://confidence-test.ethannikhil661.workers.dev");
   process.exit(2);
@@ -3615,7 +3617,9 @@ async function main() {
     console.log(`green runs in a row with this code: ${streak.count}${streak.note ? ` (${streak.note})` : ""}`);
     appendFileSync(join(APP_DIR, "PROGRESS.md"), `\n- ${stamp} test run against ${new URL(BASE).host}: ${line} — green run ${streak.count} in a row (code ${streak.fingerprint.slice(0, 12)})\n`);
     console.log("wrote the line to PROGRESS.md");
-    const sql = `INSERT INTO settings (key, value, updated_at) VALUES ('status_line', '${statusLine}', '${stamp}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+    // R1-12: the line carries the --phase text, so it goes in as an escaped SQL string.
+    const sqlText = (v: string) => `'${v.replace(/'/g, "''")}'`;
+    const sql = `INSERT INTO settings (key, value, updated_at) VALUES ('status_line', ${sqlText(statusLine)}, ${sqlText(stamp)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
     try {
       d1Query(LIVE_DB, sql, false);
       d1Query(TEST_DB, sql, true);

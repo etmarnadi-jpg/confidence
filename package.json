@@ -12,7 +12,7 @@
     "migrate:test": "node ops/wrangler.mjs d1 migrations apply confidence-test --remote --env test",
     "test": "node test/run.mjs",
     "test:unit": "node --test test/unit/*.test.ts",
-    "test:api": "node test/api.test.ts --url https://confidence-test.ethannikhil661.workers.dev",
+    "test:api": "node test/api.test.ts --url https://confidence-test.ethannikhil661.workers.dev --no-write",
     "test:seed": "node ops/wrangler.mjs d1 execute confidence-test --remote --env test --file test/seed-test.sql",
     "logs": "node ops/wrangler.mjs tail",
     "logs:test": "node ops/wrangler.mjs tail --env test",

@@ -67,6 +67,7 @@ test("Part B: /start has no invite step (390, 360), old invite-step link → que
 
 test("Part B: sign-up with no invite code; a friend invite link still makes friends", async ({ browser }) => {
   const made: BrowserContext[] = [];
+  const cleanup: number[] = [];
   try {
     // ------------------------------------------------ A: no code anywhere
     const ctxA = await browser.newContext();
@@ -111,7 +112,10 @@ test("Part B: sign-up with no invite code; a friend invite link still makes frie
     for (const ctx of made) {
       const s = await deleteUser(ctx).catch(() => 0);
       console.log(`cleanup: delete → ${s}`);
+      cleanup.push(s);
       await ctx.close();
     }
   }
+  // Fix round 1 (R1-30): a failed clean-up fails the test (reached only when the test passed).
+  expect(cleanup, "every test user deleted (DELETE /api/account 200)").toEqual(made.map(() => 200));
 });

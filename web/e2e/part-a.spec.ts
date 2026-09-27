@@ -157,6 +157,8 @@ test("Part A: sign-up with a code, then sign-in with a code in a fresh browser (
     for (const ctx of made.slice(0, 1)) {
       const s = await deleteUser(ctx).catch(() => 0);
       console.log(`cleanup: delete → ${s}`);
+      // Fix round 1 (R1-30): a failed clean-up fails the test (after the test's own error, if any).
+      if (s !== 200) problems.push(`cleanup: DELETE /api/account answered ${s}, a test user is left on the TEST D1`);
     }
     for (const ctx of made) await ctx.close();
   }

@@ -56,6 +56,23 @@ app.use("*", async (c, next) => {
   );
 });
 
+/**
+ * Fix round 1 (R1-28): no other site may show these answers in a frame (a click trick).
+ * The pages themselves get the same two headers from web/public/_headers (static assets).
+ */
+export const FRAME_HEADERS = { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" } as const;
+app.use("*", async (c, next) => {
+  await next();
+  try {
+    for (const [k, v] of Object.entries(FRAME_HEADERS)) if (!c.res.headers.has(k)) c.res.headers.set(k, v);
+  } catch {
+    // A response passed through from fetch() has headers that cannot change: copy it first.
+    const res = new Response(c.res.body, c.res);
+    for (const [k, v] of Object.entries(FRAME_HEADERS)) if (!res.headers.has(k)) res.headers.set(k, v);
+    c.res = res;
+  }
+});
+
 app.use("*", rateLimit);
 
 app.route("/", health);

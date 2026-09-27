@@ -4,10 +4,12 @@
 import { defineConfig } from "@playwright/test";
 
 const base = process.env.E2E_BASE_URL ?? "https://confidence-test.ethannikhil661.workers.dev";
-if (/\/\/confidence\.etmarnadi\.workers\.dev/.test(base)) throw new Error("e2e runs only against the test Worker");
+// Fix round 1 (R1-29): any letter case (a host name is not case-sensitive).
+const LIVE = /\/\/confidence\.etmarnadi\.workers\.dev/i;
+if (LIVE.test(base)) throw new Error("e2e runs only against the test Worker");
 // The first test Worker (on the live account) is retired since 24 Sep 2026: the specs read
 // and change the TEST D1 on the test account, which is not that Worker's database.
-if (/\/\/confidence-test\.etmarnadi\.workers\.dev/.test(base)) throw new Error("the old test Worker is retired: use https://confidence-test.ethannikhil661.workers.dev");
+if (/\/\/confidence-test\.etmarnadi\.workers\.dev/i.test(base)) throw new Error("the old test Worker is retired: use https://confidence-test.ethannikhil661.workers.dev");
 
 // The two 25-minute focus sessions (e2e/phase-d-focus.spec.ts, ~30 min) run only
 // when that file is named: `npx playwright test e2e/phase-d-focus.spec.ts` or
