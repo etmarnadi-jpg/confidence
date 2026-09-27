@@ -60,7 +60,19 @@ test("R1-6: changing the time zone carries today's limits to the new local day",
 
 test("R1-7: four focus starts at once make one running session (the others 409)", async () => {
   const { d1, db } = fakeD1(APP_DIR);
-  const env = testEnv(d1);
+  // The in-memory D1 answers at once, so four requests never overlap by themselves. As on
+  // Cloudflare, where each statement is a network trip, each "is one running?" read is held
+  // 20 ms here, so all four reads happen before any insert (the bug hunt's race).
+  const slow = {
+    ...d1,
+    prepare: (sql: string) => {
+      const st = d1.prepare(sql);
+      if (!/status = 'running' LIMIT 1/.test(sql)) return st;
+      const wrap = (x: any): any => ({ ...x, bind: (...a: unknown[]) => wrap(x.bind(...a)), first: async (...a: unknown[]) => { const r = await x.first(...a); await new Promise((ok) => setTimeout(ok, 20)); return r; } });
+      return wrap(st);
+    },
+  };
+  const env = testEnv(slow);
   const a = await signUp(m, env, db, "r1-focus@example.test");
   const rs = await Promise.all([0, 1, 2, 3].map(() => req(m, env, "POST", "/api/focus/sessions", { token: a.token, body: { length_min: 25 } })));
   assert.deepEqual(rs.map((r) => r.status).sort(), [201, 409, 409, 409]);

@@ -1,5 +1,99 @@
 # PROGRESS: the Confidence app
 
+## Fix round 1: calendar merged, bug hunt round 1 fixed (27 September 2026, builder; BUGHUNT-2026-09-26-round-1.md)
+
+**Result: done in code and tests; nothing deployed.** The calendar branch is merged into `master`
+(87486c1) and the 30 findings of bug hunt round 1 are answered below. Not run today (the TEST D1 was
+near its 100,000 daily writes): the API suite, `npm run e2e`, any deploy. The release step runs them.
+
+**Step 1, the merge (87486c1, a merge commit):** conflicts in `PROGRESS.md` (both entries kept) and
+`web/e2e/phase-c.spec.ts` (Fix 1's `landOnApp` / `reachApp` / `signInWait` plus the calendar's
+`testD1` frozen-day setup). The calendar's own `freshAuthMinute` and `landOnApp` in
+`web/e2e/calendar-days.ts` are gone; `calendar.spec.ts` uses Fix 1's (`quizToCode` waits for a fresh
+minute itself, so the old double wait is gone). `API.md` regenerated. The worktree
+`~/ethan/critique-clone/app-calendar` was clean (tracked files); its git-ignored files (`log/`,
+`node_modules/`, `web/node_modules`, `web/dist-test`, `web/e2e-results`, `web/shots/k`,
+`web/shots/k-live`) were **moved** to `app/log/calendar-worktree-2026-09-27/` first, then
+`git worktree remove` ran. Branch `calendar` kept. (The app's branch is `master`, not `main`.)
+
+| Bug | Severity | Answer | Commit |
+|---|---|---|---|
+| R1-1 new person marked down for days before joining | must | Fixed: the join week is planned from the join day on; the Monday rebuild, Stats completion and the week views count only days on or after the join day (older plans' rows are ignored). Reproduced by the new test (score 66 → 49 before; bars 61/82/52 → 73/87/66 after a perfect first day) | e35c356 |
+| R1-2 no cap on sign-in emails across addresses | must | Fixed: 80 a day for the whole app, 10 a day per connection, the Gmail script's own "left" wins (20 or fewer = full); plain words. Reproduced (the bug hunt's drain: 120 of 120 accepted before; 80 after) | e702d7c |
+| R1-3 Terms "Invite only" | must | Fixed: "Friend invites. Anyone with an email address can join..." (confirmed in code) | b837a5f |
+| R1-4 Privacy names Resend and sign-in links | must | Fixed: codes from the owner's Gmail through Google Apps Script (Google), Resend only if that fails and for some reminders and the account-deleted email (confirmed in code) | b837a5f |
+| R1-5 re-plan pays a task's XP twice | should | Fixed: unticked tasks stay through a re-plan; a library task pays once per day and task key. Reproduced by the new test (fails on the old code) | f6749fd |
+| R1-6 time zone change resets daily limits | should | Fixed: a zone change carries today's counts to the new local date. Reproduced by the new test | f6749fd |
+| R1-7 several focus sessions at once | should | Fixed: one guarded INSERT. Reproduced by the new test with the read held 20 ms (as a D1 trip) | f6749fd |
+| R1-8 pre-join tasks tickable for XP and streak | should | Already fixed by the calendar merge (ticks on the task's own day only, 87486c1); the R1-1 test checks such a tick → 400, no XP, no streak | 87486c1, e35c356 |
+| R1-9 focus % is the model's guess | should | Fixed: counted from the rows (17 of 28 → 61%). Reproduced by the new test | f6749fd |
+| R1-10 6 emails across a 15-minute edge | should | Fixed: a sliding window (3 in any 15 minutes); the old test that locked the bug in is replaced. Reproduced (the old code lets the 4th through) | e702d7c |
+| R1-11 unlimited code guesses per address | should | Fixed: 20 wrong codes per address a day, then `code_locked` until 00:00 UTC. Reproduced by the new test | e702d7c |
+| R1-12 API suite writes the live D1 by default | should | Fixed: `test:api` passes `--no-write`; the suite writes only with `--write-live`; the status line is escaped (confirmed in code) | 1964cb2 |
+| R1-13 Sign in hard to find on a phone | should | Fixed: phone Menu sheet, under the hero's buttons (y=515 of 844 at 390), desktop bar (screenshots) | 3104316 |
+| R1-14 invite link does not say who invited | should | Fixed: "Sam invited you. Take the quiz and you will be friends." via `GET /api/auth/invite` | 3104316 |
+| R1-15 email step does not say what comes next | should | Fixed: "We email you a 6-digit code. No password." | 3104316 |
+| R1-16 18+ asked twice | should | Fixed: kept quiz question 1 (the one the server needs, before any personal answer); the email step's checkbox is gone | 3104316 |
+| R1-17 wide email step dead space | should | Fixed: "What happens next" tile beside the form at wide widths | 3104316 |
+| R1-18 wrong-code message far from the field | should | Fixed: right under the field (8 px), error style, read out | 3104316 |
+| R1-19 two workout targets on Today | should | Fixed with words: the person's own number is labelled "Workout goal" (Today, Train); the quest keeps its own target | f6749fd |
+| R1-20 "110 / 155 XP · 67%" reads as an XP share | nit | Fixed: "4 of 6 done · 67%" and "110 / 155 XP" (landing and Today) | 3104316 |
+| R1-21 caption promises minutes phones hide | nit | Fixed: "...each with the XP it earns." | 3104316 |
+| R1-22 signed-in /signin and /age do not move on | nit | Fixed: both go on to /app (or the saved return path) | 3104316 |
+| R1-23 404 "Go to Today" for a visitor | nit | Fixed: "Home" when signed out, "Go to today" when signed in | 3104316 |
+| R1-24 question 1 shows earlier answers' scores | nit | Fixed: "From your earlier answers." with Start over | 3104316 |
+| R1-25 first-friend badge late after invite sign-up | nit | Fixed: both badge checks at sign-up. Reproduced by the new test | f6749fd |
+| R1-26 FOR-ETHAN.md contradicts itself | nit | Fixed: the old line marked as history | b837a5f |
+| R1-27 TRUTH.md "No Google" | nit | **Not changed here, on purpose:** TRUTH.md must change on the Mac and the Spark together (rule 10); for the manager. Suggested words for the Confidence row: "Spark only for models: the Worker, then a quick tunnel, then the gateway on 8084. No NVIDIA, no Google model. Sign-in codes are emailed through Ethan's Gmail by a Google Apps Script (since 27 Sep 2026); Resend is the fallback." | none |
+| R1-28 pages can be framed | nit | Fixed: `X-Frame-Options: DENY` + `frame-ancestors 'none'` on Worker answers and via `web/public/_headers` (not yet seen on Cloudflare) | 1964cb2 |
+| R1-29 e2e live guard case-sensitive | nit | Fixed: case-insensitive | 1964cb2 |
+| R1-30 weak tests | nit | Fixed: pepper-in-hash, safeEqual use, no bypass in the live vars; part-a / part-b clean-up failures now fail; tests for R1-1, R1-5, R1-6, R1-7, R1-8 added | 1964cb2 and the commits above |
+
+**Choices made alone:**
+- R1-2 numbers: 80 a day (20 of Google's 100 spare: Ethan's own `gmail-script-check` emails, and
+  Google counts a rolling 24 hours while the Worker counts UTC days) and 10 per connection a day (a
+  person needs 1-3; room for a shared home, office or phone-network address; one flooding address
+  gets at most an eighth). The test Worker counts only sends that ask with `x-test-mail-caps`, so
+  suite and e2e runs from the Spark's one address never use up a day. No paid service, no account.
+- R1-6: the limits stay per local day (so "resets at midnight" stays true); a zone change copies
+  today's counts to the new date instead of moving limits to UTC days.
+- R1-7: a one-statement guarded INSERT instead of a partial unique index: no migration, so no risk
+  from a live row that already has two running sessions.
+- R1-11: 20 wrong codes a day, then locked until 00:00 UTC, the right code included. This lets a
+  stranger lock one address out of codes for the rest of a day (a password still works); judged
+  better than about 1,440 guesses a day.
+- R1-16: kept question 1 (it gates the quiz before any personal answer, and `/api/quiz/complete`
+  refuses without `age_18 = true`); `/age` stays for a sign-in on another device.
+- R1-19: words, not one number (the quest picker was left alone).
+- R1-22 / R1-23: a local "was signed in" hint (`localStorage.session_hint`), so /signin, /age, the
+  404 and the invite landing ask `/api/auth/me` only then (a signed-out visitor makes no request
+  that answers 401, which Chromium logs to the console and the e2e watchers count as a problem).
+- Terms and Privacy are dated 2026-09-27 (the day the words changed), not the deploy day.
+- The Gmail script's own count only raises the day's counter (never lowers it).
+
+**Checks run here (27 Sep 2026), on the final code:**
+- `npm run typecheck` exit 0; web `npx tsc --noEmit` exit 0; the e2e files type-checked alone: only
+  the old `e2e/d1.ts` error (untyped `ops/wrangler.mjs`), nothing new.
+- `npm run test:unit`: **137 tests, 136 pass, 0 fail, 1 skipped** (the BACKEND-SPEC skip; was 120 after
+  the merge). New: `test/unit/fix-round-1-{join,mail,legal,xp,visitor,safety}.test.ts` (17 tests,
+  the whole Worker on an in-memory D1). Run on the code **before** each fix, the join, mail and xp
+  tests fail (R1-1, R1-2, R1-5, R1-6, R1-7, R1-9, R1-10, R1-11, R1-25), and pass after.
+- web `npm test`: **132 pass, 0 fail** (was 126; new `web/test/fix-round-1.test.ts`).
+- `node scripts/check-style.mjs`: **0 hits** (232 files). `node ops/gen-api.ts --check`: up to date
+  (138 routes, 0 hardening gaps). `npm run build:web:test` built; its `sw.js` does not list `_headers`.
+- `truth-check README.md PROGRESS.md FOR-ETHAN.md`: clean.
+- Screenshots: `node web/scripts/x1-shots.mjs` → 33 in `web/shots/x1/` (landing top, menu and sample
+  day; question 1 with earlier answers; the email and code steps; Today; Train; /signin's wrong code;
+  404; Terms; Privacy; at 390, 360 and 1440), from `web/dist-test` served by the script, 0 requests
+  reaching a Worker, no sideways scroll on any. Looked at.
+**Not run / not verified:** the API suite (new sections "fix round 1 (R1-2)" and "fix round 1 (R1-5,
+R1-6, R1-7, R1-14, R1-28)", the updated first-plan and legal checks), `npm run e2e` (the new
+`fix-round-1.spec.ts` and every spec changed here; also the calendar's K2 specs), anything on the TEST
+or live Worker, that Cloudflare applies `_headers`, a real phone, real mail and the Gmail limit
+really running out. The bug hunt's "Not reproduced" list (hourly batch sizes, scans quest, Resend
+notifications reaching only Ethan, invite redeem uses, chat refund, push endpoint takeover) was not
+in this round.
+
 ## Release: sign-in codes, no invite gate, Aivorlabs mark, landing clean-up (LIVE, 27 September 2026, builder; second try)
 
 **Result: live.** Every check on the TEST Worker was green, then the live deploy: `CODE_PEPPER` on, migration 0012

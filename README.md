@@ -31,6 +31,13 @@ itself is in `web/` (Vite + TypeScript + Preact), see "Front end" below.
   `attic/invite-gate-2026-09-26/`). Friend invites stay: `/?invite=<CODE>` rides on the
   sign-in code and makes the new person friends with the code's owner; `/admin` still
   makes codes and counts their uses, but a code no longer lets anyone in or keeps anyone out.
+  Fix round 1 (R1-14): the landing page names the code's owner ("Sam invited you. Take the
+  quiz and you will be friends.") from `GET /api/auth/invite?code=` (no session; the owner's
+  first name or username, never an email).
+- No framing (fix round 1, R1-28): every Worker answer carries `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'` (`src/app.ts`); the pages get the same two
+  from `web/public/_headers`, which Workers Static Assets reads (it is never served, and the
+  service worker never precaches it). Not yet seen on Cloudflare (first release after 27 Sep).
 
 ## Before any command
 
@@ -95,13 +102,14 @@ What each one does:
   score fixtures, Web Push crypto, and the route-table hardening audit), then
   `test/api.test.ts` against the test Worker: 686+ checks over every route, with the real
   models on the Spark, about 12–15 minutes. It makes its own users and deletes them, checks
-  nothing is left behind, and writes its line to `PROGRESS.md` and to the **live** `/status`.
-  After three green runs in a row with unchanged code, `/status` says
+  nothing is left behind. **Since fix round 1 (R1-12, 27 Sep 2026) it writes nothing by
+  default:** only with `--write-live` does it add its line to `PROGRESS.md` and to the **live**
+  `/status` (a write to the live D1); `npm run test:api` passes `--no-write`, which always wins.
+  With `--write-live`, after three green runs in a row with unchanged code, `/status` says
   `Phase A: all checks passed (N checks, 3 runs in a row)`. The label comes from
   `--phase <X>` (default: the last one used, kept in `log/phase.json`), e.g.
   `npm test -- --url https://confidence-test.ethannikhil661.workers.dev --phase B`; it is not part
-  of the green-run fingerprint. `npm test` alone runs only the unit tests. `--no-write` runs
-  the suite without touching `PROGRESS.md` or `/status`.
+  of the green-run fingerprint. `npm test` alone runs only the unit tests.
 - **logs** — `wrangler tail`: one JSON line per request (`route, method, status, ms, user_id, d1`,
   never bodies, photos or keys) plus one line per model call. Add `--format json` to see
   each request's CPU time (`cpuTime`).
@@ -150,6 +158,8 @@ with the same code first (`npm run deploy:test` in the app folder).
 | `npm run e2e` (Phase E) | also runs `phase-e.spec.ts`: one photo through each scan (physique and outfit with "Save to my progress" on: "Photo kept" and the photo loads back; food and posture off: "Photo not kept"), a food photo refused by the physique scan, a scan deleted, the voice coach with a typed transcript (speech recognition taken away), a streamed chat reply and one cut off by leaving the page ("Stopped."), three recipes saved, Stats checked against the API, screenshots into `shots/phase-e`. About 8 minutes (the models are slow). |
 | `npm run e2e` (Phase F) | also runs `phase-f.spec.ts`: two users befriend by username (request → accept) and by invite code (instant), a challenge sent and accepted (Ends = the week's Sunday), `/admin` for an admin (made with the TEST admin token, read in the runner) and the 404 screen for a normal user, avatar upload, reminder toggles, data export, push through the test Worker's fake push service (PushManager.subscribe replaced in an init script; row checked in the TEST D1 with wrangler), account delete with the typed DELETE, screenshots into `shots/phase-f`. About 3 minutes. |
 | `node scripts/phase-f-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of You, Friends, Challenges, Settings and Admin and every `?state=` of the five, screenshots at 390 and 1440 |
+| `node scripts/x1-shots.mjs [out]` | fix round 1: the changed screens (landing top, menu and sample day; question 1 with earlier answers; the email and code steps; Today; Train; /signin's wrong code; the 404; Terms; Privacy) at 390, 360 and 1440 from `web/dist-test` served by the script itself (run `npm run build:web:test` first); every API answer is faked or stopped, no Worker is reached. Shots in `shots/x1` |
+| `npm run e2e` (fix round 1) | also runs `fix-round-1.spec.ts`: signed out, "Sign in" in the phone menu and under the hero and on the desktop bar, the 404's Home, question 1's "From your earlier answers" and Start over, the wide email step's "What happens next", and no `GET /api/auth/me` from a browser that was never signed in; signed in, `/signin` and `/age` go on to `/app`, the 404 says Go to today, and a friend's `/?invite=` link says who sent it. The user is deleted. |
 | `node scripts/phase-e-mock.mjs <url> <out>` | sample-mode (`?mock=1`) walk of the Phase E screens and every `?state=` of Coach, scan, voice, chat, recipes and Stats, screenshots at 390 and 1440 |
 | `npm run e2e` (Calendar K) | also runs `calendar.spec.ts` (a new user ticks a task today, looks at tomorrow (no tick boxes; a tick there is refused, 400), goes back to today, to yesterday ("Before you joined"), a week ahead and back, arrow keys; screenshots at 390, 360, 1440 in `shots/k-live`; the user is deleted) and `calendar-landing.spec.ts` (the landing sample's day row on the real date and with the clock on a Wednesday). Shared steps in `e2e/calendar-days.ts`. |
 | `npm run e2e` (Part B) | also runs `part-b.spec.ts`: `/start` at 390 and 360 goes straight to question 1 (no invite field, no invite words), question 1 → 2, screenshots into `shots/b`; an old bookmark of the removed invite step lands on question 1; A signs up through the quiz with no code (the code request has no `invite_code`); B opens A's `/?invite=<code>`, signs up, and A and B are friends on both sides (A's code 1 use). Both users deleted. About 30 seconds (26 s measured). |
@@ -185,11 +195,26 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   invite and quiz answers the code carried) and sets `sid`.
 - Stored: only SHA-256 of code, email and the Worker secret `CODE_PEPPER`, in D1
   `sign_in_codes` (one row per address, migration 0012). 15 minutes; single use; 5 wrong
-  tries kill it; 60 s between two codes; at most 3 emails per address in 15 minutes (BH-12);
-  the `auth` bucket. Rules in `src/lib/signin-code.ts`.
+  tries kill it; 60 s between two codes; at most 3 emails per address in **any** 15 minutes
+  (BH-12; a sliding window since fix round 1, R1-10: one `rate_limits` row per email, key
+  `ml2:<hash>:<ms>:<random>`); the `auth` bucket. Rules in `src/lib/signin-code.ts`.
+- **Sign-in emails a day (fix round 1, R1-2, 27 Sep 2026):** Ethan's Gmail script may send 100
+  a day, so the Worker sends at most **80 a day for the whole app** (20 spare for his own check
+  emails and because Google counts a rolling 24 hours) and **10 a day per connection (IP)**,
+  counted in UTC days in D1 (`rate_limits` keys `day:mail:` and `day:mailip:<ip>`, kept 2 days
+  by the hourly clean-up). When the script answers that it has 20 or fewer left today, the day
+  is treated as full. Refused: 429 `email_day_limit` (`reason` all / connection) with "We have
+  sent all the sign-in emails we can for today. Try again tomorrow." or "Too many sign-in
+  emails from this connection today. Try again tomorrow."; the page shows those words (no
+  "slow down" wait). `MAIL_DAY` in `src/lib/ratelimit.ts`.
+- **Wrong codes a day (R1-11):** 20 wrong codes per address in a UTC day, across all its codes;
+  then 429 `code_locked` ("Too many wrong codes for this address today. Try again tomorrow.")
+  and no code for that address is checked until 00:00 UTC.
 - Test Worker only: with `x-test-bypass` equal to `TEST_MAGIC_BYPASS`, the code comes back
   in the body, and `x-test-code-ttl` (0-900 s), `x-test-resend-after` (0-60 s) and
-  `x-test-count-email: 1` change the rules for that request. The live Worker has no
+  `x-test-count-email: 1` change the rules for that request; `x-test-mail-caps: "<name>
+  <perDay> <perIp>"` counts the send toward the day's caps in counters of its own (the test
+  Worker otherwise counts no send toward them: it sends no mail). The live Worker has no
   `TEST_MAGIC_BYPASS`, so it never returns a code and ignores those headers
   (`isTestRequest`, proved by `test/unit/part-a.test.ts`).
 - Without `CODE_PEPPER` the Worker answers 503 to `POST /api/auth/code` (no code is made).
@@ -303,8 +328,9 @@ step K2 runs the suite and e2e on the TEST Worker. Not deployed anywhere yet.
   through `wrangler tail`).
 - **D1 writes.** 100,000 rows a day. Rate limiting writes to D1 only for the `auth` bucket
   (`POST /api/auth/code`, `POST /api/auth/code/verify`, login: 10/min per IP) and the `model` bucket (scans, voice, chat
-  messages, recipes, plan generate: 120/min per IP), and sign-in emails per address (3 per
-  15 minutes, key `ml:<email hash>`, BH-12). Every other route uses an in-memory token
+  messages, recipes, plan generate: 120/min per IP), sign-in emails per address (3 in any
+  15 minutes, keys `ml2:<email hash>:…`, BH-12 / R1-10), sign-in emails a day (keys `day:mail…`,
+  R1-2) and wrong codes a day (keys `day:wrong:…`, R1-11). Every other route uses an in-memory token
   bucket per Worker isolate: 240/min per user with a session, 120/min per IP without one
   (BH-40): **best effort** (each isolate counts on its own and forgets when it is recycled),
   no D1 write.

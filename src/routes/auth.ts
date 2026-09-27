@@ -255,7 +255,6 @@ auth.post("/api/auth/login", async (c) => {
   return c.json({ session_token: token, user: publicUser(u!) });
 });
 
-// Everything below needs a session.
 // GET /api/auth/invite?code=XXXX (fix round 1, R1-14; no session: the landing page asks it
 // for a visitor who opened a friend's `/?invite=` link) → { valid, name }: the first name the
 // code's owner gave, else their username; { valid: false, name: null } for a code that does
@@ -275,6 +274,7 @@ auth.get("/api/auth/invite", async (c) => {
   return c.json({ valid: !!r, name });
 });
 
+// Everything below needs a session.
 auth.use("/api/auth/password", requireAuth);
 auth.use("/api/auth/logout", requireAuth);
 auth.use("/api/auth/logout-all", requireAuth);
