@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { domAudit, type Hits } from "./audit.ts";
 import { pageCode } from "./code.ts";
-import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
+import { deleteUser, email, enterCode, landOnApp, quizToCode, reachApp } from "./flow.ts";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "shots", "d");
 const WIDTHS = [390, 360, 1440] as const;
@@ -29,11 +29,6 @@ const URL_OUT = "https://aivorlabs.etmarnadi.workers.dev";
 const LABEL = "Aivorlabs, opens in a new tab";
 const GREEN = "rgb(60, 224, 129)";
 const TEXT = "rgb(243, 243, 241)";
-
-/** The `auth` bucket (10 a minute per IP, fixed minutes): start the sign-in flow in a fresh minute. */
-async function freshAuthMinute() {
-  await new Promise((r) => setTimeout(r, 60_000 - (Date.now() % 60_000) + 1500));
-}
 
 /** The looks-AI and watermark audit of the page (e2e/audit.ts): no hit may be about the mark. */
 async function markAudit(page: Page, app: boolean, where: string) {
@@ -270,7 +265,6 @@ test("Part D: the mark on the sign-up and sign-in steps and at the bottom of Set
   const made: BrowserContext[] = [];
   const to = email("partd");
   try {
-    await freshAuthMinute();
     // ------------------------------------------------ sign-up: /start/account
     const ctx = await browser.newContext();
     made.push(ctx);
@@ -288,14 +282,10 @@ test("Part D: the mark on the sign-up and sign-in steps and at the bottom of Set
     await sendFailsOnce(page, () => page.getByRole("button", { name: "Send my code" }).click());
     await expectErrorNote(page, ".acc", /^Connect to the internet to load this\.$/);
     await page.screenshot({ path: join(OUT, "start-email-error-390.png") });
-    const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click());
+    // The same sign-up as the send above (the offline try reached no server): no new minute.
+    const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click(), { sameMinute: true });
     await enterCode(page, "#acc-code", code);
-    await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
-    if (page.url().endsWith("/age")) {
-      await page.getByText("I am 18 or older.").click();
-      await page.getByRole("button", { name: "Continue" }).click();
-    }
-    await page.waitForURL(/\/app$/, { timeout: 180_000 });
+    await landOnApp(page);
 
     // ------------------------------------------------ not on Today or the other app screens
     await expect(page.locator(".td-plan table, .td-empty").first()).toBeVisible({ timeout: 60_000 });
@@ -346,7 +336,7 @@ test("Part D: the mark on the sign-up and sign-in steps and at the bottom of Set
     await expectErrorNote(sp, ".si .hero-l", /^That code is not right\. \d tries left\.$/);
     await sp.screenshot({ path: join(OUT, "signin-code-wrong-390.png") });
     await enterCode(sp, "#si-code", code2);
-    await sp.waitForURL(/\/app$/, { timeout: 180_000 });
+    await reachApp(sp);
     await expect(sp.locator(".avm")).toHaveCount(0);
     expect(problems, problems.join("\n")).toEqual([]);
   } finally {

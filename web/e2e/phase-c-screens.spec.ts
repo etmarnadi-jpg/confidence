@@ -10,7 +10,7 @@
 // The user it makes is deleted at the end.
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
+import { deleteUser, email, enterCode, quizToCode, reachApp } from "./flow.ts";
 
 const OUT = "shots/phase-c/live";
 const WIDTHS = [320, 360, 390, 768, 1024, 1440, 1920];
@@ -56,7 +56,7 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     watch(page, origin, problems);
     const code = await quizToCode(page, "Leo", email("s"));
     await enterCode(page, "#acc-code", code);
-    await page.waitForURL(/\/app$/, { timeout: 180_000 });
+    await reachApp(page);
     signedIn = true;
     await expect(page.locator(".td-plan table")).toBeVisible({ timeout: 60_000 });
     const dlg = page.getByRole("dialog");

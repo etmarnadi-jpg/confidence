@@ -17,7 +17,7 @@
 // Every user made here is deleted at the end (DELETE /api/account).
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { pageCode } from "./code.ts";
-import { addDays, dayLabel, deleteUser, email, enterCode, expectCodeInput, quizToCode } from "./flow.ts";
+import { addDays, dayLabel, deleteUser, email, enterCode, expectCodeInput, landOnApp, quizToCode, reachApp, signInWait } from "./flow.ts";
 
 test("Phase C: quiz → code → /app, frozen day, tick, second browser", async ({ browser }) => {
   // Contexts to clean up; `user` marks the ones that end up signed in as a new user.
@@ -29,13 +29,13 @@ test("Phase C: quiz → code → /app, frozen day, tick, second browser", async 
     const page = await ctxA.newPage();
     const toA = email("a");
     const code = await quizToCode(page, "Sam", toA);
-    const meReq = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/me" && r.method() === "GET");
+    const meReq = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/me" && r.method() === "GET", { timeout: 180_000 });
     await enterCode(page, "#acc-code", code);
-    const req = await meReq;
+    const req = await signInWait(page, "the page's GET /api/auth/me after the code", 180_000, () => meReq);
     expect(new URL(req.frame().url()).search).toContain("signed_in=1");
     const headers = await req.allHeaders();
     expect(headers.cookie ?? "").toMatch(/(^|;\s*)sid=/);
-    await page.waitForURL(/\/app$/, { timeout: 180_000 });
+    await reachApp(page);
     await expect(page.locator(".td-plan table")).toBeVisible({ timeout: 60_000 });
 
     const me = await (await ctxA.request.get("/api/auth/me")).json();
@@ -89,13 +89,9 @@ test("Phase C: quiz → code → /app, frozen day, tick, second browser", async 
     const codeB = await pageCode(pageB, () => pageB.getByRole("button", { name: "Send my code" }).click());
     await expectCodeInput(pageB, "#si-code");
     await enterCode(pageB, "#si-code", codeB);
-    await pageB.waitForURL(/\/(age|app)$/, { timeout: 60_000 });
+    await signInWait(pageB, "/age or /app after the code", 60_000, (t) => pageB.waitForURL(/\/(age|app)$/, { timeout: t }));
     expect(await pageB.evaluate(() => localStorage.getItem("pending_quiz"))).toBeNull();
-    if (pageB.url().endsWith("/age")) {
-      await pageB.getByText("I am 18 or older.").click();
-      await pageB.getByRole("button", { name: "Continue" }).click();
-    }
-    await pageB.waitForURL(/\/app$/, { timeout: 180_000 });
+    await landOnApp(pageB);
     await expect(pageB.locator(".td-plan table")).toBeVisible({ timeout: 60_000 });
     const meB = await (await ctxB.request.get("/api/auth/me")).json();
     expect(meB.onboarding.has_score).toBe(true);

@@ -31,7 +31,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decryptPush, newBrowserKeys } from "../../test/push-client.ts";
-import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
+import { deleteUser, email, signUp } from "./flow.ts";
 import { testD1 } from "./d1.ts";
 import { shot, size, STATES, watch, WIDTHS } from "./watch.ts";
 
@@ -91,15 +91,9 @@ async function newUser(browser: Browser, name: string, tag: string, made: Browse
     await ctx.grantPermissions(["notifications"]);
   }
   const page = await ctx.newPage();
-  const code = await quizToCode(page, name, email(tag));
-  await enterCode(page, "#acc-code", code);
-  await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
-  if (page.url().endsWith("/age")) {
-    await page.getByText("I am 18 or older.").click();
-    await page.getByRole("button", { name: "Continue" }).click();
-  }
-  await page.waitForURL(/\/app$/, { timeout: 180_000 });
-  await expect(page.locator(".td-plan table, .td-empty").first()).toBeVisible({ timeout: 60_000 });
+  // Fix 1: the shared sign-up (a fresh rate-limit minute, every wait limited: run 1 of the
+  // release check hung here 30 minutes in B's first page load, which had no limit).
+  await signUp(page, name, email(tag));
   return { ctx, page };
 }
 

@@ -21,17 +21,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pageCode } from "./code.ts";
 import { testD1 } from "./d1.ts";
-import { deleteUser, email, enterCode, expectCodeInput, quizToCode } from "./flow.ts";
+import { deleteUser, email, enterCode, expectCodeInput, landOnApp, quizToCode, reachApp } from "./flow.ts";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "shots", "a");
 const WIDTHS = [390, 360, 1440] as const;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** The `auth` bucket (10 a minute per IP, fixed minutes): start the flow in a fresh minute. */
-async function freshAuthMinute() {
-  const ms = 60_000 - (Date.now() % 60_000) + 1500;
-  await sleep(ms);
-}
 
 function watch(page: Page, origin: string, problems: string[]) {
   page.on("console", (m) => {
@@ -84,15 +77,6 @@ async function shots(page: Page, name: string, problems: string[]) {
   await page.setViewportSize({ width: 390, height: 844 });
 }
 
-async function landOnApp(page: Page) {
-  await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
-  if (page.url().endsWith("/age")) {
-    await page.getByText("I am 18 or older.").click();
-    await page.getByRole("button", { name: "Continue" }).click();
-  }
-  await page.waitForURL(/\/app$/, { timeout: 180_000 });
-}
-
 const extraEmails: string[] = [];
 
 test.afterAll(() => {
@@ -108,7 +92,6 @@ test("Part A: sign-up with a code, then sign-in with a code in a fresh browser (
   const origin = new URL(baseURL!).origin;
   const problems: string[] = [];
   const made: BrowserContext[] = [];
-  await freshAuthMinute();
   try {
     // ------------------------------------------------ 1. sign-up with a code
     const ctx = await browser.newContext();
@@ -165,7 +148,7 @@ test("Part A: sign-up with a code, then sign-in with a code in a fresh browser (
     await expect(p2.locator(".cs-new")).toBeDisabled();
     await shots(p2, "signin-code", problems);
     await enterCode(p2, "#si-code", code2);
-    await p2.waitForURL(/\/app$/, { timeout: 60_000 });
+    await reachApp(p2);
     const me2 = await (await ctx2.request.get("/api/auth/me")).json();
     expect(me2.user.id, "the same account").toBe(me.user.id);
     console.log("sign-in with a code: fresh browser → /app, same account");
@@ -182,7 +165,6 @@ test("Part A: sign-up with a code, then sign-in with a code in a fresh browser (
 test("Part A: wrong code, then 5 wrong tries kill the code", async ({ browser, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const problems: string[] = [];
-  await freshAuthMinute();
   const ctx = await browser.newContext();
   try {
     const page = await ctx.newPage();
@@ -215,7 +197,7 @@ test("Part A: wrong code, then 5 wrong tries kill the code", async ({ browser, b
     expect(r.status()).toBe(400);
     expect((await r.json()).error.code).toBe("code_used_up");
     // A new code brings the field back.
-    await pageCode(page, () => page.locator(".cs-new").click());
+    await pageCode(page, () => page.locator(".cs-new").click(), { sameMinute: true });
     await expect(note).toHaveText(`New code sent to ${to}.`);
     await expect(page.locator("#si-code")).toBeEnabled();
     console.log("wrong code: 4 tries left; 5 wrong tries: code dead, right code refused (code_used_up); new code: field back");
@@ -228,7 +210,6 @@ test("Part A: wrong code, then 5 wrong tries kill the code", async ({ browser, b
 test("Part A: expired code", async ({ browser, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const problems: string[] = [];
-  await freshAuthMinute();
   const ctx = await browser.newContext();
   try {
     const page = await ctx.newPage();

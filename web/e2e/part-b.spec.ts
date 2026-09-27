@@ -13,19 +13,10 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deleteUser, email, enterCode, quizToCode } from "./flow.ts";
+import { deleteUser, email, enterCode, landOnApp, quizToCode } from "./flow.ts";
 import { watch } from "./watch.ts";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "shots", "b");
-
-async function landOnApp(page: import("@playwright/test").Page) {
-  await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
-  if (page.url().endsWith("/age")) {
-    await page.getByText("I am 18 or older.").click();
-    await page.getByRole("button", { name: "Continue" }).click();
-  }
-  await page.waitForURL(/\/app$/, { timeout: 180_000 });
-}
 
 test("Part B: /start has no invite step (390, 360), old invite-step link → question 1", async ({ browser, baseURL }) => {
   mkdirSync(OUT, { recursive: true });

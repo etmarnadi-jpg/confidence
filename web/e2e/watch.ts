@@ -1,7 +1,7 @@
 // Page checks shared by the Phase D specs: console output, page errors, requests
 // to another origin, sideways scroll, and full-page screenshots.
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { enterCode, quizToCode } from "./flow.ts";
+import { type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { signUp } from "./flow.ts";
 
 export const WIDTHS = [320, 360, 390, 768, 1024, 1440, 1920];
 export const STATES = ["loading", "empty", "error", "limit", "offline", "coach"];
@@ -43,15 +43,8 @@ export async function newUser(browser: Browser, name: string, tag: string, email
   made?.push(ctx);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
-  const code = await quizToCode(page, name, email(tag));
-  await enterCode(page, "#acc-code", code);
-  await page.waitForURL(/\/(age|app)$/, { timeout: 180_000 });
-  if (page.url().endsWith("/age")) {
-    await page.getByText("I am 18 or older.").click();
-    await page.getByRole("button", { name: "Continue" }).click();
-  }
-  await page.waitForURL(/\/app$/, { timeout: 180_000 });
-  await expect(page.locator(".td-plan table, .td-empty").first()).toBeVisible({ timeout: 60_000 });
+  // Fix 1: the shared sign-up (a fresh rate-limit minute, every wait limited).
+  await signUp(page, name, email(tag));
   return { ctx, page };
 }
 

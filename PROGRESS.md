@@ -1,5 +1,73 @@
 # PROGRESS: the Confidence app
 
+## Fix 1: e2e sign-ins wait for a fresh rate-limit minute and fail fast (26-27 September 2026, builder)
+
+**Result: done.** The full `npm run e2e` is green twice in a row (27 Sep 00:02-01:06 UTC, below), after a first
+pair on 26 Sep was cut off by the TEST account's daily D1 write limit (not the tests, not the app). No test user is
+left on the TEST D1.
+
+**Changed (only `web/e2e/` and the docs; no product code, nothing deployed, the rate limit unchanged):**
+- **One helper for the fresh minute:** `freshAuthMinute()` in `web/e2e/code.ts` (the `auth` bucket: POST
+  `/api/auth/code`, `/api/auth/code/verify`, `/api/auth/login`, 10 a minute per IP in fixed whole minutes kept in
+  the D1). `pageCode` and `apiSignIn` call it before their first request, so every sign-in of every spec starts in a
+  fresh minute: `quizToCode` (and through it the shared `signUp`, `watch.ts` `newUser`, phase-f's `newUser` for both
+  users, fix-round, phase-c, phase-c-screens, phase-d, phase-e, part-b, part-d), every `/signin` send (part-a,
+  part-d, phase-c), part-e's quiz test (both sends), and the API sign-ins of `walk.spec.ts` and `shots.spec.ts`.
+  The copies in part-a and part-d are gone. `sameMinute: true` skips the wait only for a second send inside a sign-in
+  already started (part-a's new code after five wrong tries, part-d's send after the failed offline one).
+- **No sign-in wait can hang:** `signInWait()` in `web/e2e/flow.ts` gives every wait of the sign-in steps its own
+  limit (page load 60 s, each quiz screen, click and field 30 s, `/age` or `/app` after the code 180 s, Today's plan
+  60 s) and fails with what it waited for, the last API answer the page got and the page's address, for example
+  `sign-in code: POST /api/auth/code answered 500 server_error (page at …/start/account)`. The code send fails
+  after 30 s with no answer, or at once on any status but 200 (with the error code). `landOnApp`, `reachApp` and
+  `signUp` are shared; the four copies of the "age or app" steps in the specs are gone.
+
+**The Phase F hang of the release check's run 1 (09:34-10:04 UTC), found in the TEST Worker's own logs** (Workers
+Logs, read through the Cloudflare API with the test account's token via `ops/wrangler.mjs`): user A signed up at
+09:34:13. For user B the runner's `GET /api/quiz` answered 200 at 09:34:21.329, then B's `page.goto("/start")`
+fetched the app's script and style (both 200 at 09:34:21.4), and then **B's page made no request at all for 30
+minutes**: not the page's own `/api/quiz`, not the lazy screen file, no code request, no 429 anywhere. (A's page, ten
+seconds earlier, made those next requests within 0.2 s.) So the test was stuck in B's first page load or the wait
+for `/start/1` after it, and **both had no limit** (Playwright's default for page loads, URL waits and clicks is
+none; only the 30-minute test limit). Not a rate limit, not the product. Why the load stalled is **not proven**: at
+09:34:21 exactly the Spark was removing a finished Docker container (its network links went down) and starting
+another heavy Ethan's Game job; no memory kill is in the journal. With Fix 1 the same stall fails in 60 s with
+"sign-in: waited 60 s for /start to load; last API answer: …", and the cleanup then still runs (in run 1 it failed
+because the browser was already closed).
+
+**Leftover test users (TEST D1 only), removed through the app's own route** (sign in with the test bypass, then
+`DELETE /api/account`, 200 each): `sam_9348` (`c-fa-mui70hor9yx9@test.invalid`) and three more found there,
+`a_muhslsqfhwgy`, `b_muhslsqfhwgy`, `e_muhslsqfhwgy` (`p1-muhslsqfhwgy-…`, an API suite run of 02:51 UTC that did not
+clean up). Afterwards `SELECT COUNT(*) FROM users WHERE email LIKE '%@test.invalid'` → `[{"n":0}]` (11:12 UTC).
+19 old `sign_in_codes` rows for `@test.invalid` addresses stay (codes, not users; not touched).
+
+**Checks:** web `npx tsc --noEmit` exit 0; the e2e files, type-checked on their own (the web tsconfig leaves `e2e/`
+out): the same single old error before and after (`e2e/d1.ts`, the untyped `ops/wrangler.mjs` import), nothing
+new; web `npm test` **119 pass, 0 fail**.
+
+**`npm run e2e`, full, Playwright in a scope capped at 8 GB, no swap:**
+- Run 1 (11:13-11:44 UTC): **`17 passed (30.9m)`**, exit 0.
+- Run 2 (11:44-12:01 UTC, started straight after): **`8 failed, 9 passed (16.9m)`**. From 11:54 UTC every
+  `POST /api/auth/code` answered **500**: the Worker's log says `D1_ERROR: Your account has exceeded D1's free tier
+  daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC)`. The TEST Cloudflare
+  account's D1 wrote **104,789 rows** on 26 Sep (limit 100,000; by hour: 15,318 at 02:00, ~11-12,500 an hour
+  03:00-05:00, 16,368 at 08:00, 10,572 at 09:00, 11,299 at 10:00, 8,230 at 11:00). One full e2e run writes about
+  5,000-6,000 rows; the API suite and the earlier builds wrote the rest. Not the tests, not the product; no money
+  spent (no upgrade). Run 2 left user `dee_9563` (part-d; its delete got the same 500).
+- Waited for the limit to reset (00:00 UTC). At 00:01 `dee_9563` was deleted the same way (sign in, `DELETE
+  /api/account` → 200); `@test.invalid` users on the TEST D1: `[{"n":0}]`.
+- **Run 3 (27 Sep 00:02-00:33 UTC): `17 passed (31.0m)`**, exit 0.
+- **Run 4 (00:33-01:06 UTC, started straight after run 3): `17 passed (33.0m)`**, exit 0.
+  Phase F 4.2 and 5.0 minutes; "rate-limited answers during the run: 0" in both; walk: "test D1 users left from this
+  run: 0" in both. The two runs wrote 10,777 D1 rows (00:00-02:00 UTC), about 5,400 each.
+- Afterwards: `@test.invalid` users on the TEST D1 `[{"n":0}]`; web `npx tsc --noEmit` exit 0; web `npm test`
+  119 pass, 0 fail.
+
+**For the release attempt:** the TEST account allows 100,000 D1 rows written a day (00:00 UTC reset). Three API
+suite runs (~11-16k rows each) plus a few e2e runs (~5.4k each) and a day of builds can use it up; read the day's use
+first (Cloudflare GraphQL `d1AnalyticsAdaptiveGroups`, `rowsWritten`, with the test token through `ops/wrangler.mjs`).
+Logs: `log/fix1-e2e-run1.log`, `-run2.log` (26 Sep), `-run1-b.log`, `-run2-b.log` (27 Sep).
+
 ## Release check: STOPPED before live (26 September 2026, builder; spec SIGNIN-CLEANUP-MARK-SPEC-2026-09-25 "Done when")
 
 **Result: nothing went live.** Every check was green except `npm run e2e`, which failed on all three full runs
