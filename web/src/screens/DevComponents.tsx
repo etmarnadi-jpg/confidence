@@ -406,7 +406,7 @@ export function DevComponents({ search }: { search: string }) {
         <SectionHead title="6.17 and 6.18 Checkbox and inputs" />
         <div class="row split">
           <div class="tile pd dev-stack">
-            <Checkbox checked={adult} onChange={setAdult} label="I am 18 or older." id="dev-18" />
+            <Checkbox checked={adult} onChange={setAdult} label="I agree to the terms." id="dev-18" />
             <Field label="Email" id="dev-email" help="We send a sign-in link. No password needed.">
               <Input id="dev-email" type="email" value={email} onValue={setEmail} placeholder="you@example.com" autoComplete="email" />
             </Field>

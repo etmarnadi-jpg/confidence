@@ -57,7 +57,7 @@ test("seed: 30 quests (xp 150, known metrics), 24 badges (8/8/8), 20 quiz steps 
   assert.equal(BADGES.length, 24);
   for (const c of ["fitness", "social", "appearance"]) assert.equal(BADGES.filter((b: any) => b.category === c).length, 8);
   assert.equal(QUIZ.length, 20);
-  const need = ["age_18", "goals", "confidence_now", "scary_situations", "gym_days", "sleep_hours", "phone_hours", "distraction", "height_weight", "style_confidence", "posture", "speaking_confidence", "chronotype", "minutes_per_day", "confident_you_text", "program"];
+  const need = ["age_band", "goals", "confidence_now", "scary_situations", "gym_days", "sleep_hours", "phone_hours", "distraction", "height_weight", "style_confidence", "posture", "speaking_confidence", "chronotype", "minutes_per_day", "confident_you_text", "program"];
   const have = new Set(QUIZ.map((s: any) => s.key));
   for (const k of need) assert.ok(have.has(k), k);
   assert.deepEqual(QUIZ.map((s: any) => s.step), Array.from({ length: 20 }, (_, i) => i + 1));

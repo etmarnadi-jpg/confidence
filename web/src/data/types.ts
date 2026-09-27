@@ -139,7 +139,7 @@ export type Profile = {
 };
 
 export type Me = {
-  user: { id: string; email: string; username: string | null; age_confirmed: boolean; is_admin: boolean; created_at: string };
+  user: { id: string; email: string; username: string | null; age_confirmed: boolean; age_band?: "13_17" | "18_plus" | null; is_admin: boolean; created_at: string };
   profile: Profile;
   onboarding: { has_answers: boolean; has_score: boolean };
 };

@@ -16,14 +16,18 @@
 //   always has it (the quiz cannot go past question 1 without "Yes"), so the email step no
 //   longer asks again; the tick is kept as localStorage.age_ticked = "1" for "save the plan".
 //   The signed-in variant shows the tick only when neither the account nor the quiz has it.
+//   Final fixes 2/5 (27 Sep 2026): question 1 is now "How old are you?" (Under 13, 13 to 17,
+//   18 or older); its answer is kept as localStorage.age_band. The signed-in variant asks
+//   the same question (not a tick) only when neither the account nor the quiz has it; under
+//   13 deletes the account the sign-in made and shows the kind stop screen.
 // - R1-17: wide windows get a second tile, "What happens next" (the three steps), as /signin
 //   has its facts tile, instead of a small form in a full-width empty box.
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { failureOf } from "../api";
+import { api, failureOf } from "../api";
 import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
-import { Checkbox } from "../components/Checkbox";
+import { AgeQuestion, AgeStop, type AgeAnswer } from "../components/AgeQuestion";
 import { CodeStep, sendOutcome } from "../components/CodeStep";
 import { Field, Input } from "../components/Field";
 import { Note } from "../components/Note";
@@ -33,7 +37,7 @@ import { loadQuiz, probeMe, sendCode, verifyCode, type CodeBody } from "../data/
 import { forgetProfile } from "../data/profile";
 import type { Me } from "../data/types";
 import { quizAnswers } from "../mock";
-import { cleanAnswers, isComplete, readInvite, readPending, setAgeTicked } from "../quiz";
+import { ageBand, cleanAnswers, dropOnboarding, isComplete, readInvite, readPending, setAgeBand, type AgeBand } from "../quiz";
 import { ACCOUNT_NEXT, CODE_LINE } from "../lib/code";
 import { navigate, useTitle } from "../router";
 import { saveThePlan } from "../shell/save";
@@ -96,8 +100,14 @@ function EmailTile() {
         navigate("/start");
         return;
       }
-      // R1-16: the quiz's question 1 answered "Yes" (a complete quiz always has it).
-      setAgeTicked(true);
+      // R1-16: the quiz's question 1 gave the age band (a complete quiz always has it;
+      // under 13 never gets past question 1).
+      if (raw!.age_band !== "13_17" && raw!.age_band !== "18_plus") {
+        dropOnboarding();
+        navigate("/start");
+        return;
+      }
+      setAgeBand(raw!.age_band as AgeBand);
       const invite = readInvite();
       const body: CodeBody = { email: to, ...(invite ? { invite_code: invite } : {}), quiz_answers: cleanAnswers(steps, raw!) };
       try {
@@ -202,10 +212,11 @@ function AccountRow({ children }: { children: ComponentChildren }) {
 }
 
 function SignedInTile({ me }: { me: Me }) {
-  // R1-16: the quiz's question 1 already said 18+ (or the account did): no second tick.
-  const quizSaidYes = readPending()?.age_18 === true;
-  const askAge = !me.user.age_confirmed && !quizSaidYes;
-  const [ticked, setTicked] = useState(!askAge);
+  // R1-16: the quiz's question 1 already gave the age (or the account did): not asked twice.
+  const [askAge] = useState(() => !me.user.age_confirmed && !ageBand());
+  const [band, setBand] = useState<AgeAnswer | null>(null);
+  const [stopped, setStopped] = useState(false);
+  const ticked = !askAge || band !== null;
   const [busy, setBusy] = useState(false);
   // BH-16: "Waiting" while the model is busy and the plan call waits to try again.
   const [label, setLabel] = useState("Saving");
@@ -215,8 +226,15 @@ function SignedInTile({ me }: { me: Me }) {
     setBusy(true);
     setNote("");
     setOffline(false);
-    setAgeTicked(ticked);
     try {
+      if (askAge && band === "under_13") {
+        // Under 13: no account is kept and nothing typed is kept (final fixes 2/5).
+        if (!isMock()) await api.del("/api/account", { body: { confirm: "DELETE" }, mode: "action" });
+        dropOnboarding();
+        setStopped(true);
+        return;
+      }
+      if (askAge && band && band !== "under_13") setAgeBand(band);
       const r = await saveThePlan(me, "/start/account", undefined, busyLabel(setLabel, "Saving"));
       navigate(r.go, { replace: true });
     } catch (e) {
@@ -228,13 +246,14 @@ function SignedInTile({ me }: { me: Me }) {
       setBusy(false);
     }
   };
+  if (stopped) return <AgeStop />;
   if (offline) return <StateTile kind="offline" onRetry={save} />;
   return (
     <>
       <div class="tile ph acc">
         <h1 class="h2">Save your plan</h1>
         <div class="form">
-          {askAge && <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="acc-18" disabled={busy} />}
+          {askAge && <AgeQuestion value={band} onChange={setBand} />}
           <div class="cta">
             <Button kind="p" disabled={!ticked} busy={busy ? label : null} onClick={save}>
               Save my plan

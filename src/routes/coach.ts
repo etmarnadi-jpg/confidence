@@ -6,6 +6,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { gate } from "../lib/gate";
+import { refusePersonPhotosUnder18 } from "../lib/auth";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { body, q, query } from "../lib/validate";
@@ -94,6 +95,7 @@ async function finishScan(c: C, u: UserCtx, kind: ScanKind, input_text: string |
 
 // POST /api/coach/scan/physique { front, side?, save? }
 coach.post("/api/coach/scan/physique", async (c) => {
+  refusePersonPhotosUnder18(c.get("user")); // final fixes 2/5: 13 to 17, no photos of the person
   const input = await body(c, z.object({ front: image, side: image.optional(), save }).strict());
   const imgs = [readImage(input.front, "front"), ...(input.side ? [readImage(input.side, "side")] : [])];
   const u = await userCtx(c.env, c.get("userId"));
@@ -159,6 +161,7 @@ coach.post("/api/coach/scan/food", async (c) => {
 
 // POST /api/coach/scan/posture { side, save? }
 coach.post("/api/coach/scan/posture", async (c) => {
+  refusePersonPhotosUnder18(c.get("user")); // final fixes 2/5: 13 to 17, no photos of the person
   const input = await body(c, z.object({ side: image, save }).strict());
   const imgs = [readImage(input.side, "side")];
   const u = await userCtx(c.env, c.get("userId"));
@@ -182,6 +185,7 @@ coach.post("/api/coach/scan/posture", async (c) => {
 
 // POST /api/coach/scan/outfit { image, occasion, save? }
 coach.post("/api/coach/scan/outfit", async (c) => {
+  refusePersonPhotosUnder18(c.get("user")); // final fixes 2/5: 13 to 17, no photos of the person
   const input = await body(c, z.object({ image, occasion: z.string().trim().min(2).max(120), save }).strict());
   const imgs = [readImage(input.image, "image")];
   const u = await userCtx(c.env, c.get("userId"));

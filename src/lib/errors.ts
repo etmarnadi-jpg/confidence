@@ -14,6 +14,7 @@ const STATUS = {
   invalid_login: 401,
   forbidden: 403,
   age_required: 403,
+  photos_18: 403,
   link_expired: 403,
   bad_link: 403,
   not_found: 404,

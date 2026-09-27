@@ -15,6 +15,7 @@
 // - A refused photo: the Error tile with the tool's sentence. A daily limit, the
 //   coach offline (after one retry) or no network: that tile in the right-hand place.
 // `?state=` shows each state tile in the right-hand place (empty = the input).
+import { PHOTOS_18, usePhotosOff } from "../data/age";
 import { useEffect, useState } from "preact/hooks";
 import { failureOf, type Failure } from "../api";
 import { Bars } from "../components/Bars";
@@ -104,6 +105,8 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [round, setRound] = useState(0);
+  // Final fixes 2/5: 13 to 17, the physique, posture and outfit scans are off.
+  const photosOff = usePhotosOff() && kind !== "food";
 
   // A past scan (?scan=<id>) opens its result; leaving ?scan= goes back to the input.
   useEffect(() => {
@@ -209,6 +212,21 @@ export function ScanScreen({ kind, search }: { kind: ScanKind; search: string })
     setPicked((p) => ({ ...p, [k]: f }));
     if (phase.k === "failed") setPhase({ k: "input" });
   };
+
+  if (photosOff)
+    return (
+      <AppShell area="/app/coach">
+        <div class="tile pd sc-in">
+          <h1 class="h2">{name}</h1>
+          <p class="photos-18">{PHOTOS_18}</p>
+          <div class="cta">
+            <Button kind="s" href="/app/coach">
+              Back to Coach
+            </Button>
+          </div>
+        </div>
+      </AppShell>
+    );
 
   return (
     <AppShell area="/app/coach">

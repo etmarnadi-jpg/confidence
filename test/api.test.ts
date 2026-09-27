@@ -627,7 +627,7 @@ async function suite() {
     r = await call("GET", "/api/auth/me", { token: tokenA });
     userA = r.json?.user;
     check("me A (Bearer) → { user, profile }", r.status === 200 && userA?.email === EMAIL_A && typeof r.json?.profile === "object" && r.json.profile !== null, r.json);
-    check("me: user has exactly id,email,username,age_confirmed,is_admin,created_at", JSON.stringify(Object.keys(userA ?? {}).sort()) === JSON.stringify(["age_confirmed", "created_at", "email", "id", "is_admin", "username"]), Object.keys(userA ?? {}));
+    check("me: user has exactly id,email,username,age_confirmed,age_band,is_admin,created_at", JSON.stringify(Object.keys(userA ?? {}).sort()) === JSON.stringify(["age_band", "age_confirmed", "created_at", "email", "id", "is_admin", "username"]), Object.keys(userA ?? {}));
     check("R8: me.onboarding for a code sent without quiz answers → { has_answers: false, has_score: false }", JSON.stringify(r.json?.onboarding) === '{"has_answers":false,"has_score":false}', r.json?.onboarding);
     r = await call("GET", "/api/auth/me", { cookie: cookieB });
     userB = r.json?.user;
@@ -996,7 +996,7 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
 
   section("phase 2: quiz (§4.4)");
   const answers = {
-    age_18: true, goals: ["social", "fitness"], confidence_now: 4, scary_situations: ["public_speaking", "dating", "groups"],
+    age_band: "18_plus", goals: ["social", "fitness"], confidence_now: 4, scary_situations: ["public_speaking", "dating", "groups"],
     speaking_confidence: 3, social_frequency: "monthly", gym_days: 2, workout_experience: "beginner", sleep_hours: 6.5,
     posture: ["rounded_shoulders"], height_weight: { height_cm: 178, weight_kg: 74 }, style_confidence: 5, phone_hours: 5,
     distraction: "social_media", stress_level: 6, chronotype: "night", minutes_per_day: 30, name: "Test A",
@@ -1009,7 +1009,7 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     const steps = g.json?.steps ?? [];
     check("GET /api/quiz → 20 steps { step, key, type, question, required }", g.status === 200 && steps.length === 20 && steps.every((s: any) => typeof s.step === "number" && s.key && s.type && s.question && typeof s.required === "boolean"), steps.length);
     const keys = new Set(steps.map((s: any) => s.key));
-    check("quiz has every §4.4 key", ["age_18", "goals", "confidence_now", "scary_situations", "gym_days", "sleep_hours", "phone_hours", "distraction", "height_weight", "style_confidence", "posture", "speaking_confidence", "chronotype", "minutes_per_day", "confident_you_text", "program"].every((k) => keys.has(k)), [...keys]);
+    check("quiz has every §4.4 key", ["age_band", "goals", "confidence_now", "scary_situations", "gym_days", "sleep_hours", "phone_hours", "distraction", "height_weight", "style_confidence", "posture", "speaking_confidence", "chronotype", "minutes_per_day", "confident_you_text", "program"].every((k) => keys.has(k)), [...keys]);
     check("every step answer in the test fixture is a real key", Object.keys(answers).every((k) => keys.has(k)) && Object.keys(answers).length === 20);
 
     let r = await call("POST", "/api/quiz/complete", A);
@@ -1449,7 +1449,7 @@ const EMAIL_H = `p1-${RUN}-h@test.invalid`;
 
 async function phaseAOnboarding(tokenA: string) {
   section("phase A (R8) / Part A: quiz answers sent with the sign-in code are saved when it is typed; me.onboarding");
-  const sent = { age_18: true, goals: ["social", "looks"], confidence_now: 6, style_confidence: 8, posture: ["none"], gym_days: 3, minutes_per_day: 20, program: "mindset-reset" };
+  const sent = { age_band: "18_plus", goals: ["social", "looks"], confidence_now: 6, style_confidence: 8, posture: ["none"], gym_days: 3, minutes_per_day: 20, program: "mindset-reset" };
   const ml = await sendCode(EMAIL_H, { quiz_answers: sent });
   const v = await call("POST", "/api/auth/code/verify", { body: { email: EMAIL_H, code: ml.code ?? "" } });
   const tokenH = v.json?.session_token ?? "";

@@ -12,13 +12,13 @@ export const legal = {
     title: "Terms of use",
     updated: "2026-09-22",
     markdown:
-      "# Terms of use\n\n**Updated 2026-09-22.**\n\n1. **You must be 18 or older.** You confirm this when you sign up. The app is closed until you do.\n2. **It is free.** There are no payments, subscriptions or ads.\n3. **The coach is an AI guess.** Scan scores, body-fat ranges, calories, posture notes, outfit\n   scores, speaking feedback, recipes and chat answers come from small AI models. They can be\n   wrong. They are not medical, nutritional or psychological advice.\n4. **Photos.** Only send photos of yourself, your food, your clothes or your ingredients.\n5. **Be kind.** Friend requests, challenges and usernames must not be used to harass anyone.\n",
+      "# Terms of use\n\n**Updated 2026-09-22.**\n\n1. **You must be 13 or older. If you are under 18, a parent or guardian must agree to these terms.** You tell us your age when you sign up. The app is closed until you do.\n2. **It is free.** There are no payments, subscriptions or ads.\n3. **The coach is an AI guess.** Scan scores, body-fat ranges, calories, posture notes, outfit\n   scores, speaking feedback, recipes and chat answers come from small AI models. They can be\n   wrong. They are not medical, nutritional or psychological advice.\n4. **Photos.** Only send photos of yourself, your food, your clothes or your ingredients.\n5. **Be kind.** Friend requests, challenges and usernames must not be used to harass anyone.\n",
   },
   privacy: {
     title: "Privacy",
     updated: "2026-09-22",
     markdown:
-      "# Privacy\n\n**Updated 2026-09-22.**\n\n## What is stored\n- Your email, username, the time you confirmed you are 18+, your time zone and your profile.\n- Your quiz answers, plans, tasks, journal entries, XP, streaks, badges and quests.\n\n## Photos\n- A scan photo is **never stored** unless you ask for it.\n- Progress photos and your avatar are stored because saving them is the point of those actions.\n",
+      "# Privacy\n\n**Updated 2026-09-22.**\n\n## What is stored\n- Your email, username, your age band (13 to 17, or 18 or older) and when you gave it, your time zone and your profile.\n- Your quiz answers, plans, tasks, journal entries, XP, streaks, badges and quests.\n\n## Photos\n- **If you are 13 to 17, no photos of you are taken or kept.** Physique, posture and outfit scans and progress photos are off until you are 18. Food and ingredient photos stay on.\n- A scan photo is **never stored** unless you ask for it.\n- Progress photos and your avatar are stored because saving them is the point of those actions.\n",
   },
 };
 
@@ -78,7 +78,7 @@ export const samples = {
 /** GET /api/quiz, copied from the seed (app/src/seed/quiz.json). */
 export const quiz = {
   steps: [
-    {"step": 1, "key": "age_18", "type": "boolean", "question": "Are you 18 or older?", "required": true},
+    {"step": 1, "key": "age_band", "type": "single", "question": "How old are you?", "required": true, "options": ["under_13", "13_17", "18_plus"]},
     {"step": 2, "key": "goals", "type": "multi", "question": "What do you want to work on?", "required": true, "options": ["social", "fitness", "mindset", "looks"]},
     {"step": 3, "key": "confidence_now", "type": "scale", "question": "How confident do you feel today?", "required": true, "min": 1, "max": 10},
     {"step": 4, "key": "scary_situations", "type": "multi", "question": "Which situations make you nervous?", "required": false, "options": ["talking_to_strangers", "public_speaking", "dating", "phone_calls", "groups", "job_interviews", "the_gym", "saying_no"]},
@@ -103,7 +103,7 @@ export const quiz = {
 
 /** A finished quiz, for the result and account screens in mock mode. */
 export const quizAnswers = {
-  age_18: true,
+  age_band: "18_plus",
   goals: ["social", "fitness"],
   confidence_now: 5,
   scary_situations: ["public_speaking", "groups"],
@@ -858,7 +858,7 @@ export const statsOverview = (() => {
 
 /** GET /api/auth/me (profile included) for the sample user, Sam. */
 export const me = {
-  user: { id: "u-sam", email: "sam@example.com", username: "sam_4821", age_confirmed: true, is_admin: true, created_at: "2026-09-01T07:00:00.000Z" },
+  user: { id: "u-sam", email: "sam@example.com", username: "sam_4821", age_confirmed: true, age_band: "18_plus", is_admin: true, created_at: "2026-09-01T07:00:00.000Z" },
   profile: {
     name: "Sam",
     username: "sam_4821",

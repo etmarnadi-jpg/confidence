@@ -41,7 +41,8 @@ quiz.post("/api/quiz/complete", async (c) => {
   const a = await loadAnswers(c, userId);
   const missing = QUIZ.filter((s) => s.required && (a[s.key] === undefined || (Array.isArray(a[s.key]) && (a[s.key] as unknown[]).length === 0))).map((s) => s.key);
   if (missing.length) throw new ApiError("validation_failed", `Answer these first: ${missing.join(", ")}.`, { missing });
-  if (a.age_18 !== true) throw new ApiError("age_required", "This app is for people 18 and older.");
+  // Final fixes 2/5: 13 to 17 or 18 or older (under 13 never gets this far).
+  if (a.age_band !== "13_17" && a.age_band !== "18_plus") throw new ApiError("age_required", "Confidence is for ages 13 and up.");
 
   const { score, bars } = quizResult(a as Record<string, never>);
   const goals = [...new Set((a.goals as string[]) ?? [])];

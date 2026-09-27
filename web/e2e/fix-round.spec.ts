@@ -64,7 +64,7 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
     await p0.goto("/");
     await p0.evaluate(() => {
       localStorage.setItem("pending_invite", "TEST-OPEN");
-      localStorage.setItem("pending_quiz", JSON.stringify({ age_18: true, goals: ["social"], confidence_now: 5 }));
+      localStorage.setItem("pending_quiz", JSON.stringify({ age_band: "18_plus", goals: ["social"], confidence_now: 5 }));
     });
     await p0.goto("/start/11");
     const ft = p0.getByLabel("Height · FT");
@@ -323,7 +323,7 @@ test("fix round: bug hunt and walk findings in the browser", async ({ browser, b
       await r.fulfill({ response: res, json: body });
     });
     await a.goto("/age");
-    await a.getByText("I am 18 or older.").click();
+    await a.getByRole("radio", { name: /^18 or older/ }).click();
     await a.getByRole("button", { name: "Continue" }).click();
     await expect(a.getByText("That did not load. Your data is safe.")).toBeVisible();
     await expect(a.getByRole("button", { name: "Continue" })).toBeEnabled();

@@ -42,6 +42,7 @@ Errors, always:
 | `invalid_login` | 401 |
 | `forbidden` | 403 |
 | `age_required` | 403 |
+| `photos_18` | 403 |
 | `link_expired` | 403 |
 | `bad_link` | 403 |
 | `not_found` | 404 |
@@ -557,7 +558,10 @@ Example response (200):
 Body (zod):
 
 ```ts
-z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict()
+z.union([
+  z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict(),
+  z.object({ age_band: z.enum(["under_13", ...AGE_BANDS]) }).strict(),
+])
 ```
 
 Example request `POST /api/auth/confirm-age`:
@@ -994,17 +998,6 @@ Example response (200):
 Body (zod):
 
 ```ts
-const answersRecord = z.record(z.unknown()).superRefine((a, ctx) => {
-  for (const [k, v] of Object.entries(a)) {
-  const step = STEP_BY_KEY.get(k);
-  if (!step) {
-  ctx.addIssue({ code: z.ZodIssueCode.custom, path: [k], message: "Unknown question." });
-  continue;
-  }
-  const r = answerSchema(step).safeParse(v);
-  if (!r.success) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [k], message: r.error.issues[0]?.message ?? "Invalid answer." });
-  }
-});
 z.object({ answers: answersRecord }).strict()
 ```
 

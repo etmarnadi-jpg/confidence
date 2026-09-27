@@ -1,0 +1,7 @@
+.ageq { display: grid; gap: 10px; }
+.ageq-q { font-weight: 600; color: var(--text); }
+.agestop { display: grid; gap: 14px; align-content: start; }
+.agestop .cta { margin-top: 6px; }
+.new-here { margin-top: 14px; color: var(--t2); }
+.new-here a { color: var(--acc); font-weight: 600; text-decoration: none; }
+.new-here a:hover, .new-here a:focus-visible { text-decoration: underline; }

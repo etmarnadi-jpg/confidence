@@ -1,7 +1,9 @@
-// /age (FULL-BUILD-SPEC §8.1): one tile, H2 "One thing first", the sentence
-// "This app is for adults.", the checkbox "I am 18 or older." and a Primary
-// "Continue", disabled until ticked. Shown when a route answers age_required.
-// Continue sends POST /api/auth/confirm-age { confirmed: true }, then goes back
+// /age (FULL-BUILD-SPEC §8.1): one tile, H2 "One thing first", the question
+// "How old are you?" ("Under 13", "13 to 17", "18 or older": final fixes 2/5, Ethan
+// 27 Sep 2026; the same question as quiz question 1) and a Primary "Continue", disabled
+// until answered. Shown when a route answers age_required. Under 13: the account the
+// sign-in just made is deleted (DELETE /api/account), nothing typed is kept, and the kind
+// stop screen shows. Otherwise Continue sends POST /api/auth/confirm-age { age_band }, then goes back
 // to where the visitor was (sessionStorage.age_return, set by src/api.ts), or
 // to /app.
 // Fix round 1 (R1-22): someone who already confirmed (GET /api/auth/me) goes straight on,
@@ -9,12 +11,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, failureOf, sessionHint } from "../api";
 import { Button } from "../components/Button";
-import { Checkbox } from "../components/Checkbox";
+import { AgeQuestion, AgeStop, type AgeAnswer } from "../components/AgeQuestion";
 import { Header } from "../components/Header";
 import { Note } from "../components/Note";
 import { StateTile } from "../components/StateTile";
 import { isMock } from "../data/mode";
 import { probeMe } from "../data/onboarding";
+import { dropOnboarding } from "../quiz";
 import { isSafePath, navigate, useTitle } from "../router";
 import "./Age.css";
 
@@ -40,7 +43,8 @@ export function Age() {
       .catch(() => undefined);
     return () => ctl.abort();
   }, []);
-  const [ticked, setTicked] = useState(false);
+  const [band, setBand] = useState<AgeAnswer | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [offline, setOffline] = useState(false);
@@ -49,7 +53,19 @@ export function Age() {
     setNote("");
     setOffline(false);
     try {
-      if (!isMock()) await api.post("/api/auth/confirm-age", { confirmed: true }, { mode: "action" });
+      if (band === "under_13") {
+        // No account is kept for under 13: the one the sign-in made goes, with every answer.
+        if (!isMock()) await api.del("/api/account", { body: { confirm: "DELETE" }, mode: "action" });
+        dropOnboarding();
+        try {
+          sessionStorage.removeItem("age_return");
+        } catch {
+          /* private mode */
+        }
+        setStopped(true);
+        return;
+      }
+      if (!isMock()) await api.post("/api/auth/confirm-age", { age_band: band }, { mode: "action" });
       navigate(takeReturn(), { replace: true });
     } catch (e) {
       const ui = failureOf(e);
@@ -65,17 +81,16 @@ export function Age() {
     <>
       <Header home="/" />
       <main>
-        {offline ? (
+        {stopped ? (
+          <AgeStop />
+        ) : offline ? (
           <StateTile kind="offline" onRetry={go} />
         ) : (
           <div class="tile ph age">
             <h1 class="h2">One thing first</h1>
-            <p class="muted">This app is for adults.</p>
-            <div>
-              <Checkbox checked={ticked} onChange={setTicked} label="I am 18 or older." id="age-18" />
-            </div>
+            <AgeQuestion value={band} onChange={setBand} />
             <div class="cta">
-              <Button kind="p" disabled={!ticked} busy={busy ? "Saving" : null} onClick={go}>
+              <Button kind="p" disabled={!band} busy={busy ? "Saving" : null} onClick={go}>
                 Continue
               </Button>
             </div>

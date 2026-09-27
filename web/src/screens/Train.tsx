@@ -13,6 +13,7 @@
 //   (a sheet with one number input, in the user's unit).
 // - "Progress photos": photo compare (6.33) or its empty state; "Add photo" opens
 //   a sheet (the photo is resized to 1024 px, §1.6); Delete asks first.
+import { PHOTOS_18, usePhotosOff } from "../data/age";
 import { useEffect, useState } from "preact/hooks";
 import { failureOf } from "../api";
 import { Bars } from "../components/Bars";
@@ -57,6 +58,7 @@ import "../components/WeekBars.css";
 import "./Cells.css";
 import "./Marketing.css";
 import "./Train.css";
+import "./Coach.css";
 
 const DAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -429,6 +431,7 @@ function PhotosSection({ photos, onAdd, onPhotos }: { photos: ProgressPhotoItem[
   const [right, setRight] = useState(photos[0]?.id ?? "");
   const [del, setDel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const photosOff = usePhotosOff();
   const [note, setNote] = useState("");
   useEffect(() => {
     if (!photos.some((p) => p.id === left)) setLeft(photos[photos.length - 1]?.id ?? "");
@@ -448,6 +451,16 @@ function PhotosSection({ photos, onAdd, onPhotos }: { photos: ProgressPhotoItem[
       setDel(null);
     }
   };
+  // Final fixes 2/5: 13 to 17, progress photos are off.
+  if (photosOff)
+    return (
+      <section aria-labelledby="pp-h">
+        <SectionHead id="pp-h" title="Progress photos" />
+        <div class="tile pd tr-pp-act">
+          <p class="photos-18">{PHOTOS_18}</p>
+        </div>
+      </section>
+    );
   return (
     <section aria-labelledby="pp-h">
       <SectionHead id="pp-h" title="Progress photos" />

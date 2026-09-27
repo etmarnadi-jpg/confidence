@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv, Env } from "../env";
 import { gate } from "../lib/gate";
+import { refusePersonPhotosUnder18 } from "../lib/auth";
 import { ApiError, fail } from "../lib/errors";
 import { nowIso, ulid } from "../lib/ids";
 import { addDays, isDate, mondayOf } from "../lib/dates";
@@ -528,6 +529,7 @@ const P_SELECT = `SELECT pp.id, pp.kind, pp.taken_on, pp.note, pp.created_at, ph
                     FROM progress_photos pp JOIN photos ph ON ph.id = pp.photo_id AND ph.user_id = pp.user_id`;
 
 workouts.post("/api/progress-photos", async (c) => {
+  refusePersonPhotosUnder18(c.get("user")); // final fixes 2/5: 13 to 17, no photos of the person
   const input = await body(c, photoBody);
   const u = await userCtx(c.env, c.get("userId"));
   if (input.taken_on > todayFor(u)) return fail(c, "validation_failed", "taken_on cannot be in the future.", { fields: ["taken_on"] });

@@ -2,7 +2,8 @@
 // - localStorage.pending_quiz: the answers while the quiz runs ({ key: value }).
 // - localStorage.pending_invite: a friend's invite code from `/?invite=` (goes with the
 //   sign-in link; whoever signs up with it becomes friends with the code's owner).
-// - localStorage.age_ticked = "1": the 18+ tick on /start/account.
+// - localStorage.age_band = "13_17" | "18_plus": the age answer (quiz question 1, or the
+//   question on /start/account when the quiz did not give it), for "save the plan".
 // The steps themselves come from the public GET /api/quiz (R7).
 import type { Answers } from "./score.ts";
 
@@ -54,7 +55,11 @@ export function readPending(): Answers | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Answers) : null;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    // Final fixes 2/5: question 1 was `age_18: true` before 27 Sep 2026.
+    const { age_18, ...rest } = v as Answers;
+    if (age_18 === undefined) return v as Answers;
+    return age_18 === true && rest.age_band === undefined ? { ...rest, age_band: "18_plus" } : rest;
   } catch {
     return null;
   }
@@ -73,18 +78,35 @@ export function writeInvite(code: string | null) {
   write("pending_invite", code && code.trim() ? code.trim().toUpperCase() : null);
 }
 
-export function ageTicked(): boolean {
-  return read("age_ticked") === "1";
+/** The two bands that get an account (final fixes 2/5, Ethan 27 Sep 2026). */
+export type AgeBand = "13_17" | "18_plus";
+export const AGE_LABELS: Record<string, string> = { under_13: "Under 13", "13_17": "13 to 17", "18_plus": "18 or older" };
+
+function asBand(v: unknown): AgeBand | null {
+  return v === "13_17" || v === "18_plus" ? v : null;
 }
 
-export function setAgeTicked(on: boolean) {
-  write("age_ticked", on ? "1" : null);
+/** The age answer kept for "save the plan": the one given on /start/account, else quiz question 1. */
+export function ageBand(): AgeBand | null {
+  return asBand(read("age_band")) ?? asBand(readPending()?.age_band);
+}
+
+export function setAgeBand(band: AgeBand | null) {
+  write("age_band", band);
 }
 
 /** After "save the plan": the answers and the tick are no longer needed. */
 export function clearOnboarding() {
   write("pending_quiz", null);
+  write("age_band", null);
   write("age_ticked", null);
+  markNewHere(false);
+}
+
+/** Under 13 (final fixes 2/5): nothing they typed is kept, the invite included. */
+export function dropOnboarding() {
+  clearOnboarding();
+  write("pending_invite", null);
 }
 
 // ------------------------------------------------------------------ display
@@ -114,6 +136,7 @@ export function pillarOf(key: string): string {
 
 /** "talking_to_strangers" → "Talking to strangers"; 30 (minutes) → "30 min". */
 export function optionLabel(step: QuizStep, opt: string | number): string {
+  if (step.key === "age_band" && typeof opt === "string" && AGE_LABELS[opt]) return AGE_LABELS[opt]!;
   if (typeof opt === "number") return step.key === "minutes_per_day" ? `${opt} min` : String(opt);
   const words = opt.replace(/[_-]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -240,4 +263,23 @@ export function makeUsername(name: unknown, rand: () => number = Math.random): s
   const base = (typeof name === "string" ? name : "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 12) || "member";
   const digits = String(Math.floor(rand() * 10000)).padStart(4, "0");
   return `${base}_${digits}`;
+}
+
+// Final fixes 2/5: an unknown email that signed in (no quiz, no account answers) lands on
+// question 1 with "New here? Take the quiz to sign up." The mark lives for the tab.
+export function markNewHere(on: boolean) {
+  try {
+    if (on) sessionStorage.setItem("new_here", "1");
+    else sessionStorage.removeItem("new_here");
+  } catch {
+    /* private mode */
+  }
+}
+
+export function isNewHere(): boolean {
+  try {
+    return sessionStorage.getItem("new_here") === "1";
+  } catch {
+    return false;
+  }
 }

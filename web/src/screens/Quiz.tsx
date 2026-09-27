@@ -14,6 +14,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
+import { AgeStop, NewHere } from "../components/AgeQuestion";
 import { ChoiceTiles } from "../components/Choice";
 import { Field, Input, Textarea } from "../components/Field";
 import { Header } from "../components/Header";
@@ -27,6 +28,8 @@ import { cachedSteps, loadQuiz } from "../data/onboarding";
 import { useData } from "../data/use";
 import { DataView } from "../data/view";
 import {
+  dropOnboarding,
+  isNewHere,
   cmToFtIn,
   ftInToCm,
   heightCheck,
@@ -102,6 +105,7 @@ export function QuizStepScreen({ n, search }: { n: number; search: string }) {
 function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
   const step = steps[n - 1];
   const [answers, setAnswers] = useState<Answers>(() => readPending() ?? {});
+  const [stopped, setStopped] = useState(false);
   const units = defaultUnits(typeof navigator === "undefined" ? undefined : navigator.language);
   useEffect(() => {
     if (!step) navigate("/start/1", { replace: true });
@@ -111,6 +115,7 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
     if (step && step.type === "number" && answers[step.key] === undefined) set(numberStart(step));
   }, [step?.key]);
   if (!step) return null;
+  if (stopped) return <AgeStop />;
   const value = answers[step.key];
   function set(v: unknown) {
     setAnswers((prev) => {
@@ -122,14 +127,24 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
     });
   }
   const last = n >= steps.length;
-  const go = () => navigate(last ? "/start/result" : `/start/${n + 1}`);
+  // Final fixes 2/5: under 13 stops here, kindly; nothing they typed is kept.
+  const tooYoung = step.key === "age_band" && value === "under_13";
+  const go = () => {
+    if (tooYoung) {
+      dropOnboarding();
+      setAnswers({});
+      setStopped(true);
+      return;
+    }
+    navigate(last ? "/start/result" : `/start/${n + 1}`);
+  };
   const back = () => navigate(n > 1 ? `/start/${n - 1}` : "/");
   const skip = () => {
     set(undefined);
     go();
   };
   // R1-24: answers beyond question 1 that are already kept (an earlier visit, or Back).
-  const earlier = n === 1 && Object.keys(answers).some((k) => k !== "age_18");
+  const earlier = n === 1 && Object.keys(answers).some((k) => k !== "age_band");
   const startOver = () => {
     writePending({});
     setAnswers({});
@@ -159,7 +174,7 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
             }}
           >
             <Answer step={step} value={value} set={set} units={units} />
-            {step.key === "age_18" && value === false && <p class="qz-no">This app is for adults.</p>}
+            {tooYoung && <p class="qz-no">Confidence is for ages 13 and up.</p>}
           </form>
           <div class="qz-act">
             <Button kind="q" onClick={back}>
@@ -175,6 +190,7 @@ function StepView({ steps, n }: { steps: QuizStep[]; n: number }) {
               Next
             </Button>
           </div>
+          {n === 1 && isNewHere() && <NewHere />}
         </section>
         <aside class="tile qz-pre" aria-label="Preview">
           <p class="mono">Confidence score</p>

@@ -268,7 +268,7 @@ test("Phase C screens: task sheet on the live API and screenshots", async ({ bro
     await page.evaluate(() => {
       localStorage.setItem(
         "pending_quiz",
-        JSON.stringify({ age_18: true, goals: ["social", "fitness"], confidence_now: 5, speaking_confidence: 4, gym_days: 3, sleep_hours: 7, posture: ["rounded_shoulders"], style_confidence: 6, phone_hours: 4, minutes_per_day: 30, name: "Sam", program: "foundation-fitness" }),
+        JSON.stringify({ age_band: "18_plus", goals: ["social", "fitness"], confidence_now: 5, speaking_confidence: 4, gym_days: 3, sleep_hours: 7, posture: ["rounded_shoulders"], style_confidence: 6, phone_hours: 4, minutes_per_day: 30, name: "Sam", program: "foundation-fitness" }),
       );
       localStorage.setItem("pending_invite", "TEST-OPEN");
     });

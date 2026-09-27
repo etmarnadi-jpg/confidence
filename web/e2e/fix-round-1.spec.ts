@@ -53,7 +53,7 @@ test("Fix round 1: signed out: Sign in easy to find, 404 Home, earlier answers, 
     await expect(page.locator("#si-email")).toBeVisible();
 
     // R1-24: question 1 with answers kept from an earlier visit says so; Start over clears them.
-    await page.evaluate(() => localStorage.setItem("pending_quiz", JSON.stringify({ age_18: true, confidence_now: 3, speaking_confidence: 3, scary_situations: ["parties"] })));
+    await page.evaluate(() => localStorage.setItem("pending_quiz", JSON.stringify({ age_band: "18_plus", confidence_now: 3, speaking_confidence: 3, scary_situations: ["parties"] })));
     await page.goto("/start/1");
     await expect(page.locator(".qz-earlier")).toContainText("From your earlier answers.");
     await page.locator(".qz-earlier").getByRole("button", { name: "Start over" }).click();
@@ -61,7 +61,7 @@ test("Fix round 1: signed out: Sign in easy to find, 404 Home, earlier answers, 
     expect(await page.evaluate(() => localStorage.getItem("pending_quiz"))).toBe("{}");
 
     // R1-17: the email step at 1440 has "What happens next" beside the form; phones do not.
-    await page.evaluate(() => localStorage.setItem("pending_quiz", JSON.stringify({ age_18: true })));
+    await page.evaluate(() => localStorage.setItem("pending_quiz", JSON.stringify({ age_band: "18_plus" })));
     await page.goto("/start/account");
     await expect(page.locator(".acc-line")).toHaveText("We email you a 6-digit code. No password.");
     await expect(page.locator(".acc-next")).toBeVisible();

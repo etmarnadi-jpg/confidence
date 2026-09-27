@@ -59,7 +59,7 @@ export async function readSession(c: Context<AppEnv>): Promise<{ user: SessionUs
   const token = presentedToken(c);
   if (!token || token.length > 200) return null;
   const row = await c.env.DB.prepare(
-    `SELECT s.id AS session_id, u.id, u.email, u.username, u.age_confirmed_at, u.is_admin, u.timezone,
+    `SELECT s.id AS session_id, u.id, u.email, u.username, u.age_confirmed_at, u.age_band, u.is_admin, u.timezone,
             u.created_at, u.last_seen_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.deleted_at IS NULL`,

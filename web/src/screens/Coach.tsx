@@ -5,6 +5,7 @@
 //   text wraps under the tool name as a muted second line.
 // - "Recent scans" (§8.13): Date | Tool | Result | Saved from GET /api/coach/scans?limit=10;
 //   a row opens that scan's result.
+import { PERSON_PHOTO_PATHS, PHOTOS_18, usePhotosOff } from "../data/age";
 import { Button } from "../components/Button";
 import { Sk } from "../components/StateTile";
 import { Table } from "../components/Table";
@@ -73,11 +74,13 @@ export function Coach({ search }: { search: string }) {
   useTitle("Coach");
   const { view, retry } = useData<CoachData>("coach", (signal) => loadCoach(signal), search);
   const online = useOnline();
+  // Final fixes 2/5: 13 to 17, the photo tools of the person are hidden.
+  const photosOff = usePhotosOff();
   return (
     <AppShell
       area="/app/coach"
       action={
-        <Button kind="p" href="/app/coach/physique">
+        <Button kind="p" href={photosOff ? "/app/coach/food" : "/app/coach/physique"}>
           Scan
         </Button>
       }
@@ -85,24 +88,25 @@ export function Coach({ search }: { search: string }) {
     >
       <div class="sh">
         <h1 class="h2">Coach</h1>
-        <p>Seven tools. Every result is yours to keep or delete.</p>
+        <p>{photosOff ? "Four" : "Seven"} tools. Every result is yours to keep or delete.</p>
       </div>
       <DataView view={view} retry={retry} skeleton={skeleton} emptyData={EMPTY}>
-        {(d) => <CoachView d={d} />}
+        {(d) => <CoachView d={d} photosOff={photosOff} />}
       </DataView>
     </AppShell>
   );
 }
 
-function CoachView({ d }: { d: CoachData }) {
+function CoachView({ d, photosOff }: { d: CoachData; photosOff: boolean }) {
   const u = d.usage.usage;
+  const tools = photosOff ? TOOLS.filter((t) => !PERSON_PHOTO_PATHS.has(t.href)) : TOOLS;
   return (
     <>
       <div class="tile tw">
         <Table
           caption="Coach tools"
           cols={[{ label: "Tool", cls: "co-name" }, { label: "What it does", cls: "t", min: true }, { label: "Today", cls: "n" }]}
-          rows={TOOLS.map((t) => {
+          rows={tools.map((t) => {
             const m = u[t.metric];
             const today = m ? `${m.used} of ${m.limit}` : "—";
             return {
@@ -124,6 +128,7 @@ function CoachView({ d }: { d: CoachData }) {
             };
           })}
         />
+        {photosOff && <p class="photos-18">{PHOTOS_18}</p>}
       </div>
 
       <section aria-labelledby="recent-h">

@@ -32,8 +32,20 @@ export const STEP_BY_KEY = new Map(QUIZ.map((s) => [s.key, s]));
 /** R8: quiz answers carried by a sign-in link may be at most 8 KB of JSON. */
 export const MAX_PENDING_ANSWERS_BYTES = 8 * 1024;
 
+/**
+ * Final fixes 2/5: question 1 was `age_18: true` ("Are you 18 or older?") before 27 Sep 2026.
+ * A saved or in-flight older answer still counts: `age_18: true` reads as `age_band: "18_plus"`.
+ */
+export function legacyAge(a: Record<string, unknown>): Record<string, unknown> {
+  if (!("age_18" in a)) return a;
+  const { age_18, ...rest } = a;
+  return age_18 === true && rest.age_band === undefined ? { ...rest, age_band: "18_plus" } : rest;
+}
+
 /** `{ question_key: answer }`, every key a real step, every value valid for its step. */
-export const answersRecord = z.record(z.unknown()).superRefine((a, ctx) => {
+export const answersRecord = z.preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? legacyAge(v as Record<string, unknown>) : v), z.record(z.unknown()).superRefine((a, ctx) => {
+  // Under 13: no account, nothing kept (Ethan, 27 Sep 2026).
+  if (a.age_band === "under_13") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["age_band"], message: "Confidence is for ages 13 and up." });
   for (const [k, v] of Object.entries(a)) {
     const step = STEP_BY_KEY.get(k);
     if (!step) {
@@ -43,7 +55,7 @@ export const answersRecord = z.record(z.unknown()).superRefine((a, ctx) => {
     const r = answerSchema(step).safeParse(v);
     if (!r.success) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [k], message: r.error.issues[0]?.message ?? "Invalid answer." });
   }
-});
+}));
 
 /** The same record, refused over 8 KB of JSON before any per-step check. */
 export const pendingAnswers = z
@@ -61,7 +73,7 @@ export async function loadAnswers(env: Env, userId: string): Promise<Record<stri
       /* skip */
     }
   }
-  return out;
+  return legacyAge(out);
 }
 
 /** One statement that upserts every answer (already validated) for the user. null when there is nothing to write. */

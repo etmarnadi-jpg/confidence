@@ -69,7 +69,7 @@ export async function signInWait<T>(page: Page, what: string, ms: number, fn: (t
  * The page is left on the code screen: type the code with `enterCode`. The send waits for
  * a fresh rate-limit window (pageCode).
  */
-export async function quizToCode(page: Page, name: string, to: string, o: CodeOptions = {}): Promise<string> {
+export async function quizToCode(page: Page, name: string, to: string, o: CodeOptions & { age?: "13 to 17" | "18 or older" } = {}): Promise<string> {
   track(page);
   const quiz = await signInWait(page, "GET /api/quiz", STEP, async (t) => {
     const r = await page.request.get("/api/quiz", { timeout: t });
@@ -87,7 +87,9 @@ export async function quizToCode(page: Page, name: string, to: string, o: CodeOp
       await page.waitForURL(new RegExp(`/start/${s.step}$`), { timeout: t });
       const tile = page.locator(".qz-q");
       let next = true;
-      if (s.type === "boolean") await tile.getByRole("radio", { name: "Yes" }).click({ timeout: t });
+      // Final fixes 2/5: question 1 is "How old are you?" (18 or older unless the test says).
+      if (s.key === "age_band") await tile.getByRole("radio", { name: new RegExp(`^${o.age ?? "18 or older"}`) }).click({ timeout: t });
+      else if (s.type === "boolean") await tile.getByRole("radio", { name: "Yes" }).click({ timeout: t });
       else if (s.type === "multi" || s.type === "single") await tile.locator(".ch").first().click({ timeout: t });
       else if (s.type === "scale") await tile.getByRole("radio", { name: "6", exact: true }).click({ timeout: t });
       else if (s.type === "text" && s.key === "name") await page.locator("#q-name").fill(name, { timeout: t });
@@ -107,10 +109,10 @@ export async function quizToCode(page: Page, name: string, to: string, o: CodeOp
     await page.getByRole("link", { name: "Save my plan" }).click({ timeout: t });
     await page.waitForURL(/\/start\/account$/, { timeout: t });
     await page.locator("#acc-email").fill(to, { timeout: t });
-    // Fix round 1: the step says what comes next (R1-15) and does not ask 18+ again (R1-16:
+    // Fix round 1: the step says what comes next (R1-15) and does not ask the age again (R1-16:
     // the quiz's question 1 did).
     await expect(page.locator(".acc-line")).toHaveText("We email you a 6-digit code. No password.", { timeout: t });
-    await expect(page.locator("#acc-18")).toHaveCount(0);
+    await expect(page.locator(".ageq")).toHaveCount(0);
   });
   const code = await pageCode(page, () => page.getByRole("button", { name: "Send my code" }).click({ timeout: STEP }), o);
   await expect(page.locator(".cs-to")).toHaveText(`We sent a 6-digit code to ${to}. It works for 15 minutes.`);
@@ -132,12 +134,12 @@ export async function enterCode(page: Page, sel: string, code: string) {
   await signInWait(page, `the code field ${sel}`, STEP, (t) => page.locator(sel).fill(code, { timeout: t }));
 }
 
-/** After the code: /age (answered with 18 or older) or straight to /app; ends on /app. */
+/** After the code: /age (answered "18 or older") or straight to /app; ends on /app. */
 export async function landOnApp(page: Page) {
   await signInWait(page, "/age or /app after the code", LAND, (t) => page.waitForURL(/\/(age|app)$/, { timeout: t }));
   if (page.url().endsWith("/age")) {
     await signInWait(page, "the age step", STEP, async (t) => {
-      await page.getByText("I am 18 or older.").click({ timeout: t });
+      await page.getByRole("radio", { name: /^18 or older/ }).click({ timeout: t });
       await page.getByRole("button", { name: "Continue" }).click({ timeout: t });
     });
   }

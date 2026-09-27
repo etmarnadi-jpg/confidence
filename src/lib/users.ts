@@ -5,12 +5,22 @@ import { nowIso, ulid } from "./ids";
 export const GOALS = ["social", "fitness", "mindset", "looks"] as const;
 export const DEFAULT_TIMEZONE = "America/Los_Angeles";
 
+export const AGE_BANDS = ["13_17", "18_plus"] as const;
+export type AgeBand = (typeof AGE_BANDS)[number];
+
+/** The account's age band: null until confirmed; a confirmed account without a band is 18 or older. */
+export function ageBandOf(u: Pick<SessionUser, "age_confirmed_at" | "age_band">): AgeBand | null {
+  if (!u.age_confirmed_at) return null;
+  return u.age_band === "13_17" ? "13_17" : "18_plus";
+}
+
 export function publicUser(u: SessionUser) {
   return {
     id: u.id,
     email: u.email,
     username: u.username,
     age_confirmed: !!u.age_confirmed_at,
+    age_band: ageBandOf(u),
     is_admin: u.is_admin === 1 || adminEmails().includes(u.email.toLowerCase()),
     created_at: u.created_at,
   };
@@ -18,7 +28,7 @@ export function publicUser(u: SessionUser) {
 
 export async function userById(env: Env, id: string): Promise<SessionUser | null> {
   return env.DB.prepare(
-    `SELECT id, email, username, age_confirmed_at, is_admin, timezone, created_at, last_seen_at
+    `SELECT id, email, username, age_confirmed_at, age_band, is_admin, timezone, created_at, last_seen_at
        FROM users WHERE id = ? AND deleted_at IS NULL`,
   )
     .bind(id)

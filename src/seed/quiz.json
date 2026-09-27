@@ -2,10 +2,15 @@
  "steps": [
   {
    "step": 1,
-   "key": "age_18",
-   "type": "boolean",
-   "question": "Are you 18 or older?",
-   "required": true
+   "key": "age_band",
+   "type": "single",
+   "question": "How old are you?",
+   "required": true,
+   "options": [
+    "under_13",
+    "13_17",
+    "18_plus"
+   ]
   },
   {
    "step": 2,

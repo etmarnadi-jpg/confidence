@@ -30,3 +30,6 @@ td.sc-sev { font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform:
   .sc-log .btn { width: 100%; }
 }
 td.sc-issue { white-space: normal; min-width: 7em; }
+
+/* Final fixes 2/5: 13 to 17, "Photo scans of you open at 18." */
+.photos-18 { margin-top: 12px; color: var(--t2); }

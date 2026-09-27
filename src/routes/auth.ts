@@ -9,7 +9,7 @@ import { CODE_RULES, codeHash, isTestRequest, knobsFor, newCode, resendWait } fr
 import { ApiError, fail } from "../lib/errors";
 import { nowIso } from "../lib/ids";
 import { clearSessionCookie, createSession } from "../lib/session";
-import { createUser, loadProfile, publicUser, userById } from "../lib/users";
+import { AGE_BANDS, ageBandOf, createUser, loadProfile, publicUser, userById } from "../lib/users";
 import { body, query } from "../lib/validate";
 import { makeFriends } from "../lib/friends";
 import { checkBadges } from "../lib/progress";
@@ -326,16 +326,26 @@ async function applyPendingAnswers(env: AppEnv["Bindings"], userId: string, raw:
   if (upsert) await upsert.run();
 }
 
+// Final fixes 2/5 (Ethan, 27 Sep 2026): { age_band: "13_17" | "18_plus" }, or the older
+// { confirmed: true } (= 18 or older). "under_13" is refused and nothing is saved: the app
+// then deletes the account it just made. The first answer stays (like the timestamp).
+const confirmAgeBody = z.union([
+  z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict(),
+  z.object({ age_band: z.enum(["under_13", ...AGE_BANDS]) }).strict(),
+]);
 auth.post("/api/auth/confirm-age", async (c) => {
-  await body(c, z.object({ confirmed: z.literal(true, { errorMap: () => ({ message: "Must be true." }) }) }).strict());
+  const input = await body(c, confirmAgeBody);
+  const band = "age_band" in input ? input.age_band : "18_plus";
+  if (band === "under_13") throw new ApiError("age_required", "Confidence is for ages 13 and up.", { under_13: true });
   const now = nowIso();
   const r = await c.env.DB.prepare(
-    `UPDATE users SET age_confirmed_at = COALESCE(age_confirmed_at, ?), updated_at = ? WHERE id = ?
-     RETURNING age_confirmed_at`,
+    `UPDATE users SET age_band = CASE WHEN age_confirmed_at IS NULL THEN ?1 ELSE COALESCE(age_band, '18_plus') END,
+            age_confirmed_at = COALESCE(age_confirmed_at, ?2), updated_at = ?2 WHERE id = ?3
+     RETURNING age_confirmed_at, age_band`,
   )
-    .bind(now, now, c.get("userId"))
-    .first<{ age_confirmed_at: string }>();
+    .bind(band, now, c.get("userId"))
+    .first<{ age_confirmed_at: string; age_band: string | null }>();
   if (!r) throw new ApiError("not_found", "No such user.");
-  return c.json({ age_confirmed: true, age_confirmed_at: r.age_confirmed_at });
+  return c.json({ age_confirmed: true, age_confirmed_at: r.age_confirmed_at, age_band: ageBandOf(r) });
 });
 

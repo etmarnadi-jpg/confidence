@@ -39,6 +39,8 @@ export interface SessionUser {
   email: string;
   username: string | null;
   age_confirmed_at: string | null;
+  /** '13_17' or '18_plus' (final fixes 2/5); NULL with a confirmed age means 18 or older. */
+  age_band: string | null;
   is_admin: number;
   timezone: string | null;
   created_at: string;

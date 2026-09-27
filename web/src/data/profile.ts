@@ -2,6 +2,7 @@
 // memory: its units (FULL-BUILD-SPEC §1.15) and its mute switch (§1.10, the
 // sounds). Settings (10.22) writes it back with PATCH /api/profile and replaces
 // the kept copy. Sample mode (`?mock=1`) reads and changes a copy of src/mock.ts.
+import { forgetAgeBand } from "./age.ts";
 import { api } from "../api.ts";
 import { setMuted } from "../lib/sound.ts";
 import * as sample from "../mock.ts";
@@ -101,6 +102,7 @@ function zoneChanged() {
 /** Forget the kept copy (sign-out, account deleted). */
 export function forgetProfile() {
   cached = null;
+  forgetAgeBand();
 }
 
 /** Reads the mute switch once so the sounds know it (called by the app shell). */

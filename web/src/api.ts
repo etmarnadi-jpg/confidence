@@ -104,6 +104,8 @@ export function mapFailure(status: number, body: ErrorBody | null, mode: Mode, o
   if (status === 0) return { kind: "offline" };
   if (status === 401) return mode === "probe" ? { kind: "signed_out" } : { kind: "signin" };
   if (status === 403 && code === "age_required") return { kind: "age" };
+  // Final fixes 2/5: 13 to 17, photos of the person are off ("Photo scans of you open at 18.").
+  if (status === 403 && code === "photos_18") return { kind: "note", text: message || "Photo scans of you open at 18." };
   if (status === 403 && code === "forbidden") return mode === "action" ? { kind: "note", text: message } : { kind: "notfound" };
   if (status === 429 && code === "rate_limited") {
     const n = Math.max(1, Math.ceil(Number(body?.retry_after_seconds ?? 60)));

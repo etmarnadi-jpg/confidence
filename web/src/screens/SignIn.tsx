@@ -8,6 +8,7 @@
 // Part D (26 Sep 2026): the small Aivorlabs mark at the foot of the left tile (email and
 // code steps); failures in the error style, not the accent green.
 import { forgetProfile } from "../data/profile";
+import { NewHere } from "../components/AgeQuestion";
 import { useEffect, useState } from "preact/hooks";
 import { ApiFailure, failureOf, sessionHint } from "../api";
 import { AivorMark } from "../components/AivorMark";
@@ -167,6 +168,8 @@ export function SignIn() {
                 <Note text={note} err={bad} />
               </>
             )}
+            {/* Final fixes 2/5 (Ethan): an unknown email is told how to sign up. */}
+            <NewHere />
             <p class="avm-line">
               <AivorMark kind="small" />
             </p>

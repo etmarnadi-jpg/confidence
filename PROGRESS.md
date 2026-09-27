@@ -1,5 +1,21 @@
 # PROGRESS: the Confidence app
 
+## Final fixes part 2: ages 13 and up, and the quiz notice (27 September 2026, builder; not deployed)
+
+Ethan's two decisions of 27 Sep 2026, in one commit, `Final fixes 2/5: ages 13 and up, photos of the person off under 18, quiz notice`.
+Checked on the local copy only (nothing sent to the Cloudflare test site or live). **Migration `0014_age_band.sql` must be applied to the test and live D1 before this Worker is published** (`npm run migrate:test`, `npm run migrate`).
+
+| Change | What changed | Checked by |
+|---|---|---|
+| Question 1 | "How old are you?" with "Under 13", "13 to 17", "18 or older" (`age_band`, `src/seed/quiz.json`; labels in web `quiz.ts`). An older `age_18: true` (saved, or in a browser mid-quiz) still reads as 18 or older. | unit `final-fixes-2`, web `final-fixes-2` |
+| Under 13 | The quiz stops at question 1 with the kind stop screen ("Confidence is for ages 13 and up."); the answers, the age and the invite are dropped from the browser; no code is asked for. The server refuses `under_13` in answers (on the code, and PUT answers) and in confirm-age. On `/age` and the signed-in `/start/account`, "Under 13" deletes the account the sign-in just made (`DELETE /api/account`) and shows the stop screen. | unit, e2e `final-fixes-2` (quiz stop, and `/age` deleting the account) |
+| Age band on the account | `users.age_band` ('13_17' or '18_plus'); existing confirmed accounts set to '18_plus' (and a NULL band reads as 18 or older). `POST /api/auth/confirm-age { age_band }`; the older `{ confirmed: true }` = 18 or older; the first answer stays. `GET /api/auth/me` has `user.age_band`. The gate `age_required` opens for either band. | unit |
+| Asked one time only (R1-16 kept) | `/age` and the signed-in `/start/account` ask the same three-answer question (no more "I am 18 or older." tick), only when neither the account nor the quiz gave it. | e2e (no age question on the email step; no `/age` after the code for a quiz sign-up) |
+| 13 to 17: photos of the person off | Server: `POST /api/coach/scan/physique`, `/scan/posture`, `/scan/outfit` and `/api/progress-photos` answer 403 `photos_18` ("Photo scans of you open at 18.") before reading the photo. App: Coach lists four tools with that line, the three scan screens show only that line, Train's progress photos show only that line. Food and ingredient photos and everything typed stay on. `src/prompts/moderation.ts` unchanged. | unit (all four refused, food not, adult not), e2e (13 to 17 in the app) |
+| Terms and Privacy | Terms 1: "You must be 13 or older. If you are under 18, a parent or guardian must agree to these terms."; Terms 4 and Privacy: for 13 to 17 no photos of the person are taken or kept (`src/routes/legal.ts`, the sample copy in web `mock.ts`). | unit |
+| The quiz notice | "New here? Take the quiz to sign up." linking to `/start`, on `/signin` (email and code steps) and on question 1 when an unknown email signed in without the quiz. | e2e |
+| Tests and docs | e2e helpers (`flow.ts`, `fix-round.spec.ts`, `fix-round-1.spec.ts`, `phase-c-screens.spec.ts`) answer the new question; `API.md` regenerated (`photos_18`, the confirm-age body). | e2e `fix-round-1`, `final-fixes-1`, `fix-round` all pass on the local copy |
+
 ## Final fixes part 1: Today (27 September 2026, builder; not deployed)
 
 The Today screen's five findings from `BUGHUNT-2026-09-27-round-2.md`, all in one commit,

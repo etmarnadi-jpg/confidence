@@ -1,6 +1,6 @@
 // "Save the plan" (FULL-BUILD-SPEC §1.5). Runs on `/?signed_in=1` and from the
 // signed-in variant of /start/account:
-//   (1) age not confirmed: POST /api/auth/confirm-age when age_ticked is set,
+//   (1) age not confirmed: POST /api/auth/confirm-age { age_band } when the age answer is kept (localStorage.age_band or quiz question 1),
 //       otherwise show /age first and continue here afterwards;
 //   (2) PATCH /api/profile { timezone, units } before the plan, so its dates are right;
 //   (3) the server has no answers but pending_quiz exists: PUT /api/quiz/answers;
@@ -8,11 +8,11 @@
 //   (5) no username yet: PATCH /api/profile { username } from the quiz name, up to
 //       3 tries on 409 username_taken;
 //   (6) → /app. Neither answers nor pending_quiz → /start. Then pending_quiz and
-//       age_ticked are cleared.
+//       age_band are cleared.
 import { api, ApiFailure } from "../api.ts";
 import { isMock } from "../data/mode.ts";
 import type { Me, Profile } from "../data/types.ts";
-import { ageTicked, clearOnboarding, makeUsername, readPending, writeInvite, type Answers } from "../quiz.ts";
+import { ageBand, clearOnboarding, makeUsername, markNewHere, readPending, writeInvite, type Answers } from "../quiz.ts";
 import { isSafePath } from "../router.ts";
 import { defaultUnits } from "../units.ts";
 
@@ -74,16 +74,21 @@ export async function saveThePlan(me: Me, from: string, onStep: (s: SaveStep) =>
     return { go: takeReturnTo() };
   }
   const pending: Answers | null = readPending();
-  if (!me.onboarding.has_answers && !pending) return { go: "/start" };
+  if (!me.onboarding.has_answers && !pending) {
+    // An unknown email signed in without the quiz: question 1 says "New here? ..." (final fixes 2/5).
+    markNewHere(true);
+    return { go: "/start" };
+  }
 
-  // (1) 18+.
+  // (1) The age band (final fixes 2/5: 13 to 17, or 18 or older), asked one time only.
   if (!me.user.age_confirmed) {
-    if (!ageTicked()) {
+    const band = ageBand();
+    if (!band) {
       continueAfterAge(from);
       return { go: "/age" };
     }
     onStep("age");
-    await api.post("/api/auth/confirm-age", { confirmed: true }, { mode: "action" });
+    await api.post("/api/auth/confirm-age", { age_band: band }, { mode: "action" });
   }
 
   // (2) Time zone and units, before the plan.
