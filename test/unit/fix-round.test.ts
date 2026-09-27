@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { rebuildStreak, EMPTY_STREAK, type StreakState } from "../../src/lib/xp.ts";
 import { APP_DIR } from "../../ops/route-table.ts";
+import { fakeD1 } from "./fake-d1.ts";
 
 // The modules that import without file extensions (Worker style) are bundled first.
 const outfile = join(APP_DIR, "log", "fix-round.bundle.mjs");
@@ -77,27 +78,21 @@ test("BH-40: the in-memory bucket takes a size: 240 a minute per user, 120 per I
   assert.equal(m.takeToken("u:TEST", t0 + 1000, 240).ok, true);
 });
 
-test("BH-12: 3 sign-in emails per address in a fixed 15-minute window", async () => {
-  const rows = new Map<string, { count: number; window_start: string }>();
-  const db = {
-    prepare: (_sql: string) => ({
-      bind: (key: string, ws: string) => ({
-        first: async () => {
-          const cur = rows.get(key);
-          const next = cur && cur.window_start === ws ? { count: cur.count + 1, window_start: ws } : { count: 1, window_start: ws };
-          rows.set(key, next);
-          return { count: next.count };
-        },
-      }),
-    }),
-  };
-  const t0 = Date.parse("2026-09-24T10:02:00Z");
+test("BH-12 / R1-10: 3 sign-in emails per address in ANY 15 minutes (sliding, not fixed windows)", async () => {
+  // Fix round 1 (R1-10): this test used to allow a 4th email 13 minutes after 3 (a new fixed
+  // window), which locked in 6 emails in 22 seconds across a window edge.
+  const { d1 } = fakeD1(APP_DIR);
+  const at = (s: string) => Date.parse(`2026-09-24T${s}Z`);
   const got = [];
-  for (let i = 0; i < 4; i++) got.push(await m.takeEmailLink(db, "abc", t0));
-  assert.deepEqual(got.map((g) => g.ok), [true, true, true, false]);
-  assert.equal(got[3].retryAfter, 13 * 60);
-  assert.equal((await m.takeEmailLink(db, "other", t0)).ok, true);
-  assert.equal((await m.takeEmailLink(db, "abc", Date.parse("2026-09-24T10:15:00Z"))).ok, true, "a new window");
+  for (const t of ["10:14:47", "10:14:50", "10:14:53", "10:14:57", "10:15:03", "10:15:12"]) got.push(await m.takeEmailLink(d1, "abc", at(t)));
+  assert.deepEqual(got.map((g) => g.ok), [true, true, true, false, false, false], "3 before the old :15 edge, none after it");
+  assert.equal(got[3].retryAfter, 15 * 60 - 10, "until the first of the three is 15 minutes old");
+  assert.equal(got[5].retryAfter, 15 * 60 - 25);
+  assert.equal((await m.takeEmailLink(d1, "other", at("10:14:57"))).ok, true, "another address has its own three");
+  assert.equal((await m.takeEmailLink(d1, "ab", at("10:14:58"))).ok, true, "a hash that is a prefix of another is its own address");
+  assert.equal((await m.takeEmailLink(d1, "abc", at("10:29:46"))).ok, false, "14:59 after the first: still 3 in the window");
+  assert.equal((await m.takeEmailLink(d1, "abc", at("10:29:48"))).ok, true, "15 minutes after the first: one more");
+  assert.equal((await m.takeEmailLink(d1, "abc", at("10:29:49"))).ok, false);
   assert.equal(m.EMAIL_LINKS.max, 3);
 });
 

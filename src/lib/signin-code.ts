@@ -2,6 +2,7 @@
 // emailed 6-digit sign-in code. Routes: src/routes/auth.ts (POST /api/auth/code,
 // POST /api/auth/code/verify). Mail: sendSignInCode in src/lib/email.ts.
 import { safeEqual, sha256Hex } from "./crypto";
+import { MAIL_DAY, type MailCaps } from "./ratelimit";
 
 export const CODE_RULES = {
   digits: 6,
@@ -47,9 +48,25 @@ export type TestKnobs = {
   resendAfterS: number;
   /** Count this send toward BH-12 like a real email (x-test-count-email: 1). */
   countEmail: boolean;
+  /**
+   * R1-2: the day's email allowance this send counts against, or null (not counted). Real
+   * sends: the real caps. A test request is counted only with `x-test-mail-caps:
+   * "<name> <perDay> <perIp>"`, in counters of its own name, so a suite run can prove the
+   * caps with small numbers and never touch the real counts or another run's.
+   */
+  mailCaps: MailCaps | null;
 };
 
-export const REAL_KNOBS: TestKnobs = { ttlS: CODE_RULES.ttlMinutes * 60, resendAfterS: CODE_RULES.resendAfterS, countEmail: true };
+export const REAL_CAPS: MailCaps = { ns: "", perDay: MAIL_DAY.perDay, perIp: MAIL_DAY.perIp };
+
+export const REAL_KNOBS: TestKnobs = { ttlS: CODE_RULES.ttlMinutes * 60, resendAfterS: CODE_RULES.resendAfterS, countEmail: true, mailCaps: REAL_CAPS };
+
+/** "run42 3 2" → { ns: "t:run42:", perDay: 3, perIp: 2 }; anything else → null. */
+export function testMailCaps(v: string | null): MailCaps | null {
+  const m = v?.trim().match(/^([A-Za-z0-9_-]{1,40}) (\d{1,3}) (\d{1,3})$/);
+  if (!m) return null;
+  return { ns: `t:${m[1]}:`, perDay: Number(m[2]), perIp: Number(m[3]) };
+}
 
 function intIn(v: string | null, lo: number, hi: number, dflt: number): number {
   if (v === null || !/^\d{1,4}$/.test(v.trim())) return dflt;
@@ -68,6 +85,7 @@ export function knobsFor(test: boolean, headers: { get(name: string): string | n
     ttlS: intIn(headers.get("x-test-code-ttl"), 0, REAL_KNOBS.ttlS, REAL_KNOBS.ttlS),
     resendAfterS: intIn(headers.get("x-test-resend-after"), 0, REAL_KNOBS.resendAfterS, REAL_KNOBS.resendAfterS),
     countEmail: headers.get("x-test-count-email") === "1",
+    mailCaps: testMailCaps(headers.get("x-test-mail-caps")),
   };
 }
 

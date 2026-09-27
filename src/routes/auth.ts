@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { hashPassword, hmacHex, safeEqual, verifyPassword } from "../lib/crypto";
-import { takeEmailLink } from "../lib/ratelimit";
+import { countWrongCode, noteGmailLeft, takeEmailLink, takeMailDay, WRONG_CODES_PER_DAY, secondsToUtcMidnight, wrongCodesToday } from "../lib/ratelimit";
 import { sendSignInCode } from "../lib/email";
 import { CODE_RULES, codeHash, isTestRequest, knobsFor, newCode, resendWait } from "../lib/signin-code";
 import { ApiError, fail } from "../lib/errors";
@@ -64,13 +64,34 @@ auth.post("/api/auth/code", async (c) => {
   const wait = resendWait(last?.sent_at, knobs.resendAfterS, now);
   if (wait > 0) return tooSoon(wait);
 
-  // BH-12: at most 3 sign-in emails per address in 15 minutes (a test code that comes
-  // back in the body sends no mail and is not counted, unless x-test-count-email: 1).
+  // BH-12: at most 3 sign-in emails per address in any 15 minutes (R1-10: a sliding window;
+  // a test code that comes back in the body sends no mail and is not counted, unless
+  // x-test-count-email: 1).
   if (knobs.countEmail) {
     const lim = await takeEmailLink(env.DB, (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32), now);
     if (!lim.ok) {
       const res = fail(c, "rate_limited", "Too many sign-in emails to this address. Wait a few minutes and try again.", { retry_after_seconds: lim.retryAfter, reason: "email_limit" });
       res.headers.set("Retry-After", String(lim.retryAfter));
+      return res;
+    }
+  }
+
+  // R1-2: the day's sign-in emails, from this connection and for the whole app (the Gmail
+  // script may send 100 a day; one person must not use them up for everyone). Plain words,
+  // and no "slow down" wait on the page: the answer is "tomorrow".
+  // The test Worker sends no mail at all: there only a test request that asks for it
+  // (x-test-mail-caps) is counted, in counters of its own; the live Worker counts every send.
+  const mailCaps = env.TEST_MAGIC_BYPASS && !test ? null : knobs.mailCaps;
+  if (mailCaps) {
+    const day = await takeMailDay(env.DB, c.req.header("cf-connecting-ip") ?? "unknown", mailCaps, now);
+    if (!day.ok) {
+      console.log(JSON.stringify({ sign_in_code: "day_limit", reason: day.reason }));
+      const text =
+        day.reason === "connection"
+          ? "Too many sign-in emails from this connection today. Try again tomorrow."
+          : "We have sent all the sign-in emails we can for today. Try again tomorrow.";
+      const res = fail(c, "email_day_limit", text, { retry_after_seconds: day.retryAfter, reason: day.reason });
+      res.headers.set("Retry-After", String(day.retryAfter));
       return res;
     }
   }
@@ -107,6 +128,8 @@ auth.post("/api/auth/code", async (c) => {
   if (test) return c.json({ ...answer, code });
 
   const sent = await sendSignInCode(env, input.email, code);
+  // R1-2: the Gmail script's own count of what it may still send today wins over ours.
+  if (sent.ok && sent.left !== undefined && mailCaps) await noteGmailLeft(env.DB, sent.left, mailCaps, now);
   if (!sent.ok && !sent.skipped) {
     // Nothing arrived: lift the 60 s wait so the person can ask again at once (the row and
     // the answers it carries stay; nobody knows this code).
@@ -140,6 +163,16 @@ auth.post("/api/auth/code/verify", async (c) => {
   const expired = () => fail(c, "code_expired", "That code has expired. Send a new one.");
   const usedUp = () => fail(c, "code_used_up", "Too many wrong tries. Send a new code.", { tries_left: 0 });
 
+  // R1-11: at most 20 wrong codes per address a day, across every code sent to it; then
+  // no code is checked for that address until 00:00 UTC.
+  const who = (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32);
+  if ((await wrongCodesToday(env.DB, who)) >= WRONG_CODES_PER_DAY) {
+    const wait = secondsToUtcMidnight(Date.now());
+    const res = fail(c, "code_locked", "Too many wrong codes for this address today. Try again tomorrow.", { retry_after_seconds: wait });
+    res.headers.set("Retry-After", String(wait));
+    return res;
+  }
+
   const hash = await codeHash(env.CODE_PEPPER, input.email, input.code);
   const row = await env.DB.prepare("SELECT code_hash, attempts, expires_at FROM sign_in_codes WHERE email = ?")
     .bind(input.email)
@@ -148,6 +181,7 @@ auth.post("/api/auth/code/verify", async (c) => {
   if (row.attempts >= CODE_RULES.maxTries) return usedUp();
 
   if (!safeEqual(hash, row.code_hash)) {
+    await countWrongCode(env.DB, who);
     // Counted on this code only (a new code sent meanwhile starts from 0).
     const r = await env.DB.prepare(
       `UPDATE sign_in_codes SET attempts = attempts + 1

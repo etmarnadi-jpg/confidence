@@ -99,11 +99,12 @@ test("Part A: isTestRequest is false on a Worker without TEST_MAGIC_BYPASS, what
 
 test("Part A: a real request always gets the real rules (15 min, 60 s, counted), whatever x-test-* headers it sends", () => {
   const h = new Headers({ "x-test-code-ttl": "0", "x-test-resend-after": "0", "x-test-count-email": "0" });
-  assert.deepEqual(m.knobsFor(false, h), { ttlS: 900, resendAfterS: 60, countEmail: true });
-  assert.deepEqual(m.REAL_KNOBS, { ttlS: 900, resendAfterS: 60, countEmail: true });
-  assert.deepEqual(m.knobsFor(true, h), { ttlS: 0, resendAfterS: 0, countEmail: false });
-  assert.deepEqual(m.knobsFor(true, new Headers({ "x-test-code-ttl": "99999", "x-test-resend-after": "-1", "x-test-count-email": "1" })), { ttlS: 900, resendAfterS: 60, countEmail: true });
-  assert.deepEqual(m.knobsFor(true, new Headers()), { ttlS: 900, resendAfterS: 60, countEmail: false });
+  // Fix round 1 (R1-2): a real request also counts toward the day's email caps (80 a day, 10 per connection).
+  assert.deepEqual(m.knobsFor(false, h), { ttlS: 900, resendAfterS: 60, countEmail: true, mailCaps: { ns: "", perDay: 80, perIp: 10 } });
+  assert.deepEqual(m.REAL_KNOBS, { ttlS: 900, resendAfterS: 60, countEmail: true, mailCaps: { ns: "", perDay: 80, perIp: 10 } });
+  assert.deepEqual(m.knobsFor(true, h), { ttlS: 0, resendAfterS: 0, countEmail: false, mailCaps: null });
+  assert.deepEqual(m.knobsFor(true, new Headers({ "x-test-code-ttl": "99999", "x-test-resend-after": "-1", "x-test-count-email": "1" })), { ttlS: 900, resendAfterS: 60, countEmail: true, mailCaps: null });
+  assert.deepEqual(m.knobsFor(true, new Headers()), { ttlS: 900, resendAfterS: 60, countEmail: false, mailCaps: null });
 });
 
 test("Part A: live-style Worker: POST /api/auth/code with the bypass header and every x-test-* header → no code in the body, the mail has it, no log has it", async () => {

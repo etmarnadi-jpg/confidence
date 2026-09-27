@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { codeSubject, codeText } from "./signin-code";
 
-export type EmailResult = { ok: true; id?: string } | { ok: false; skipped: boolean; error: string; detail?: string };
+export type EmailResult = { ok: true; id?: string; /** The Gmail script: emails it may still send today (R1-2). */ left?: number } | { ok: false; skipped: boolean; error: string; detail?: string };
 
 /**
  * Send one email through Resend. On a Worker without RESEND_API_KEY (the test
@@ -150,7 +150,7 @@ export async function sendSignInCode(env: Env, to: string, code: string, scriptT
     const viaScript = await sendViaGmailScript(env, to, subject, text, scriptTimeoutMs);
     if (viaScript.ok) {
       console.log(JSON.stringify({ email: "sent", via: "gmail_script", subject: "sign-in code", left: viaScript.left ?? null }));
-      return { ok: true };
+      return viaScript.left !== undefined ? { ok: true, left: viaScript.left } : { ok: true };
     }
     if (!scriptClearlyFailed(viaScript.error)) {
       console.log(JSON.stringify({ email: `gmail_${viaScript.error}`, via: "gmail_script", counted_as: "sent", subject: "sign-in code", fallback: "none" }));

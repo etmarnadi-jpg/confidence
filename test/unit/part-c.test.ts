@@ -146,7 +146,8 @@ test("Part C: both script secrets set → the code goes through the Gmail script
   reset();
   const from = logs.length;
   const r = await m.sendSignInCode({ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, TO, CODE);
-  assert.deepEqual(r, { ok: true });
+  // Fix round 1 (R1-2): the script's own count of what it may still send today comes back.
+  assert.deepEqual(r, { ok: true, left: 97 });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, SCRIPT_URL);
   assert.equal(calls[0].headers["content-type"], "text/plain;charset=utf-8");
@@ -266,7 +267,7 @@ test("Fix 3: a script that answers inside the wait is not cut short (a slow Goog
   }) as typeof fetch;
   try {
     const r = await m.sendSignInCode({ ...base, ...withScript, RESEND_API_KEY: "re_unit" }, TO, CODE, 2000);
-    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(r, { ok: true, left: 97 });
     assert.deepEqual(calls.map((c) => c.url), [SCRIPT_URL]);
   } finally {
     globalThis.fetch = realFetch;

@@ -147,18 +147,127 @@ export function unlockVerdict(cur: number, prev: number, max: number, f: number)
 
 // ---------------------------------------------------------------- per email ("ml", BH-12)
 
-/** Sign-in emails per address: 3 in a fixed 15-minute window, key `ml:<email hash>` in D1. */
+/** Sign-in emails per address: at most 3 in ANY 15 minutes (fix round 1, R1-10: a sliding window). */
 export const EMAIL_LINKS = { max: 3, windowMs: 15 * 60_000 } as const;
 
 /**
- * Counts one sign-in email for `emailHash`. `ok: false` once the window's 3 are used,
- * with the seconds until the window ends.
+ * Counts one sign-in email for `emailHash`: one `rate_limits` row per email sent, key
+ * `ml2:<hash>:<ms>:<random>`, window_start = when it was sent. The row goes in only while
+ * fewer than 3 rows of that address are younger than 15 minutes (one statement, so two
+ * sends at once cannot both squeeze past). BH-12's fixed 15-minute windows let 3 through
+ * just before an edge and 3 more just after (R1-10: 6 in 22 seconds on the test Worker).
+ * `ok: false` with the seconds until the oldest of the three is 15 minutes old.
+ * Fails open (a D1 hiccup must not lock everyone out), logged without the address.
  */
 export async function takeEmailLink(db: D1Database, emailHash: string, now: number = Date.now()): Promise<{ ok: boolean; retryAfter: number }> {
-  const windowStartMs = Math.floor(now / EMAIL_LINKS.windowMs) * EMAIL_LINKS.windowMs;
-  const count = await d1Count(db, `ml:${emailHash}`, windowStartMs);
-  return { ok: count <= EMAIL_LINKS.max, retryAfter: Math.max(1, Math.ceil((windowStartMs + EMAIL_LINKS.windowMs - now) / 1000)) };
+  const from = `ml2:${emailHash}:`;
+  const to = `ml2:${emailHash};`; // ";" sorts right after ":": the key range of this address
+  const since = new Date(now - EMAIL_LINKS.windowMs).toISOString();
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const r = await db
+      .prepare(
+        `INSERT INTO rate_limits (key, count, window_start)
+         SELECT ?1, 1, ?2 WHERE (SELECT COUNT(*) FROM rate_limits WHERE key >= ?3 AND key < ?4 AND window_start > ?5) < ?6`,
+      )
+      .bind(`${from}${now}:${rand}`, new Date(now).toISOString(), from, to, since, EMAIL_LINKS.max)
+      .run();
+    if ((r.meta.changes ?? 0) > 0) return { ok: true, retryAfter: 0 };
+    const oldest = await db
+      .prepare("SELECT MIN(window_start) AS t FROM rate_limits WHERE key >= ? AND key < ? AND window_start > ?")
+      .bind(from, to, since)
+      .first<{ t: string | null }>();
+    const t = oldest?.t ? Date.parse(oldest.t) : now;
+    return { ok: false, retryAfter: Math.max(1, Math.ceil((t + EMAIL_LINKS.windowMs - now) / 1000)) };
+  } catch (err) {
+    console.log(JSON.stringify({ rate_limit_error: String(err instanceof Error ? err.message : err), limit: "email" }));
+    return { ok: true, retryAfter: 0 };
+  }
 }
+
+// ---------------------------------------------------------------- per day (fix round 1, R1-2 and R1-11)
+
+/**
+ * R1-2: sign-in emails a day. The Gmail script may send 100 a day (Google's limit for a
+ * personal Gmail), and one person must not be able to use them all up and lock everyone
+ * else out until the next day. Counted in UTC days in D1 (`rate_limits`, keys `day:...`,
+ * kept 2 days by the hourly clean-up).
+ * - perDay 80: every sign-in email of the whole app, all addresses together. 20 of
+ *   Google's 100 stay spare for Ethan's own check emails and because Google counts a
+ *   rolling 24 hours while this counts UTC days.
+ * - perIp 10: from one connection (IP) in a day. A person needs 1 to 3 (sign up, a new
+ *   code, another device); 10 leaves room for a home or office sharing one IP, and one
+ *   flooding IP can use at most an eighth of the day's emails.
+ * - gmailFloor 20: when the Gmail script says it has 20 or fewer left today, the day is
+ *   treated as full (its own count wins over ours).
+ */
+export const MAIL_DAY = { perDay: 80, perIp: 10, gmailDaily: 100, gmailFloor: 20 } as const;
+
+export type MailCaps = { ns: string; perDay: number; perIp: number };
+
+const DAY_MS = 86_400_000;
+const dayStart = (now: number) => Math.floor(now / DAY_MS) * DAY_MS;
+const toNextDay = (now: number) => Math.max(1, Math.ceil((dayStart(now) + DAY_MS - now) / 1000));
+
+/**
+ * Takes one sign-in email from today's allowance: first the connection's (perIp), then
+ * the whole app's (perDay). `ok: false` says which one is used up, with the seconds until
+ * 00:00 UTC. A refused connection spends none of the app's allowance.
+ */
+export async function takeMailDay(db: D1Database, ip: string, caps: MailCaps, now: number = Date.now()): Promise<{ ok: boolean; reason: "connection" | "all" | null; retryAfter: number }> {
+  const start = dayStart(now);
+  const ipCount = await d1Count(db, `day:mailip:${caps.ns}${ip}`, start);
+  if (ipCount > caps.perIp) return { ok: false, reason: "connection", retryAfter: toNextDay(now) };
+  const all = await d1Count(db, `day:mail:${caps.ns}`, start);
+  if (all > caps.perDay) return { ok: false, reason: "all", retryAfter: toNextDay(now) };
+  return { ok: true, reason: null, retryAfter: 0 };
+}
+
+/**
+ * R1-2: the Gmail script's own count. After a send it says how many it may still send
+ * today; when that is at most gmailFloor, today's count is raised to the cap, so no more
+ * codes go out today (Google would refuse them anyway, and Resend reaches only Ethan).
+ */
+export async function noteGmailLeft(db: D1Database, left: number, caps: MailCaps, now: number = Date.now()): Promise<void> {
+  const used = MAIL_DAY.gmailDaily - left;
+  const floorUsed = MAIL_DAY.gmailDaily - MAIL_DAY.gmailFloor;
+  const count = used >= floorUsed ? caps.perDay : Math.round((used / floorUsed) * caps.perDay);
+  try {
+    await db
+      .prepare("UPDATE rate_limits SET count = MAX(count, ?) WHERE key = ? AND window_start = ?")
+      .bind(count, `day:mail:${caps.ns}`, new Date(dayStart(now)).toISOString())
+      .run();
+  } catch (err) {
+    console.log(JSON.stringify({ rate_limit_error: String(err instanceof Error ? err.message : err), limit: "gmail_left" }));
+  }
+}
+
+/**
+ * R1-11: wrong sign-in codes per address a day, across every code sent to it. 5 tries a
+ * code, a new code every minute and 3 codes in 15 minutes still gave about 1,440 guesses a
+ * day at one account; after 20 wrong tries in a UTC day the address takes no more codes
+ * until 00:00 UTC (the right one included). 20 is far above a person's typing mistakes.
+ */
+export const WRONG_CODES_PER_DAY = 20;
+
+export async function wrongCodesToday(db: D1Database, emailHash: string, now: number = Date.now()): Promise<number> {
+  try {
+    const r = await db
+      .prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?")
+      .bind(`day:wrong:${emailHash}`, new Date(dayStart(now)).toISOString())
+      .first<{ count: number }>();
+    return r?.count ?? 0;
+  } catch (err) {
+    console.log(JSON.stringify({ rate_limit_error: String(err instanceof Error ? err.message : err), limit: "wrong_codes" }));
+    return 0;
+  }
+}
+
+export async function countWrongCode(db: D1Database, emailHash: string, now: number = Date.now()): Promise<number> {
+  return d1Count(db, `day:wrong:${emailHash}`, dayStart(now));
+}
+
+export const secondsToUtcMidnight = toNextDay;
 
 export const rateLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   const path = new URL(c.req.url).pathname;

@@ -24,6 +24,8 @@ const STATUS = {
   photo_limit: 409,
   photo_too_large: 413,
   rate_limited: 429,
+  email_day_limit: 429,
+  code_locked: 429,
   limit_reached: 429,
   busy: 429,
   server_error: 500,

@@ -3447,6 +3447,28 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     }
   }
 
+  section("fix round 1 (R1-2): sign-in emails a day, for the whole app and per connection");
+  {
+    // The test Worker counts a send toward the day's caps only when it asks with
+    // x-test-mail-caps "<name> <perDay> <perIp>" (counters of its own, small caps), so this
+    // never touches another run's counts. The live caps are 80 a day and 10 per IP.
+    await pace("auth", 5);
+    const all = { ...TEST_CODE, "x-test-mail-caps": `r1a${RUN} 2 50` };
+    const st: Res[] = [];
+    for (let i = 0; i < 3; i++) st.push(await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-d${i}@test.invalid` }, headers: all, noPace: true }));
+    check("R1-2: a cap of 2 a day across addresses → 200, 200, then 429 email_day_limit (reason all) with plain words and Retry-After", st[0]!.status === 200 && st[1]!.status === 200 && isErr(st[2]!, 429, "email_day_limit") && st[2]!.json?.error?.reason === "all" && /all the sign-in emails we can for today/.test(st[2]!.json?.error?.message ?? "") && Number(st[2]!.headers.get("retry-after")) > 0 && Number(st[2]!.json?.error?.retry_after_seconds) <= 86_400, st.map((x) => x.json));
+    const one = { ...TEST_CODE, "x-test-mail-caps": `r1b${RUN} 50 1` };
+    const p1 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-e0@test.invalid` }, headers: one, noPace: true });
+    const p2 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-e1@test.invalid` }, headers: one, noPace: true });
+    check("R1-2: a cap of 1 per connection → 200, then 429 email_day_limit (reason connection)", p1.status === 200 && isErr(p2, 429, "email_day_limit") && p2.json?.error?.reason === "connection" && /from this connection today/.test(p2.json?.error?.message ?? ""), [p1.json, p2.json]);
+    try {
+      d1Query(TEST_DB, `DELETE FROM sign_in_codes WHERE email LIKE 'fx-${RUN}-%'`, true);
+      d1Query(TEST_DB, `DELETE FROM rate_limits WHERE key LIKE 'day:mail%:t:r1_${RUN}:%'`, true);
+    } catch (err) {
+      check("test D1: R1-2 rows removed", false, String(err).slice(0, 200));
+    }
+  }
+
   section("fix round (BH-40): the in-memory limit is per user when signed in (240/min), per IP otherwise (120/min)");
   {
     r = await call("GET", "/api/xp", X);
