@@ -1289,12 +1289,17 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
     } catch (err) {
       check("test D1 custom quest progress set", false, String(err).slice(0, 200));
     }
+    // R2-3 (join-week quests sized to the days left): user A joined this week, so on a late day
+    // (a Sunday: 1 day left, targets of 1) an earlier tick may already have finished a quest and
+    // earned "Quest Complete". Then this tick must not earn it a second time.
+    const hadFirstQuest = !!((await call("GET", "/api/badges", A)).json?.items ?? []).find((x: any) => x.key === "first_quest")?.earned_at;
     const t = await call("GET", "/api/plan/today", A);
     const next = [...t.json.slots.morning, ...t.json.slots.afternoon, ...t.json.slots.evening].find((x: any) => x.status === "todo");
     r = await call("POST", `/api/tasks/${next?.id}/complete`, { ...A, body: {} });
     const qa = (r.json?.quests_advanced ?? []).find((q: any) => q.key === custom?.key);
     check("the custom quest completes → xp 150", qa?.completed === true && qa?.xp_awarded === 150, r.json?.quests_advanced);
-    check("…and earns the 'Quest Complete' badge", (r.json?.badges_earned ?? []).some((b: any) => b.key === "first_quest"), r.json?.badges_earned);
+    const earnedNow = (r.json?.badges_earned ?? []).some((b: any) => b.key === "first_quest");
+    check("…and earns the 'Quest Complete' badge (here, or already by a join-week quest, never twice)", hadFirstQuest ? !earnedNow : earnedNow, { hadFirstQuest, earned: r.json?.badges_earned });
     xpAfter = r.json?.xp_total ?? xpAfter;
     r = await call("GET", "/api/quests", A);
     check("GET /api/quests shows it completed", r.json?.items?.find((q: any) => q.key === custom?.key)?.completed_at !== null, r.json?.items);
@@ -1303,7 +1308,11 @@ async function phase2(tokenA: string, cookieB: string, userA: any, userB: any) {
   section("phase 2: XP, rank, streak, badges (§4.7)");
   {
     let r = await call("GET", "/api/xp", A);
-    check("GET /api/xp → total, level, rank_name, motto, next_rank, xp_to_next, pct, ranks[10]", r.status === 200 && r.json?.total === xpAfter && r.json?.level === 1 && r.json?.rank_name === "Rookie" && r.json?.next_rank === "Bronze" && r.json?.xp_to_next === 500 - xpAfter && r.json?.ranks?.length === 10 && typeof r.json?.motto === "string", r.json);
+    // The rank follows the total: join-week quests (R2-3) can finish in the first days, so the
+    // total may already be past Rookie. The current rank is the last one whose min_xp ≤ total.
+    const rk = r.json?.ranks ?? [];
+    const ci = rk.reduce((i: number, x: any, j: number) => (x.min_xp <= xpAfter ? j : i), -1);
+    check("GET /api/xp → total, level, rank_name, motto, next_rank, xp_to_next, pct, ranks[10] (rank from the total)", r.status === 200 && r.json?.total === xpAfter && rk.length === 10 && ci >= 0 && r.json?.level === rk[ci]?.level && r.json?.rank_name === rk[ci]?.name && rk[ci]?.current === true && r.json?.next_rank === rk[ci + 1]?.name && r.json?.xp_to_next === rk[ci + 1]?.min_xp - xpAfter && typeof r.json?.motto === "string", { xpAfter, got: { ...r.json, ranks: undefined } });
     r = await call("GET", "/api/xp/events?limit=2", A);
     const page1 = r.json?.items ?? [];
     check("GET /api/xp/events?limit=2 → 2 items and a next_cursor", r.status === 200 && page1.length === 2 && typeof r.json?.next_cursor === "string", r.json);
@@ -3590,14 +3599,16 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     check("R1-7: 4 focus starts at once → one 201, three 409, one running session", JSON.stringify(starts.map((x) => x.status).sort()) === "[201,409,409,409]" && running.length === 1, { statuses: starts.map((x) => x.status), running: running.length });
     for (const s of running) await call("POST", `/api/focus/sessions/${s.id}/finish`, X);
 
-    // R1-5: tick, untick, plan again (fallback): the task keeps its id and pays no second XP.
+    // R1-5: tick, untick, plan again (fallback): the task keeps its id and is never paid twice.
+    // R2-7 (27 Sep 2026): the untick takes back what the tick paid, so the second tick pays again,
+    // once: after tick, untick, tick the total is what one tick gives.
     const t = allTasks((await call("GET", "/api/plan/today", X)).json).find((x: any) => x.task_key && x.status !== "done");
     const t1 = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
-    await call("POST", `/api/tasks/${t?.id}/uncomplete`, X);
+    const u1 = await call("POST", `/api/tasks/${t?.id}/uncomplete`, X);
     const g1 = await call("POST", "/api/plan/generate", { ...X, body: { fallback: true } });
     const same = allTasks((await call("GET", "/api/plan/today", X)).json).filter((x: any) => x.task_key === t?.task_key);
     const t2 = await call("POST", `/api/tasks/${t?.id}/complete`, { ...X, body: {} });
-    check("R1-5: untick, plan again, tick again → the same task (same id), task XP 0 the second time", !!t && t1.json?.xp_breakdown?.task > 0 && (g1.status === 200 || isErr(g1, 429, "limit_reached")) && same.length === 1 && same[0]?.id === t?.id && t2.status === 200 && t2.json?.xp_breakdown?.task === 0, { first: t1.json?.xp_breakdown, gen: g1.status, same: same.map((x: any) => x.id), second: t2.json?.xp_breakdown });
+    check("R1-5 + R2-7: untick takes the tick's XP back; plan again; tick again → the same task (same id), paid once more, total as after one tick", !!t && t1.json?.xp_breakdown?.task > 0 && u1.status === 200 && u1.json?.xp_taken_back >= t1.json?.xp_breakdown?.task && u1.json?.xp_total === t1.json?.xp_total - u1.json?.xp_taken_back && (g1.status === 200 || isErr(g1, 429, "limit_reached")) && same.length === 1 && same[0]?.id === t?.id && t2.status === 200 && t2.json?.xp_breakdown?.task === t1.json?.xp_breakdown?.task && t2.json?.xp_total === t1.json?.xp_total, { first: t1.json?.xp_breakdown, firstTotal: t1.json?.xp_total, takenBack: u1.json?.xp_taken_back, untickTotal: u1.json?.xp_total, gen: g1.status, same: same.map((x: any) => x.id), second: t2.json?.xp_breakdown, secondTotal: t2.json?.xp_total });
 
     // R1-6: the day's plan change is used; a new time zone gives no fresh one.
     const tz0 = prof?.timezone ?? "America/Los_Angeles";

@@ -60,6 +60,14 @@ made before this change keep their targets.
 **Before the next deploy:** migration 0013 must be applied to the test and live D1 (the release step does this).
 The remote API suite (`test/api.test.ts`, phase 2 section) now expects the untick to take the XP back.
 
+**Fix (27 Sep 2026): the 3 failing API suite checks.** The product was right; the checks tested the old rules.
+On a late day of the join week (the run was a Sunday: 1 day left, quest targets of 1) the first ticks already
+finish quests, so "Quest Complete" can come before the custom quest and the total can pass Rookie. The badge
+check now accepts "earned here, or earlier, never twice"; the `GET /api/xp` check reads the rank from the total
+and the `ranks` list. R1-5 now checks the R2-7 rule: the untick takes back what the tick paid, the second tick
+pays once more, and the total ends as after one tick. Local suite (`--local --no-write`): **800 passed, 0 failed,
+3 skipped**; unit 160 tests, 159 pass, 0 fail, 1 skipped; web 139 pass, 0 fail.
+
 ## Release 2 (local test run): the calendar and fix round 1 (LIVE, 27 September 2026, builder)
 
 **Result: live.** The full run was green on a local copy on the Spark, the three new specs were green on
