@@ -51,21 +51,24 @@ export type TestKnobs = {
   /**
    * R1-2: the day's email allowance this send counts against, or null (not counted). Real
    * sends: the real caps. A test request is counted only with `x-test-mail-caps:
-   * "<name> <perDay> <perIp>"`, in counters of its own name, so a suite run can prove the
+   * "<name> <perDay> <perIp> [<perIpHour>]"`, in counters of its own name, so a suite run can prove the
    * caps with small numbers and never touch the real counts or another run's.
    */
   mailCaps: MailCaps | null;
 };
 
-export const REAL_CAPS: MailCaps = { ns: "", perDay: MAIL_DAY.perDay, perIp: MAIL_DAY.perIp };
+export const REAL_CAPS: MailCaps = { ns: "", perDay: MAIL_DAY.perDay, perIp: MAIL_DAY.perIp, perIpHour: MAIL_DAY.perIpHour };
 
 export const REAL_KNOBS: TestKnobs = { ttlS: CODE_RULES.ttlMinutes * 60, resendAfterS: CODE_RULES.resendAfterS, countEmail: true, mailCaps: REAL_CAPS };
 
-/** "run42 3 2" → { ns: "t:run42:", perDay: 3, perIp: 2 }; anything else → null. */
+/**
+ * "run42 3 2" → { ns: "t:run42:", perDay: 3, perIp: 2, perIpHour: 4 (the real one) };
+ * "run42 3 2 1" sets perIpHour to 1 (R2-4); anything else → null.
+ */
 export function testMailCaps(v: string | null): MailCaps | null {
-  const m = v?.trim().match(/^([A-Za-z0-9_-]{1,40}) (\d{1,3}) (\d{1,3})$/);
+  const m = v?.trim().match(/^([A-Za-z0-9_-]{1,40}) (\d{1,3}) (\d{1,3})(?: (\d{1,3}))?$/);
   if (!m) return null;
-  return { ns: `t:${m[1]}:`, perDay: Number(m[2]), perIp: Number(m[3]) };
+  return { ns: `t:${m[1]}:`, perDay: Number(m[2]), perIp: Number(m[3]), perIpHour: m[4] === undefined ? MAIL_DAY.perIpHour : Number(m[4]) };
 }
 
 function intIn(v: string | null, lo: number, hi: number, dflt: number): number {

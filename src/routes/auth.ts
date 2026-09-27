@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAuth } from "../lib/auth";
 import { hashPassword, hmacHex, safeEqual, verifyPassword } from "../lib/crypto";
-import { countWrongCode, noteGmailLeft, takeEmailLink, takeMailDay, WRONG_CODES_PER_DAY, secondsToUtcMidnight, wrongCodesToday } from "../lib/ratelimit";
+import { countWrongCode, inMinutes, noteGmailLeft, takeEmailLink, takeMailDay, wrongCodePause } from "../lib/ratelimit";
 import { sendSignInCode } from "../lib/email";
 import { CODE_RULES, codeHash, isTestRequest, knobsFor, newCode, resendWait } from "../lib/signin-code";
 import { ApiError, fail } from "../lib/errors";
@@ -28,6 +28,16 @@ const inviteCode = z
 /** A code that can still be used: exists, not switched off, not expired, not used up. */
 const VALID_CODE_SQL = `code = ? AND disabled = 0 AND (max_uses IS NULL OR uses < max_uses)
                         AND (expires_at IS NULL OR expires_at > ?)`;
+
+/** R2-5: the email's key in the wrong-code count (and BH-12's): a keyed hash, never the address. */
+const emailKey = async (secret: string, address: string) => (await hmacHex(secret, `ml-email:${address}`)).slice(0, 32);
+
+/** R2-5: 429 code_locked while an address is paused after 20 wrong codes, saying when to try again. */
+function pausedAnswer(c: Parameters<typeof fail>[0], retryAfter: number) {
+  const res = fail(c, "code_locked", `Too many wrong codes for this address. Try again ${inMinutes(retryAfter)}.`, { retry_after_seconds: retryAfter, reason: "wrong_codes" });
+  res.headers.set("Retry-After", String(retryAfter));
+  return res;
+}
 
 // Part A (26 Sep 2026): sign in with an emailed 6-digit code. It replaced the magic link
 // (its two routes are gone; the old code is in attic/sign-in-link-2026-09-26/). A link
@@ -60,6 +70,12 @@ auth.post("/api/auth/code", async (c) => {
     return res;
   };
 
+  // R2-5: an address paused after 20 wrong codes gets no new code (and no email) until the
+  // hour is over; checked first, so a paused address spends none of the allowances below.
+  const who = await emailKey(env.SESSION_SECRET, input.email);
+  const pause = await wrongCodePause(env.DB, who, now);
+  if (pause.paused) return pausedAnswer(c, pause.retryAfter);
+
   // 60 s between two codes (checked before BH-12, so a double tap spends no email).
   const last = await env.DB.prepare("SELECT sent_at FROM sign_in_codes WHERE email = ?").bind(input.email).first<{ sent_at: string }>();
   const wait = resendWait(last?.sent_at, knobs.resendAfterS, now);
@@ -69,7 +85,7 @@ auth.post("/api/auth/code", async (c) => {
   // a test code that comes back in the body sends no mail and is not counted, unless
   // x-test-count-email: 1).
   if (knobs.countEmail) {
-    const lim = await takeEmailLink(env.DB, (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32), now);
+    const lim = await takeEmailLink(env.DB, who, now);
     if (!lim.ok) {
       const res = fail(c, "rate_limited", "Too many sign-in emails to this address. Wait a few minutes and try again.", { retry_after_seconds: lim.retryAfter, reason: "email_limit" });
       res.headers.set("Retry-After", String(lim.retryAfter));
@@ -78,8 +94,9 @@ auth.post("/api/auth/code", async (c) => {
   }
 
   // R1-2: the day's sign-in emails, from this connection and for the whole app (the Gmail
-  // script may send 100 a day; one person must not use them up for everyone). Plain words,
-  // and no "slow down" wait on the page: the answer is "tomorrow".
+  // script may send 100 a day; one person must not use them up for everyone). R2-4: and
+  // at most 4 an hour from one connection. Plain words that say when to try again, and no
+  // "slow down" wait on the page.
   // The test Worker sends no mail at all: there only a test request that asks for it
   // (x-test-mail-caps) is counted, in counters of its own; the live Worker counts every send.
   const mailCaps = env.TEST_MAGIC_BYPASS && !test ? null : knobs.mailCaps;
@@ -88,9 +105,11 @@ auth.post("/api/auth/code", async (c) => {
     if (!day.ok) {
       console.log(JSON.stringify({ sign_in_code: "day_limit", reason: day.reason }));
       const text =
-        day.reason === "connection"
-          ? "Too many sign-in emails from this connection today. Try again tomorrow."
-          : "We have sent all the sign-in emails we can for today. Try again tomorrow.";
+        day.reason === "connection_hour"
+          ? `Too many sign-in emails from this connection this hour. Try again ${inMinutes(day.retryAfter)}.`
+          : day.reason === "connection"
+            ? "Too many sign-in emails from this connection today. Try again tomorrow."
+            : "We have sent all the sign-in emails we can for today. Try again tomorrow.";
       const res = fail(c, "email_day_limit", text, { retry_after_seconds: day.retryAfter, reason: day.reason });
       res.headers.set("Retry-After", String(day.retryAfter));
       return res;
@@ -164,15 +183,11 @@ auth.post("/api/auth/code/verify", async (c) => {
   const expired = () => fail(c, "code_expired", "That code has expired. Send a new one.");
   const usedUp = () => fail(c, "code_used_up", "Too many wrong tries. Send a new code.", { tries_left: 0 });
 
-  // R1-11: at most 20 wrong codes per address a day, across every code sent to it; then
-  // no code is checked for that address until 00:00 UTC.
-  const who = (await hmacHex(env.SESSION_SECRET, `ml-email:${input.email}`)).slice(0, 32);
-  if ((await wrongCodesToday(env.DB, who)) >= WRONG_CODES_PER_DAY) {
-    const wait = secondsToUtcMidnight(Date.now());
-    const res = fail(c, "code_locked", "Too many wrong codes for this address today. Try again tomorrow.", { retry_after_seconds: wait });
-    res.headers.set("Retry-After", String(wait));
-    return res;
-  }
+  // R1-11 / R2-5: after 20 wrong codes for an address (across every code sent to it) no
+  // code is checked for 1 hour, the right one included; then the count starts again.
+  const who = await emailKey(env.SESSION_SECRET, input.email);
+  const pause = await wrongCodePause(env.DB, who);
+  if (pause.paused) return pausedAnswer(c, pause.retryAfter);
 
   const hash = await codeHash(env.CODE_PEPPER, input.email, input.code);
   const row = await env.DB.prepare("SELECT code_hash, attempts, expires_at FROM sign_in_codes WHERE email = ?")

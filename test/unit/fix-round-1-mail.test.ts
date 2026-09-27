@@ -3,7 +3,7 @@
 // (test/api.test.ts, "fix round 1") checks the same on the test Worker where it can.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ADMIN, APP_DIR, count, fakeD1, liveEnv, load, req, script, signUp, testEnv } from "./fix-round-1-harness.ts";
+import { ADMIN, APP_DIR, clock, count, fakeD1, liveEnv, load, req, script, signUp, testEnv } from "./fix-round-1-harness.ts";
 
 const m = await load("fix-round-1-mail");
 
@@ -14,8 +14,12 @@ test("R1-2: live-shaped Worker: 120 sends from 12 connections → 80 go out, the
   script.left = (n) => 100 - n;
   const tally: Record<string, number> = {};
   let refused: any = null;
+  // R2-4: at most 4 an hour per connection, so the 12 connections take turns over 3 hours
+  // (48 an hour), each still sending its 10 of the day.
+  const day0 = Math.floor(Date.now() / 86_400_000) * 86_400_000;
   for (let i = 0; i < 120; i++) {
-    const r = await req(m, env, "POST", "/api/auth/code", { body: { email: `stranger${i}@example.com` }, ip: `203.0.113.${Math.floor(i / 10)}`, bypass: false });
+    clock.set(day0 + Math.floor(i / 48) * 3_600_000 + 60_000);
+    const r = await req(m, env, "POST", "/api/auth/code", { body: { email: `stranger${i}@example.com` }, ip: `203.0.113.${i % 12}`, bypass: false });
     const k = r.status === 200 ? "200" : `${r.status} ${r.json?.error?.code} ${r.json?.error?.reason}`;
     tally[k] = (tally[k] ?? 0) + 1;
     if (r.status !== 200) refused ??= r;
@@ -34,7 +38,9 @@ test("R1-2: live-shaped Worker: 120 sends from 12 connections → 80 go out, the
   const one: number[] = [];
   const reasons: string[] = [];
   for (let i = 0; i < 11; i++) {
-    // Spread over minutes by hand: the `auth` bucket (10 a minute per IP) is not what is tested here.
+    // Spread over hours (R2-4: 4 an hour per connection) and minutes: the `auth` bucket and
+    // the hourly cap are not what is tested here.
+    clock.set(day0 + Math.floor(i / 4) * 3_600_000 + 60_000);
     db2.prepare("DELETE FROM rate_limits WHERE key LIKE 'auth:%'").run();
     const r = await req(m, env2, "POST", "/api/auth/code", { body: { email: `single${i}@example.com` }, ip: "198.51.100.7", bypass: false });
     one.push(r.status);
@@ -55,6 +61,7 @@ test("R1-2: live-shaped Worker: 120 sends from 12 connections → 80 go out, the
   assert.equal(after.json.error.code, "email_day_limit");
   assert.equal(script.calls, 1);
   script.left = (n) => 100 - n;
+  clock.set(null);
 });
 
 test("R1-2: the test Worker counts only sends that ask for it (x-test-mail-caps), in counters of their own", async () => {
@@ -72,10 +79,11 @@ test("R1-2: the test Worker counts only sends that ask for it (x-test-mail-caps)
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'day:mail:t:run1:%'"), 1);
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM rate_limits WHERE key = 'day:mail:'"), 0, "the real counter is untouched");
   // The knobs: a real request always gets the real caps; the header shape is strict.
-  assert.deepEqual(m.knobsFor(false, new Headers({ "x-test-mail-caps": "x 1 1" })).mailCaps, { ns: "", perDay: 80, perIp: 10 });
+  assert.deepEqual(m.knobsFor(false, new Headers({ "x-test-mail-caps": "x 1 1" })).mailCaps, { ns: "", perDay: 80, perIp: 10, perIpHour: 4 });
   assert.equal(m.testMailCaps("bad name 1 1"), null);
   assert.equal(m.testMailCaps("a 1"), null);
-  assert.deepEqual(m.testMailCaps("ab-9 3 2"), { ns: "t:ab-9:", perDay: 3, perIp: 2 });
+  assert.deepEqual(m.testMailCaps("ab-9 3 2"), { ns: "t:ab-9:", perDay: 3, perIp: 2, perIpHour: 4 });
+  assert.deepEqual(m.testMailCaps("ab-9 3 2 1"), { ns: "t:ab-9:", perDay: 3, perIp: 2, perIpHour: 1 });
 });
 
 test("R1-2: the hourly clean-up keeps the day counters (2 days) and still clears the short windows", async () => {
@@ -95,7 +103,7 @@ test("R1-2: the hourly clean-up keeps the day counters (2 days) and still clears
   assert.deepEqual(left, ["day:mail:"]);
 });
 
-test("R1-11: 20 wrong codes a day per address, across codes; then no code is checked until tomorrow", async () => {
+test("R1-11 (as changed by R2-5): 20 wrong codes per address, across codes; then no code is checked and none is sent for an hour", async () => {
   const { d1, db } = fakeD1(APP_DIR);
   const env = testEnv(d1);
   const email = "r1-guess@example.test";
@@ -115,14 +123,16 @@ test("R1-11: 20 wrong codes a day per address, across codes; then no code is che
   }
   assert.equal(wrongs, 20);
   const s = await req(m, env, "POST", "/api/auth/code", { body: { email } });
-  const locked = await req(m, env, "POST", "/api/auth/code/verify", { body: { email, code: s.json.code } });
-  assert.equal(locked.status, 429, "even the right code is not checked after 20 wrong ones today");
+  assert.equal(s.status, 429, "no new code while paused");
+  assert.equal(s.json.error.code, "code_locked");
+  const locked = await req(m, env, "POST", "/api/auth/code/verify", { body: { email, code: right } });
+  assert.equal(locked.status, 429, "even the right code is not checked after 20 wrong ones");
   assert.equal(locked.json.error.code, "code_locked");
-  assert.match(locked.json.error.message, /Too many wrong codes for this address today\. Try again tomorrow\./);
+  assert.match(locked.json.error.message, /Too many wrong codes for this address\. Try again in (an hour|\d+ minutes?)\./);
   assert.ok(Number(locked.headers.get("retry-after")) > 0);
   assert.equal(count(db, "SELECT COUNT(*) AS n FROM users WHERE email = ?", email), 0, "no account was made");
   // Another address is not affected.
   const o = await req(m, env, "POST", "/api/auth/code", { body: { email: "r1-other@example.test" } });
   assert.equal((await req(m, env, "POST", "/api/auth/code/verify", { body: { email: "r1-other@example.test", code: o.json.code } })).status, 200);
-  assert.equal(m.WRONG_CODES_PER_DAY, 20);
+  assert.equal(m.WRONG_CODES.max, 20);
 });

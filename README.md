@@ -201,20 +201,26 @@ Deploy from the app folder: `npm run deploy:test` (builds `web/dist-test`) and `
   `ml2:<hash>:<ms>:<random>`); the `auth` bucket. Rules in `src/lib/signin-code.ts`.
 - **Sign-in emails a day (fix round 1, R1-2, 27 Sep 2026):** Ethan's Gmail script may send 100
   a day, so the Worker sends at most **80 a day for the whole app** (20 spare for his own check
-  emails and because Google counts a rolling 24 hours) and **10 a day per connection (IP)**,
-  counted in UTC days in D1 (`rate_limits` keys `day:mail:` and `day:mailip:<ip>`, kept 2 days
-  by the hourly clean-up). When the script answers that it has 20 or fewer left today, the day
-  is treated as full. Refused: 429 `email_day_limit` (`reason` all / connection) with "We have
-  sent all the sign-in emails we can for today. Try again tomorrow." or "Too many sign-in
-  emails from this connection today. Try again tomorrow."; the page shows those words (no
-  "slow down" wait). `MAIL_DAY` in `src/lib/ratelimit.ts`.
-- **Wrong codes a day (R1-11):** 20 wrong codes per address in a UTC day, across all its codes;
-  then 429 `code_locked` ("Too many wrong codes for this address today. Try again tomorrow.")
-  and no code for that address is checked until 00:00 UTC.
+  emails and because Google counts a rolling 24 hours), **10 a day per connection** and (R2-4)
+  **4 an hour per connection**. A connection is an IPv4 address or an IPv6 /64 block. Counted
+  in D1 (`rate_limits` keys `day:mail:`, `day:mailip:<connection>` per UTC day and
+  `day:mailhr:<connection>` per clock hour, kept 2 days by the hourly clean-up). When the
+  script answers that it has 20 or fewer left today, the day is treated as full. Refused: 429
+  `email_day_limit` (`reason` all / connection / connection_hour) with "We have sent all the
+  sign-in emails we can for today. Try again tomorrow.", "Too many sign-in emails from this
+  connection today. Try again tomorrow." or "Too many sign-in emails from this connection this
+  hour. Try again in N minutes."; the page shows those words (no "slow down" wait). `MAIL_DAY`
+  in `src/lib/ratelimit.ts`.
+- **Wrong codes (R1-11, changed by R2-5):** after 20 wrong codes for an address (across all
+  its codes, counted over at most 24 hours) the address is paused for 1 hour: 429 `code_locked`
+  ("Too many wrong codes for this address. Try again in N minutes.", `reason` wrong_codes on
+  `POST /api/auth/code`) from both the verify and the send route, so no code is checked and
+  no email is sent. After the hour the count starts again from 0. `WRONG_CODES` in
+  `src/lib/ratelimit.ts`.
 - Test Worker only: with `x-test-bypass` equal to `TEST_MAGIC_BYPASS`, the code comes back
   in the body, and `x-test-code-ttl` (0-900 s), `x-test-resend-after` (0-60 s) and
   `x-test-count-email: 1` change the rules for that request; `x-test-mail-caps: "<name>
-  <perDay> <perIp>"` counts the send toward the day's caps in counters of its own (the test
+  <perDay> <perIp> [<perIpHour>]"` counts the send toward the day's caps in counters of its own (the test
   Worker otherwise counts no send toward them: it sends no mail). The live Worker has no
   `TEST_MAGIC_BYPASS`, so it never returns a code and ignores those headers
   (`isTestRequest`, proved by `test/unit/part-a.test.ts`).
@@ -367,7 +373,7 @@ node ops/local.mjs stop         # stops that Worker by its exact PID (and the wo
   (`POST /api/auth/code`, `POST /api/auth/code/verify`, login: 10/min per IP) and the `model` bucket (scans, voice, chat
   messages, recipes, plan generate: 120/min per IP), sign-in emails per address (3 in any
   15 minutes, keys `ml2:<email hash>:…`, BH-12 / R1-10), sign-in emails a day (keys `day:mail…`,
-  R1-2) and wrong codes a day (keys `day:wrong:…`, R1-11). Every other route uses an in-memory token
+  R1-2, R2-4) and wrong codes (keys `day:wrong:…`, R1-11, R2-5). Every other route uses an in-memory token
   bucket per Worker isolate: 240/min per user with a session, 120/min per IP without one
   (BH-40): **best effort** (each isolate counts on its own and forgets when it is recycled),
   no D1 write.

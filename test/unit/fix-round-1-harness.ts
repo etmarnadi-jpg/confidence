@@ -17,7 +17,7 @@ export async function load(name: string): Promise<any> {
     stdin: {
       contents: `export { app } from "./src/app.ts";
         export { addDays, localDate, mondayOf } from "./src/lib/dates.ts";
-        export { MAIL_DAY, WRONG_CODES_PER_DAY, takeMailDay } from "./src/lib/ratelimit.ts";
+        export { MAIL_DAY, WRONG_CODES, takeMailDay, connectionOf, inMinutes } from "./src/lib/ratelimit.ts";
         export { knobsFor, testMailCaps, REAL_KNOBS, codeHash } from "./src/lib/signin-code.ts";
         export { modelFocus, focusShare } from "./src/lib/plan-shape.ts";
         export { joinWeekTarget } from "./src/lib/quest-pick.ts";
@@ -39,6 +39,27 @@ export const PEPPER = "unit-test-pepper-not-a-real-one";
 export const BYPASS = "unit-test-bypass-value";
 export const ADMIN = "unit-test-admin-token";
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} };
+
+/** A fake clock (Date.now and `new Date()`; the app reads both); `clock.set(null)` puts the real one back. */
+const RealDate = Date;
+export const clock = {
+  set(ms: number | null) {
+    if (ms === null) {
+      globalThis.Date = RealDate;
+      return;
+    }
+    class FakeDate extends RealDate {
+      constructor(...a: unknown[]) {
+        if (a.length === 0) super(ms);
+        else super(...(a as [string]));
+      }
+      static now() {
+        return ms as number;
+      }
+    }
+    globalThis.Date = FakeDate as DateConstructor;
+  },
+};
 
 /** The fake Gmail script: how many times it was called, and what it says is left today. */
 export const script = { calls: 0, left: (n: number) => 100 - n };

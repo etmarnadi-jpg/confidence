@@ -1,5 +1,18 @@
 # PROGRESS: the Confidence app
 
+## Final fixes part 3: sign-in limits (R2-4, R2-5) and two text fixes (27 September 2026, builder; not deployed)
+
+| Fix | What changed | Proof |
+|---|---|---|
+| R2-4 | Sign-in emails: at most **4 an hour per connection** on top of 10 a day per connection and **80 a day for the whole app** (kept). A connection is an IPv4 address or an IPv6 /64 block. Refused: 429 `email_day_limit`, reason `connection_hour`, "Too many sign-in emails from this connection this hour. Try again in N minutes."; the refused send spends nothing. 8 connections flooding for an hour now send 32 at most (before: 80). | unit `final-fixes-3.test.ts` (3 tests); API suite R2-4 check (local) |
+| R2-5 | After 20 wrong codes for an address: a **1-hour pause** (was: until 00:00 UTC). While paused, `POST /api/auth/code` answers 429 `code_locked` (reason `wrong_codes`) and **sends no email**, and verify refuses every code; both say "Too many wrong codes for this address. Try again in N minutes." After the hour the count starts at 0; wrong codes older than 24 hours are forgotten. | unit `final-fixes-3.test.ts` (3 tests), `fix-round-1-mail.test.ts` R1-11 updated |
+| FOR-ETHAN.md | "up to 100 a day" → 80 (Google allows 100; the app stops at 80). | read |
+| Privacy | New line: "To stop abuse, the sign-in limits keep your connection's address (IP address) for at most 2 days, to count sign-in emails and tries." (the hourly clean-up deletes `day:` rows after 2 days, the rest after 20 minutes). | unit test reads the page and the clean-up |
+
+Keys: `day:mailhr:<connection>` (per clock hour) is new; `day:wrong:<email hash>` now holds the count and when it began, or when the pause began. No migration. `x-test-mail-caps` takes an optional 4th number (hourly cap). Web: the code step's fallback text for `code_locked` now says "Try again in an hour." README and API.md updated.
+
+Tests: typecheck (server, web) exit 0; unit **160 tests, 159 pass, 0 fail, 1 skipped** (the BACKEND-SPEC skip); web **139 pass, 0 fail**; check-style 0 hits (235 files); API suite on the local copy (`--local --url http://localhost:8799 --no-write`): **797 passed, 3 failed, 3 skipped**. The 3 failures ("Quest Complete" badge, `GET /api/xp`, R1-5 untick) also fail at cc8d0bf without this part (796 passed, 3 failed): not from this part.
+
 ## Final fixes part 2: ages 13 and up, and the quiz notice (27 September 2026, builder; not deployed)
 
 Ethan's two decisions of 27 Sep 2026, in one commit, `Final fixes 2/5: ages 13 and up, photos of the person off under 18, quiz notice`.

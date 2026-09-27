@@ -54,6 +54,8 @@ export const PRIVACY = `# Privacy
 - A hashed session token for each device you sign in on. Passwords, if you set one, are
   stored only as a one-way hash.
 - Sign-in codes are stored only as a one-way hash, for 15 minutes, and deleted when used.
+- To stop abuse, the sign-in limits keep your connection's address (IP address) for at most
+  2 days, to count sign-in emails and tries.
 
 ## Photos
 - **If you are 13 to 17, no photos of you are taken or kept.** Physique, posture and outfit

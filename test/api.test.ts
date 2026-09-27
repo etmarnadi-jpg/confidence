@@ -3525,6 +3525,11 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     const p1 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-e0@test.invalid` }, headers: one, noPace: true });
     const p2 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-e1@test.invalid` }, headers: one, noPace: true });
     check("R1-2: a cap of 1 per connection → 200, then 429 email_day_limit (reason connection)", p1.status === 200 && isErr(p2, 429, "email_day_limit") && p2.json?.error?.reason === "connection" && /from this connection today/.test(p2.json?.error?.message ?? ""), [p1.json, p2.json]);
+    // R2-4 (final fixes 3/5): an hourly cap per connection (live: 4), as a 4th number.
+    const hr = { ...TEST_CODE, "x-test-mail-caps": `r1c${RUN} 50 50 1` };
+    const h1 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-h0@test.invalid` }, headers: hr, noPace: true });
+    const h2 = await call("POST", "/api/auth/code", { body: { email: `fx-${RUN}-h1@test.invalid` }, headers: hr, noPace: true });
+    check("R2-4: a cap of 1 an hour per connection → 200, then 429 email_day_limit (reason connection_hour) that says when to try again", h1.status === 200 && isErr(h2, 429, "email_day_limit") && h2.json?.error?.reason === "connection_hour" && /this hour\. Try again in (an hour|\d+ minutes?)\./.test(h2.json?.error?.message ?? ""), { s1: h1.status, s2: h2.status, err: h2.json?.error });
     try {
       d1Query(TEST_DB, `DELETE FROM sign_in_codes WHERE email LIKE 'fx-${RUN}-%'`, true);
       d1Query(TEST_DB, `DELETE FROM rate_limits WHERE key LIKE 'day:mail%:t:r1_${RUN}:%'`, true);

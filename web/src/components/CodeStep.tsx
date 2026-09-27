@@ -89,7 +89,7 @@ export function CodeStep({ id, email, wait, intro, submit, resend, verify, onDon
       if (kind === "code_used_up" || kind === "code_locked") {
         setDead(true);
         setCode("");
-        setFieldErr(said || (kind === "code_locked" ? "Too many wrong codes for this address today. Try again tomorrow." : "Too many wrong tries. Send a new code."));
+        setFieldErr(said || (kind === "code_locked" ? "Too many wrong codes for this address. Try again in an hour." : "Too many wrong tries. Send a new code."));
       } else if (kind === "code_expired") {
         setFieldErr(said || "That code has expired. Send a new one.");
         setUntil(Date.now());
