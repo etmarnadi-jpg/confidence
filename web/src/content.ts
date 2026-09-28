@@ -211,7 +211,7 @@ export const marketing = {
   bars: { fitness: 78, mindset: 70, social: 64, looks: 59 },
   how: [
     { n: "01", title: "Take the quiz", text: "20 questions, about three minutes: how you feel with people, how you train, sleep and use your phone. Your first score comes from the answers." },
-    { n: "02", title: "Get a daily plan", text: "Three to six small tasks a day, fitted to the minutes you said you have. Each shows its time and its XP." },
+    { n: "02", title: "Get a daily plan", text: "Three to six small tasks a day, fitted to the minutes you said you have. Each shows its XP; open one to see how long it takes." },
     { n: "03", title: "Watch your score change", text: "Every Monday the score is rebuilt from the tasks you did last week. Skip them and it drifts down." },
   ],
   today: TODAY,

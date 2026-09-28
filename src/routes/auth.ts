@@ -272,7 +272,7 @@ auth.post("/api/auth/login", async (c) => {
 
 // GET /api/auth/invite?code=XXXX (fix round 1, R1-14; no session: the landing page asks it
 // for a visitor who opened a friend's `/?invite=` link) → { valid, name }: the first name the
-// code's owner gave, else their username; { valid: false, name: null } for a code that does
+// code's owner gave with their username ("Sam (sam_5943)"), else either one; { valid: false, name: null } for a code that does
 // not work (unknown, switched off, used up, expired, or an admin code with no owner). Never
 // an email address or an id.
 auth.get("/api/auth/invite", async (c) => {
@@ -285,7 +285,10 @@ auth.get("/api/auth/invite", async (c) => {
   )
     .bind(code, nowIso())
     .first<{ name: string | null; username: string | null }>();
-  const name = r?.name?.trim() || r?.username || null;
+  // Release 4 (R2-12): the friends list shows usernames, so the invite names the username too
+  // ("Sam (sam_5943)"), and the new friend recognises the same name in both places.
+  const first = r?.name?.trim() || null;
+  const name = first && r?.username ? `${first} (${r.username})` : first || r?.username || null;
   return c.json({ valid: !!r, name });
 });
 

@@ -34,7 +34,8 @@ test("K: date helpers: week labels, spoken labels, the no-plan line, the range",
   assert.equal(dayAria("2026-09-29", "2026-09-23", { tasks: 0, done: 0 }, false), "Tuesday 29 September, no plan yet");
   assert.equal(dayAria("2026-08-31", "2026-09-23", { tasks: 6, done: 0 }, true), "Monday 31 August, before you joined");
   assert.equal(noPlanLine("2026-09-30", "2026-09-23"), "Next week's plan is made on Monday.");
-  assert.equal(noPlanLine("2026-10-07", "2026-09-23"), "This week's plan is made on Mon 5 Oct.");
+  assert.equal(noPlanLine("2026-10-07", "2026-09-23"), "The plan for 5-11 Oct is made on Mon 5 Oct.");
+  assert.equal(noPlanLine("2026-10-21", "2026-09-23"), "The plan for 19-25 Oct is made on Mon 19 Oct.");
   const b = weekBounds("2026-09-23");
   assert.equal(b.first, addDays("2026-09-21", -364));
   assert.equal(b.last, "2026-10-19");

@@ -250,7 +250,10 @@ test("K: today is live, a future day is planned only, a week with no plan says s
   assert.equal(b.status, 200, b.text);
   assert.equal(b.json.before_joined, true);
   assert.equal(b.json.when, "past");
-  assert.equal(b.json.week.find((d: any) => d.date === today).before_joined, false);
+  assert.equal(b.json.week.find((d: any) => d.date === m.addDays(today, -1)).before_joined, true);
+  // Release 4: on a Monday, yesterday's week ends before today, so today is not in it.
+  const todayRow = b.json.week.find((d: any) => d.date === today);
+  if (todayRow) assert.equal(todayRow.before_joined, false);
 });
 
 test("K: GET /api/plan/day: a bad date or one out of range → 400; no session → 401; no 18+ → 403", async () => {

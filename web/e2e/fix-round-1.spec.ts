@@ -20,14 +20,16 @@ test("Fix round 1: signed out: Sign in easy to find, 404 Home, earlier answers, 
   try {
     const page = await ctx.newPage();
     watch(page, new URL(baseURL!).origin, problems);
-    // /start/account asks as before (signed in, it saves the plan directly); every other page
-    // asks only when the browser was signed in (the session hint).
-    page.on("request", (r) => new URL(r.url()).pathname === "/api/auth/me" && !/\/start\/account$/.test(page.url()) && me.push(page.url()));
+    // Every page, /start/account too since Release 4 (R2-9), asks only when the browser was
+    // signed in (the session hint).
+    page.on("request", (r) => new URL(r.url()).pathname === "/api/auth/me" && me.push(page.url()));
 
     // R1-13: phones: under the hero's buttons, near the top, and in the Menu sheet.
     await page.goto("/");
     const heroIn = page.locator(".hero-in a[href='/signin']");
     await expect(heroIn).toBeVisible();
+    // Release 4 (R2-8): "How it works" promises only what a phone shows (the time is in the task).
+    await expect(page.getByText("Each shows its XP; open one to see how long it takes.")).toHaveCount(1);
     expect((await heroIn.boundingBox())!.y, "near the top of the page, not at its foot").toBeLessThan(844);
     await expect(page.locator("header .hd-signin")).toBeHidden();
     await page.getByRole("button", { name: "Menu" }).click();
@@ -104,7 +106,7 @@ test("Fix round 1: signed in: /signin and /age go on; 404 Go to today; the invit
       const p2 = await other.newPage();
       watch(p2, new URL(baseURL!).origin, problems);
       await p2.goto(`/?invite=${inv.code}`);
-      await expect(p2.locator("#note")).toHaveText("Sam invited you. Take the quiz and you will be friends.");
+      await expect(p2.locator("#note")).toHaveText(/^Sam \([a-z0-9_]+\) invited you\. Take the quiz and you will be friends\.$/); // Release 4 (R2-12)
       await p2.goto("/?invite=NOPE0000");
       await p2.waitForTimeout(1500);
       await expect(p2.locator("#note")).toHaveCount(0);

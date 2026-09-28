@@ -98,9 +98,11 @@ export function dayAria(date: string, today: string, count: DayCount, beforeJoin
   return `${name}, ${count.done} of ${count.tasks} done`;
 }
 
-/** What a future day with no plan says (spec: "Next week's plan is made on Monday."). */
+/** What a future day with no plan says (spec: "Next week's plan is made on Monday.").
+ *  Release 4 (R2-13): a week further ahead names its own dates, not "This week". */
 export function noPlanLine(date: string, today: string): string {
   const m = mondayOf(date);
   if (m === addDays(mondayOf(today), 7)) return "Next week's plan is made on Monday.";
-  return `This week's plan is made on ${midDay(m)}.`;
+  if (m === mondayOf(today)) return `This week's plan is made on ${midDay(m)}.`;
+  return `The plan for ${weekLabel(m)} is made on ${midDay(m)}.`;
 }

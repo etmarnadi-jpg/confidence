@@ -16,7 +16,10 @@ test("R1-14: GET /api/auth/invite?code= names who invited you (their name, else 
   const code = (await req(m, env, "GET", "/api/invite", { token: a.token })).json.code;
   const r = await req(m, env, "GET", `/api/auth/invite?code=${code.toLowerCase()}`, { bypass: false });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { valid: true, name: "Sam" });
+  assert.deepEqual(r.json, { valid: true, name: "Sam (sam_2061)" }); // Release 4 (R2-12): the username the friends list shows
+  db.prepare("UPDATE users SET username = NULL WHERE id = ?").run(a.id);
+  assert.deepEqual((await req(m, env, "GET", `/api/auth/invite?code=${code}`, { bypass: false })).json, { valid: true, name: "Sam" });
+  db.prepare("UPDATE users SET username = 'sam_2061' WHERE id = ?").run(a.id);
   db.prepare("UPDATE profiles SET name = NULL WHERE user_id = ?").run(a.id);
   assert.deepEqual((await req(m, env, "GET", `/api/auth/invite?code=${code}`, { bypass: false })).json, { valid: true, name: "sam_2061" });
   assert.deepEqual((await req(m, env, "GET", "/api/auth/invite?code=NOPE1234", { bypass: false })).json, { valid: false, name: null });

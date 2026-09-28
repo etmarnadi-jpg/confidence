@@ -3587,7 +3587,7 @@ async function fixRound(tokenA: string, cookieB: string, userB: any) {
     r = await call("PATCH", "/api/profile", { ...X, body: { username: `x_${RUN}`.slice(0, 20) } });
     prof = (await call("GET", "/api/profile", X)).json?.profile;
     r = await call("GET", `/api/auth/invite?code=${invCode}`);
-    check("R1-14: GET /api/auth/invite?code= (no session) → valid, the owner's name or username, no email", r.status === 200 && r.json?.valid === true && typeof r.json?.name === "string" && [prof?.name, prof?.username].includes(r.json?.name) && !r.text.includes("@") && Object.keys(r.json ?? {}).join() === "valid,name", r.json);
+    check("R1-14: GET /api/auth/invite?code= (no session) → valid, the owner's name or username, no email", r.status === 200 && r.json?.valid === true && typeof r.json?.name === "string" && [prof?.name, prof?.username, `${prof?.name} (${prof?.username})`].includes(r.json?.name) && !r.text.includes("@") && Object.keys(r.json ?? {}).join() === "valid,name", r.json);
     r = await call("GET", `/api/auth/invite?code=NOPE${RUN.slice(0, 4).toUpperCase()}`);
     check("R1-14: an unknown code → { valid: false, name: null }", r.status === 200 && r.json?.valid === false && r.json?.name === null, r.json);
 

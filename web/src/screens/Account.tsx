@@ -24,7 +24,7 @@
 //   has its facts tile, instead of a small form in a full-width empty box.
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { api, failureOf } from "../api";
+import { api, failureOf, sessionHint } from "../api";
 import { AivorMark } from "../components/AivorMark";
 import { Button } from "../components/Button";
 import { AgeQuestion, AgeStop, type AgeAnswer } from "../components/AgeQuestion";
@@ -49,10 +49,13 @@ type Who = { status: "checking" } | { status: "out" } | { status: "in"; me: Me }
 
 export function Account({ search }: { search: string }) {
   useTitle("Account");
-  const [who, setWho] = useState<Who>({ status: "checking" });
+  // Release 4 (R2-9): a browser that was not signed in at its last answer does not ask
+  // /api/auth/me (that 401 was a console error for every new person), as on /signin and /age.
+  const [who, setWho] = useState<Who>(() => (sessionHint() ? { status: "checking" } : { status: "out" }));
   const [round, setRound] = useState(0);
   const forced = forcedState(search);
   useEffect(() => {
+    if (!sessionHint()) return;
     const ctl = new AbortController();
     probeMe(ctl.signal)
       .then((me) => setWho(me ? { status: "in", me } : { status: "out" }))

@@ -1,5 +1,33 @@
 # PROGRESS: the Confidence app
 
+## Release 4 check: stopped before live (28 September 2026, builder)
+
+The four small fixes are made and tested locally. **Not deployed:** the API suite had 5 failures that come from the hour it ran in, not from these fixes (below). Live stays on Release 3, `18ac9a1d-9fed-4bd0-a559-d3cb0958f7a9`.
+
+| Fix | What changed |
+|---|---|
+| R2-8 | Landing "Get a daily plan": "Each shows its XP; open one to see how long it takes." (the task sheet shows "Morning · 5 min · 15 XP" on every screen size) |
+| R2-9 | `/start/account` asks `/api/auth/me` only when the browser has the session hint, as `/signin` and `/age` do: no 401 for a new person |
+| R2-12 | `GET /api/auth/invite` names the owner as "Sam (sam_5943)" (first name and username; either one alone when only one is set), so the invite and the friends list show the same username |
+| R2-13 | A week two or more ahead: "The plan for 19-25 Oct is made on Mon 19 Oct." (this week and next week unchanged) |
+
+| Check | Result |
+|---|---|
+| typecheck (server, web) | exit 0, exit 0 |
+| unit | 160 tests, 159 pass, 0 fail, 1 skipped (after a test-only fix, below) |
+| web `npm test` | 139 pass, 0 fail |
+| API suite, local, twice (00:00 and 00:13 UTC Monday) | **795 passed, 5 failed, 3 skipped**, the same 5 both times |
+| e2e, local: fix-round-1, calendar-landing, part-a, final-fixes-2, phase-f | **10 passed** (11.8 min) |
+
+The 5 API failures: "E challenges A on workouts_2, A accepts → active" (409 "That week is over."), then the 3 checks that build on it, and "E's morning push arrived intact". E is on America/Los_Angeles (still Sunday), A on Europe/London (already Monday): E's challenge is for the week of 21 Sep, which is over for A. So the suite fails from about 23:00 Sunday to 07:00 Monday UTC; Release 3 passed it (800) at another hour. The morning-push one is in the same run and very likely the same window: not proven. **To go live:** after 07:00 UTC, `node ops/local.mjs start`, the API suite once, `node ops/local.mjs stop`, then steps 3-5 of part 5 (deploy:test, deploy, live read-only screenshots in `web/shots/live-final-5/`).
+
+Test-only fixes (no product change):
+- `test/unit/calendar.test.ts` (K, a week with no plan): it looked for today inside yesterday's week, which is not there on a Monday (TypeError). It now checks yesterday's row, and today's only when it is in that week.
+- `web/e2e/fix-round-1.spec.ts`: the no-`/api/auth/me` check now covers `/start/account` too (R2-9), the landing line (R2-8), and the invite line is "Sam (<username>) invited you. ..." (R2-12). `test/api.test.ts` and `test/unit/fix-round-1-visitor.test.ts` accept the new invite name.
+
+Later (seen, not fixed; not on this part's list):
+- A real edge, not only a test one: someone whose week has already started (London, Monday) cannot accept a challenge sent by a friend whose week has not (Los Angeles, Sunday evening): "That week is over." (`src/routes/friends.ts:401`, the challenge's `week_start` against the accepter's own Monday). The API suite shows it every Sunday night to Monday morning UTC.
+
 ## Release 3: the big fixes and ages 13 and up (live) (27 September 2026, builder)
 
 **Live: Worker version `18ac9a1d-9fed-4bd0-a559-d3cb0958f7a9`** (rollback: `9c698883`). Test site: `0c0a3518-6472-4527-b04f-ef7feb286bac`. Migrations 0013 (tick_awards) and 0014 (age_band) applied to the test D1 and the live D1 before each deploy. Parts 1-3 (R2-1..R2-7, ages 13 and up, the quiz notice, sign-in limits R2-4/R2-5) are now live.
