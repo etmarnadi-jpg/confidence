@@ -1,5 +1,20 @@
 # PROGRESS: the Confidence app
 
+## Release 4: every bug-hunt-2 problem fixed. Frozen. (28 September 2026, builder)
+
+Live version `56e9d7ea-d4db-4d58-bc1b-569417917027` (test site `8da9b76f-48ff-46df-ac17-d026192c0b36`). Rollback target: Release 3, `18ac9a1d-9fed-4bd0-a559-d3cb0958f7a9`. The four fixes are the ones listed under "Release 4 check" below (R2-8, R2-9, R2-12, R2-13).
+
+| Check | Result |
+|---|---|
+| API suite, local, 07:05 UTC Monday (after the time-zone window) | **801 passed, 0 failed, 3 skipped** (532 s) |
+| `deploy:test`, `/api/health` | ok, both models online |
+| `deploy`, live `/api/health` | ok, text and vision models online (first check) |
+| Live landing, read-only, 390 and 1440 | `web/shots/live-final-5/landing-390.png`, `landing-1440.png`, looked at: the page is whole, "Each shows its XP; open one to see how long it takes." on both |
+
+Note: the very first 390 load, right after the deploy, came back nearly blank with one console error (the text was not captured). The next 1 + 8 loads at 390 were whole with no console errors. Cause not proven; most likely the new files had not reached every edge yet.
+
+Frozen: no more bug hunts. Only what Ethan or real users report.
+
 ## Release 4 check: stopped before live (28 September 2026, builder)
 
 The four small fixes are made and tested locally. **Not deployed:** the API suite had 5 failures that come from the hour it ran in, not from these fixes (below). Live stays on Release 3, `18ac9a1d-9fed-4bd0-a559-d3cb0958f7a9`.
